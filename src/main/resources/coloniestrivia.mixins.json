@@ -1,0 +1,12 @@
+{
+  "required": false,
+  "minVersion": "0.8.5",
+  "package": "com.derunation.coloniestrivia.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "MapScreenMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

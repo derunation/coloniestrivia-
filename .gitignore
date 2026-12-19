@@ -1,0 +1,12 @@
+# Build output
+build/
+
+# IDE / Gradle
+.gradle/
+.idea/
+*.iml
+.vscode/
+
+# OS
+Thumbs.db
+Desktop.ini

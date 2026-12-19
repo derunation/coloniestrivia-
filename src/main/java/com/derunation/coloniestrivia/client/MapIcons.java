@@ -1,0 +1,266 @@
+package com.derunation.coloniestrivia.client;
+
+import com.derunation.coloniestrivia.ColoniesTrivia;
+import com.derunation.coloniestrivia.TriviaConfig;
+import com.minecolonies.api.blocks.ModBlocks;
+import com.minecolonies.api.colony.IColonyManager;
+import com.minecolonies.api.colony.IColonyView;
+import com.minecolonies.api.colony.buildingextensions.IBuildingExtension;
+import com.minecolonies.api.colony.buildingextensions.registry.BuildingExtensionRegistries;
+import com.minecolonies.api.colony.buildings.views.IBuildingView;
+import com.minecolonies.api.colony.permissions.Action;
+import com.minecolonies.api.util.MessageUtils;
+import com.minecolonies.core.client.gui.containers.WindowField;
+import com.minecolonies.core.colony.buildingextensions.FarmField;
+import com.minecolonies.core.tileentities.TileEntityScarecrow;
+import com.mojang.blaze3d.vertex.PoseStack;
+import dev.diorama.MapScreen;
+import dev.diorama.Projection;
+import dev.diorama.render.MapViewport;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
+
+/**
+ * Collects MineColonies map icons and draws/clicks them on Diorama's full map.
+ */
+public final class MapIcons {
+    private static final int REFRESH_TICKS = 20;
+    private static final float ITEM_RENDER_SIZE = 16.0F;
+    private static final int TOP_BAR_HEIGHT = 16;
+    private static final int BOTTOM_BAR_HEIGHT = 14;
+    private static List<MapIcon> icons = List.of();
+
+    private MapIcons() {
+    }
+
+    public static void tick() {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player == null || minecraft.level == null) {
+            icons = List.of();
+            return;
+        }
+        if (minecraft.level.getGameTime() % REFRESH_TICKS != 0L) {
+            return;
+        }
+        try {
+            icons = collect(minecraft);
+        } catch (RuntimeException | LinkageError exception) {
+            ColoniesTrivia.LOGGER.warn("Could not refresh Colonies Trivia's map icons", exception);
+            icons = List.of();
+        }
+    }
+
+    private static List<MapIcon> collect(Minecraft minecraft) {
+        List<MapIcon> result = new ArrayList<>();
+        for (IColonyView colony : IColonyManager.getInstance().getColonyViews(minecraft.level)) {
+            collectBuildings(colony, result);
+            collectFields(colony, result);
+        }
+        return List.copyOf(result);
+    }
+
+    private static void collectBuildings(IColonyView colony, List<MapIcon> result) {
+        for (IBuildingView building : colony.getClientBuildingManager().getBuildings().values()) {
+            ItemStack icon = new ItemStack(building.getBuildingType().getBuildingBlock().asItem());
+            if (icon.isEmpty()) {
+                continue;
+            }
+            BlockPos pos = building.getID();
+            BlockPos parent = building.getParent();
+            if (parent == null || parent.equals(BlockPos.ZERO) || parent.equals(pos)) {
+                parent = null;
+            }
+            String name = Component.translatable(building.getBuildingDisplayName()).getString();
+            String label = building.getBuildingLevel() > 0 ? name + " " + building.getBuildingLevel() : name;
+            result.add(new MapIcon(colony.getDimension(), pos, parent, null, icon, label, MapIcon.Kind.HUT));
+        }
+    }
+
+    private static void collectFields(IColonyView colony, List<MapIcon> result) {
+        for (IBuildingExtension extension : colony.getClientBuildingManager().getBuildingExtensions(
+            candidate -> candidate instanceof FarmField
+                && candidate.getBuildingExtensionType().equals(BuildingExtensionRegistries.farmField.get()))) {
+            if (!(extension instanceof FarmField field)) {
+                continue;
+            }
+            // The field's "hut icon" is the MineColonies Field item (the scarecrow block item).
+            ItemStack icon = new ItemStack(ModBlocks.blockScarecrow.asItem());
+            if (icon.isEmpty()) {
+                continue;
+            }
+            String seed = field.getSeed().isEmpty() ? "" : field.getSeed().getHoverName().getString();
+            String label = Component.translatable("block.minecolonies.blockhutfield").getString()
+                + (seed.isEmpty() ? "" : ": " + seed);
+            result.add(new MapIcon(colony.getDimension(), field.getPosition(), null, field.getBuildingId(),
+                icon, label, MapIcon.Kind.FIELD));
+        }
+    }
+
+    public static void render(GuiGraphics graphics, MapScreen screen) {
+        MapViewport.View view = screen.view();
+        if (view == null) {
+            return;
+        }
+        List<Placed> placed = layout(view, screen.dimension());
+        if (placed.isEmpty()) {
+            return;
+        }
+        float scale = TriviaConfig.iconSize() / ITEM_RENDER_SIZE;
+        int clipTop = view.y() + TOP_BAR_HEIGHT;
+        int clipBottom = view.y() + view.height() - BOTTOM_BAR_HEIGHT;
+        if (clipBottom <= clipTop) {
+            return;
+        }
+        graphics.enableScissor(view.x(), clipTop, view.x() + view.width(), clipBottom);
+        try {
+            // Fields are drawn below huts so huts stay readable when their icons touch.
+            for (MapIcon.Kind kind : new MapIcon.Kind[]{MapIcon.Kind.FIELD, MapIcon.Kind.HUT}) {
+                for (Placed icon : placed) {
+                    if (icon.marker().kind() != kind || !isVisible(icon, view)) {
+                        continue;
+                    }
+                    ItemStack stack = icon.marker().icon();
+                    if (stack.isEmpty()) {
+                        continue;
+                    }
+                    PoseStack pose = graphics.pose();
+                    pose.pushPose();
+                    pose.translate(icon.x() - icon.half(), icon.y() - icon.half(), 0.0F);
+                    pose.scale(scale, scale, 1.0F);
+                    graphics.renderItem(stack, 0, 0);
+                    pose.popPose();
+                }
+            }
+        } finally {
+            graphics.disableScissor();
+        }
+    }
+
+    private static boolean isVisible(Placed icon, MapViewport.View view) {
+        return icon.x() + icon.half() > view.x()
+            && icon.x() - icon.half() < view.x() + view.width()
+            && icon.y() + icon.half() > view.y()
+            && icon.y() - icon.half() < view.y() + view.height();
+    }
+
+    public static boolean click(MapScreen screen, MapViewport.View view, double mouseX, double mouseY) {
+        if (mouseY < view.y() + TOP_BAR_HEIGHT || mouseY > view.y() + view.height() - BOTTOM_BAR_HEIGHT) {
+            return false;
+        }
+        List<Placed> placed = layout(view, screen.dimension());
+        Placed hit = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (Placed icon : placed) {
+            if (mouseX < icon.x() - icon.half() || mouseX > icon.x() + icon.half()
+                || mouseY < icon.y() - icon.half() || mouseY > icon.y() + icon.half()) {
+                continue;
+            }
+            double dx = mouseX - icon.x();
+            double dy = mouseY - icon.y();
+            double distance = dx * dx + dy * dy;
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                hit = icon;
+            }
+        }
+        return hit != null && open(hit.marker());
+    }
+
+    private static boolean open(MapIcon marker) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player == null || minecraft.level == null) {
+            return false;
+        }
+        if (marker.kind() == MapIcon.Kind.HUT) {
+            IBuildingView building = IColonyManager.getInstance().getBuildingView(marker.dimension(), marker.pos());
+            return building != null && openBuilding(building);
+        }
+        if (marker.kind() == MapIcon.Kind.FIELD) {
+            if (!minecraft.level.dimension().equals(marker.dimension())) {
+                return false;
+            }
+            if (minecraft.level.getBlockEntity(marker.pos()) instanceof TileEntityScarecrow scarecrow) {
+                new WindowField(scarecrow).open();
+                return true;
+            }
+            if (marker.ownerBuildingPos() != null) {
+                IBuildingView building = IColonyManager.getInstance().getBuildingView(marker.dimension(), marker.ownerBuildingPos());
+                if (building != null) {
+                    return openBuilding(building);
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean openBuilding(IBuildingView building) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (building.getColony() == null) {
+            return false;
+        }
+        if (!building.getColony().getPermissions().hasPermission(minecraft.player, Action.ACCESS_HUTS)) {
+            MessageUtils.format("com.minecolonies.coremod.permission.no").sendTo(minecraft.player);
+            return true;
+        }
+        building.openGui(false);
+        return true;
+    }
+
+    private static List<Placed> layout(MapViewport.View view, String dimension) {
+        if (view.zoom() < TriviaConfig.minZoom()) {
+            return List.of();
+        }
+        float half = TriviaConfig.iconSize() / 2.0F;
+        List<Placed> all = new ArrayList<>();
+        Map<BlockPos, Placed> huts = new HashMap<>();
+        for (MapIcon marker : icons) {
+            if (!marker.dimension().location().toString().equals(dimension)) {
+                continue;
+            }
+            Placed placed = place(view, marker, half);
+            all.add(placed);
+            if (marker.kind() == MapIcon.Kind.HUT) {
+                huts.put(marker.pos(), placed);
+            }
+        }
+        if (!TriviaConfig.suppressChildOverlap()) {
+            return List.copyOf(all);
+        }
+        List<Placed> visible = new ArrayList<>(all.size());
+        for (Placed placed : all) {
+            MapIcon marker = placed.marker();
+            if (marker.kind() == MapIcon.Kind.HUT && marker.parentPos() != null) {
+                Placed parent = huts.get(marker.parentPos());
+                if (parent != null && overlaps(placed, parent)) {
+                    continue;
+                }
+            }
+            visible.add(placed);
+        }
+        return List.copyOf(visible);
+    }
+
+    private static Placed place(MapViewport.View view, MapIcon marker, float half) {
+        double x = marker.pos().getX() + 0.5D;
+        double y = marker.pos().getY() + 0.5D;
+        double z = marker.pos().getZ() + 0.5D;
+        double u = Projection.u(x, z);
+        double v = Projection.v(x, y, z);
+        return new Placed(marker, view.screenX(u, v), view.screenY(u, v), half);
+    }
+
+    private static boolean overlaps(Placed first, Placed second) {
+        return Math.abs(first.x() - second.x()) < first.half() + second.half()
+            && Math.abs(first.y() - second.y()) < first.half() + second.half();
+    }
+
+    private record Placed(MapIcon marker, float x, float y, float half) {
+    }
+}
