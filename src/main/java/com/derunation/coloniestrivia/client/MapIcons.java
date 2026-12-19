@@ -7,6 +7,7 @@ import com.minecolonies.api.colony.IColonyManager;
 import com.minecolonies.api.colony.IColonyView;
 import com.minecolonies.api.colony.buildingextensions.IBuildingExtension;
 import com.minecolonies.api.colony.buildingextensions.registry.BuildingExtensionRegistries;
+import com.minecolonies.api.colony.buildings.registry.BuildingEntry;
 import com.minecolonies.api.colony.buildings.views.IBuildingView;
 import com.minecolonies.api.colony.permissions.Action;
 import com.minecolonies.api.util.MessageUtils;
@@ -60,6 +61,9 @@ public final class MapIcons {
     private static List<MapIcon> collect(Minecraft minecraft) {
         List<MapIcon> result = new ArrayList<>();
         for (IColonyView colony : IColonyManager.getInstance().getColonyViews(minecraft.level)) {
+            if (colony.getClientBuildingManager() == null) {
+                continue;
+            }
             collectBuildings(colony, result);
             collectFields(colony, result);
         }
@@ -68,7 +72,11 @@ public final class MapIcons {
 
     private static void collectBuildings(IColonyView colony, List<MapIcon> result) {
         for (IBuildingView building : colony.getClientBuildingManager().getBuildings().values()) {
-            ItemStack icon = new ItemStack(building.getBuildingType().getBuildingBlock().asItem());
+            BuildingEntry type = building.getBuildingType();
+            if (type == null || type.getBuildingBlock() == null) {
+                continue;
+            }
+            ItemStack icon = new ItemStack(type.getBuildingBlock().asItem());
             if (icon.isEmpty()) {
                 continue;
             }
@@ -91,6 +99,9 @@ public final class MapIcons {
                 continue;
             }
             // The field's "hut icon" is the MineColonies Field item (the scarecrow block item).
+            if (ModBlocks.blockScarecrow == null) {
+                continue;
+            }
             ItemStack icon = new ItemStack(ModBlocks.blockScarecrow.asItem());
             if (icon.isEmpty()) {
                 continue;
