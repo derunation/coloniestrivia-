@@ -1,5 +1,6 @@
 package com.derunation.coloniestrivia.mixin;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.derunation.coloniestrivia.client.MapIcons;
 import com.derunation.coloniestrivia.client.MapFilterButtons;
 import com.derunation.coloniestrivia.client.tooltip.MapTooltips;
@@ -36,13 +37,25 @@ public abstract class MapScreenMixin {
     private void coloniestrivia$renderIcons(GuiGraphics graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
         MapScreen self = (MapScreen) (Object) this;
         MapIcons.render(graphics, self);
+        // GuiGraphics.renderItem draws in 3D with depth testing. Diorama's later 2D map UI is
+        // affected by that depth state, so reset the GUI depth buffer before drawing overlays.
+        graphics.flush();
+        coloniestrivia$resetGuiDepth();
         // Keep Diorama's waypoint pins above our icons (they were drawn before the player arrow).
         MapViewport.View view = self.view();
         if (view != null && !self.pins().isEmpty()) {
             WaypointOverlay.Pin hoveredPin = WaypointOverlay.under(self.pins(), (double) mouseX, (double) mouseY);
             WaypointOverlay.draw(graphics, view, self.pins(), true, hoveredPin);
+            graphics.flush();
+            coloniestrivia$resetGuiDepth();
         }
         MapFilterButtons.render(self, graphics, mouseX, mouseY, partialTick);
+        graphics.flush();
+    }
+
+    private static void coloniestrivia$resetGuiDepth() {
+        RenderSystem.depthMask(true);
+        RenderSystem.clearDepth(1.0D);
     }
 
     /**

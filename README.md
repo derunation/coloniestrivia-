@@ -6,7 +6,7 @@
 |---|---|
 | 模组名 | Colonies Trivia |
 | modId | `coloniestrivia` |
-| 版本 | 0.0.3 |
+| 版本 | 0.0.4 |
 | 目标 | Minecraft 1.21.1 / NeoForge 21.1.178+ |
 | 运行侧 | 客户端模组；单人游戏中远程操作由集成服务器生效 |
 | 构建/签名检查目标 | MineColonies `1.1.1448-1.21.1`、Diorama `0.15.1` |
@@ -30,6 +30,7 @@
 - **渲染层级**：
   - 图标画在 Diorama 的实体/雷达/玩家箭头上方；
   - 图标画在 Diorama 的路径点、深度仪表、顶部/底部栏和所有地图按钮下方；
+  - `GuiGraphics#renderItem` 会以三维方式写入 GUI 深度缓冲；在图标和重绘的路径点绘制后，模组显式重置 GUI 深度缓冲，避免它们继续遮挡后续二维地图按钮；
   - 路径点在地图标绘制后会重绘一次，以保持路径点原来的优先显示层级；
   - 两个筛选按钮画在图标之上，Diorama 自己的按钮和菜单仍在其上。
 - **Tooltip**：
@@ -53,6 +54,7 @@
   - 可远程打开建筑库存、仓库/墓穴容器与村民库存；
   - 建筑库存容器（`ContainerBuildingInventory`）在客户端已加载区块时使用真实方块实体；远处区块未加载时使用最小占位 `TileEntityColonyBuilding`（27 格、仅客户端显示），真实权限、物品与操作仍由服务端执行；
   - 可远程调整农田范围；
+  - **点击图标时临时加载对应区块**：客户端发送 `remote_chunk_ticket`，服务端校验殖民地权限后为被点击的建筑/农田加载区块，并挂上 10 分钟有效的临时区块票据（小屋 5×5 区块；农田 3×3 区块，所属建筑另外 5×5）；
   - **所有库存（WindowHutAllInventory）** 由服务端按需汇总该建筑所有容器的物品后发给客户端，不再依赖客户端未加载的方块实体；
   - **建筑升级/修理的资源预览（WindowBuildBuilding）**：当客户端没有加载建筑所在区块时，由服务端读取蓝图并对照服务端世界统计缺少的建筑方块，再把资源列表发回客户端；不再把整栋远处建筑误算成“全部缺失”；
   - 仍保留 MineColonies 的权限检查（如 `ACCESS_HUTS`、`MANAGE_HUTS`）；
@@ -76,8 +78,10 @@
     minZoom = 0.5
     # 图标最大屏幕像素尺寸，在 zoom >= 2.0 时使用（默认 16）
     iconSize = 16
-    # 父建筑与子建筑图标重叠时是否隐藏子建筑
+    # 子建筑与任何已保留的小屋图标重叠（含父建筑、其他主建筑、先前保留的子建筑）时隐藏子建筑
     suppressChildOverlap = true
+    # 重叠判定额外向每边扩大的 GUI 像素数（默认 4；0 表示仅图标矩形实际相交）
+    overlapPadding = 4
 ```
 
 地图右上角两个筛选按钮的状态单独保存在 `config/coloniestrivia-filters.properties`：
@@ -133,7 +137,7 @@ view.zoom() >= 2.0                     →  图标像素尺寸 = iconSize
 
 ### 3. 筛选与 Tooltip 优先级
 
-- `MapIconFilters` 保存地表/洞穴各自的小屋总开关与子建筑开关；`MapIcons#layout` 在缩放过滤后应用总开关，在父子重叠判断前应用子建筑开关。渲染、点击命中、Tooltip 命中都调用同一个 `layout`。
+- `MapIconFilters` 保存地表/洞穴各自的小屋总开关与子建筑开关；`MapIcons#layout` 在缩放过滤后应用总开关、应用子建筑开关并执行扩展重叠判定。渲染、点击命中、Tooltip 命中都调用同一个 `layout`。
 - `MapFilterButtons` 用两个原版 `Button` 实例在 `MapScreen#render` 中按当前模式显示状态并接收点击；`MapScreen#mouseClicked` 的 Mixin 会在 Diorama 处理地图之前拦截按钮点击；`MapIcons#iconAt` 会避开按钮区域，避免图标提示或点击穿透。
 - Tooltip 入口仍是 `MapScreen#spotTooltip(int, int)` 的 HEAD；此外在 `MapScreen#render` 中重定向 `Radar.under(...)`：鼠标指向可见图标时返回 `null`，让 Diorama 跳过实体 Tooltip，最终落入 `spotTooltip` 返回图标内容。控件、路径点、列车提示仍保持各自更高优先级。
 
@@ -143,9 +147,10 @@ Diorama 的点击逻辑在 `MapScreen#released` 中处理，而该重写方法�
 
 1. 若鼠标下有 Diorama 路径点，交给 Diorama 处理（路径点优先）；
 2. 否则用与渲染完全相同的布局计算结果做图标命中检测；
-3. 命中后重新通过 `IColonyManager#getBuildingView` 获取最新建筑视图，检查权限；
-4. 通过 `BOWindow#openAsLayer()` 打开建筑，或通过 `WindowField#openAsLayer()` / `WindowPlantationField#openAsLayer()` 打开农田界面；
-5. 若农田区块未加载，则回退打开其所属建筑的主界面。
+3. 命中后先发送服务端 `remote_chunk_ticket`，请求临时加载该建筑/农田区块；
+4. 重新通过 `IColonyManager#getBuildingView` 获取最新建筑视图，检查权限；
+5. 通过 `BOWindow#openAsLayer()` 打开建筑，或通过 `WindowField#openAsLayer()` / `WindowPlantationField#openAsLayer()` 打开农田界面；
+6. 若农田区块未加载，则回退打开其所属建筑的主界面。
 
 地图保留由三层机制组成：
 
@@ -169,6 +174,18 @@ Diorama 的点击逻辑在 `MapScreen#released` 中处理，而该重写方法�
 
 > 距离放宽位于服务端消息处理里：单人游戏由同一进程中的集成服务器执行；多人服务器需要服务端也加载对应 Mixin/版本（当前构建未验证专用服务器）。
 
+#### 点击时加载区块（0.0.4）
+
+点击地图图标命中后，客户端在打开窗口前发送一条 `remote_chunk_ticket` 请求：
+
+- 服务端先验证殖民地存在且玩家拥有 `ACCESS_HUTS`；
+- 小屋图标加载建筑中心周围 5×5 区块（`ChunkPos` 半径 2）；农田图标加载 3×3 区块（半径 1），其所属农场/种植园建筑再加载 5×5 区块（半径 2）；
+- 使用自定义 `TicketType`，存活约 10 分钟（`20 × 60 × 10` tick）；中心区块会同步加载，票据负责后续保持和周围区块加载；
+- 每次点击或建筑操作消息都会刷新/增加票据；没有为未点击的建筑保持区块；
+- 额外保护：MineColonies 的 `AbstractBuildingServerMessage#onExecute`、`OpenInventoryMessage#doHutInventory`、`FarmFieldPlotResizeMessage#onExecute` 在真正处理前也会调用同一个 `RemoteChunkLoader.loadAround`，所以即使票据已过期，库存、制作、升级、田地缩放等消息仍会按需加载所需区块。
+
+这样服务端容器拥有真实方块实体，物品读取、建筑操作与修理工作订单不再依赖 MineColonies 的全局强制加载设置。
+
 ### 6. 远处建筑的服务端统计
 
 有两个 MineColonies 窗口会直接读取**客户端世界方块**，因此客户端未加载远处区块时会出错。本模组增加了两个按需数据包（使用 BlockUI 的 `PlayMessageType`，在模组事件总线注册）：
@@ -185,14 +202,16 @@ Diorama 的点击逻辑在 `MapScreen#released` 中处理，而该重写方法�
 
 另外，`ContainerBuildingInventory` 的客户端构造器原本直接从客户端世界获取建筑方块实体；远处未加载时返回 `null` 会令库存界面根本打不开。`ContainerBuildingInventoryMixin` 只在该对象确实不存在且处于客户端时，创建一个最小占位 `TileEntityColonyBuilding` 供 27 格槽位布局使用；服务端容器仍使用真实方块实体，权限检查和所有物品操作都在服务端完成。占位对象的 `level.isClientSide` 为 true，MineColonies 自己的 `updateItemStorage`/`updateWarehouseIfAvailable` 会直接跳过，不会写入世界。
 
-服务端只为当前打开的一个建筑工作：`collectInventory` 在需要时加载该建筑的容器区块；`sendPreview` 在需要时加载该建筑蓝图覆盖的区块，随后正常卸载。没有常驻的全局扫描器，也没有为地图图标预载区块。
+服务端只为当前打开的一个建筑工作：`collectInventory` 在需要时加载该建筑的容器区块；`sendPreview` 在需要时加载该建筑蓝图覆盖的区块，随后正常卸载。没有常驻的全局扫描器，也没有为地图图标预载区块（点击时的临时票据见上一节）。
 
 ### 7. 重叠与缩放过滤
 
 - 缩放过滤：`view.zoom() < minZoom` 或当前模式的小屋总开关关闭时不绘制任何图标，点击和 Tooltip 也不会命中。
-- 父子重叠：若子建筑（`getParent()` 非零）与父建筑图标矩形相交，则不绘制子建筑。
-- “子建筑”开关关闭时，即使子建筑与父建筑不重叠也会隐藏。
-- 只处理直接父子关系；农田与种植园农田不参与该父子规则。
+- 处理顺序：先保留所有主建筑（`getParent()` 为空）；子建筑按屏幕投影后的稳定顺序（建筑方块的 X、Z、Y）处理。
+- 重叠判定：对每个子建筑，将它与**所有已经保留的小屋图标**比较：父建筑、其他主建筑、之前已保留的子建筑都算。任一矩形相交即隐藏该子建筑。之前只和直接父建筑比较，因此兄弟/其他子建筑之间仍可能重叠，这是 0.0.4 修正的问题。
+- 判定范围扩大：矩形相交判定不再用恰好接触的边界，而是在两边各加 `overlapPadding`（默认 4 GUI 像素）；可用 `overlapPadding` 配置调整。图标渲染尺寸和点击命中区域不变，只扩大重叠过滤范围。
+- “子建筑”开关关闭时，所有子建筑直接隐藏。
+- 农田与种植园农田不参与子建筑重叠规则；主建筑之间仍不做全局避让。
 
 ### 8. Tooltip 模块
 
@@ -230,7 +249,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 构建产物：
 
 ```text
-build/libs/coloniestrivia-0.0.3-mc1.21.1.jar
+build/libs/coloniestrivia-0.0.4-mc1.21.1.jar
 ```
 
 构建过程会：
@@ -247,25 +266,26 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Deploy
 
 默认实例路径为 `F:\MC\Instances\Rome1.21.1`，可用 `-Mods`、`-McHome`、`-Jdk` 覆盖。
 
-## 游戏内验证步骤（0.0.3）
+## 游戏内验证步骤（0.0.4）
 
-1. 确保游戏完全退出后启动实例，在模组列表中确认 `Colonies Trivia 0.0.3` 已启用。
+1. 确保游戏完全退出后启动实例，在模组列表中确认 `Colonies Trivia 0.0.4` 已启用。
 2. 检查 `config/coloniestrivia-client.toml` 的 `minZoom` 是否为 `0.5`（从 0.0.1 升级时手动改）。
 3. 打开 Diorama 全屏地图，确认右上角第二行出现“小屋方块：开/关”“子建筑：开/关”两个按钮。
 4. 地表模式：按“小屋方块”应隐藏/恢复全部本模组图标；按“子建筑”应隐藏/恢复子建筑图标（远离主建筑测试最明显）。
 5. 切换到洞穴层：默认没有本模组图标；按“小屋方块”应出现图标，按钮状态与地表相互独立；切回地表状态保持。
 6. 关闭再启动游戏，确认两个模式的开关状态保留（`config/coloniestrivia-filters.properties`）。
 7. 悬停一个与 Diorama 实体/玩家图标重叠的小屋，应显示小屋名称+等级，而不是实体 Tooltip；悬停普通鼠标准确显示原来的 Diorama 通用提示。
-8. 确认小屋图标在实体/玩家箭头之上、在路径点与地图按钮之下；按钮不被图标遮挡。
+8. 确认小屋图标在实体/玩家箭头之上、在路径点与地图按钮之下；**Diorama 自带按钮和两个新筛选按钮都不被图标遮挡**，按钮仍可点击。若仍被遮挡，请记录按钮名称和截图。
 9. 确认信箱与储藏箱不再显示图标，其他小屋、普通农田、种植园农田照常显示。
-10. 打开远处小屋 GUI：应看到建筑界面；关闭后地图缩放/位置不变。
+10. 打开远处小屋 GUI：应看到建筑界面；关闭后地图缩放/位置不变。点击远处小屋时，服务端应加载该小屋周围区块（可在服务端 debug/性能观察中确认，或直接通过后续库存/制作/升级是否可用验证）。
 11. 在远处小屋点击“查看所有物品/所有库存”，列表应包含该仓库所有容器的汇总物品（不是只显示附近的）；在很远的未加载区块建筑测试。
 12. 在远处小屋点击主界面的“库存”按钮，应打开 27 格的建筑库存容器并可以正常移动物品，不应因客户端区块未加载而报错；关闭后回到建筑界面/地图。
 13. 打开远处小屋的升级/修理界面：资源预览应只列出真正缺少的建筑方块，而不是整栋建筑；点击修理发出工作订单应成功。靠近建筑时仍使用原版客户端预览。
 14. 远距离测试升级、配方教学；关闭容器应回到建筑界面，再关闭回到地图。
-15. 找到普通农田（Scarecrow）与种植园农田（`blockhutplantationfield`），鼠标悬停看 Diorama 原生 Tooltip，中文/英文资源包下应显示建筑名+等级或农田+当前作物。
-16. 检查日志：应出现
-    `Colonies Trivia 0.0.3 loaded: MineColonies huts and fields will be drawn on Diorama's map.`
+15. 找到有多个紧邻子建筑（塔楼、附属部分）的区域：在停止显示前，子建筑图标不应互相重叠覆盖；当两个子建筑图标（含默认每边 4 像素的扩展量）相交时，后显示的那个应隐藏。可临时把配置 `overlapPadding` 调大/调小验证判定范围变化。
+16. 找到普通农田（Scarecrow）与种植园农田（`blockhutplantationfield`），鼠标悬停看 Diorama 原生 Tooltip，中文/英文资源包下应显示建筑名+等级或农田+当前作物。
+17. 检查日志：应出现
+    `Colonies Trivia 0.0.4 loaded: MineColonies huts and fields will be drawn on Diorama's map.`
     不应出现 Mixin 注入失败、`coloniestrivia` 异常或崩溃。若统计请求失败，日志应包含 `Could not ... remote preview` 一类警告，可一并发给我。
 
 ## 已知限制
@@ -277,13 +297,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Deploy
 - 种植园农田按“实际农田方块位置”绘制，种植园建筑自身位置上的字段类型描述不会单独出图标。
 - 普通农田种子读取自客户端 `FarmField#getSeed()`；种植园农田作物读取自字段模块。它们反映客户端已同步的数据，尚未同步时可能暂时显示“未种植/未知”。
 - 点击农田时若客户端没有加载对应区块，无法创建方块实体，会回退到所属农场/种植园建筑界面。
-- 父/子重叠只处理直接父子关系，不做所有图标之间的全局避让。
+- 重叠过滤只对子建筑生效：子建筑会与所有已保留的小屋图标（含父建筑、无关主建筑、先前保留的子建筑）比较并按 `overlapPadding` 扩大判定；主建筑之间、主建筑与农田之间仍不做全局避让。
 - 地图保留覆盖 MineColonies 的 BlockUI 窗口和原版容器界面；如果某个第三方界面直接使用 `setScreen` 而非这两类界面，它仍可能替换地图。
 - 工具提示优先级高于实体/雷达提示，但 Diorama 的控件提示、路径点提示和列车提示仍优先。
 - 远处修理/升级资源预览仅当客户端未加载建筑中心区块时改走服务端；若中心区块已加载但建筑蓝图边缘跨入未加载区块，仍可能使用客户端预览。可在日志中确认是否发出了远端预览请求。
-- 服务端统计会在打开对应窗口时同步加载该建筑所需的未加载区块并计算蓝图，可能有一次性延迟；非常大的建筑在服务端计算期间可能造成短暂卡顿。没有常驻区块票据，也不为地图图标预载远处区块。
+- 点击图标时服务端会立即加载中心区块并挂上临时票据（约 10 分钟）；农田另按半径 1、所属建筑按半径 2 加载。重复点击/建筑操作会刷新或增加票据，过期后由服务端正常卸载；没有为未点击图标常驻加载区块。
+- 服务端统计会在打开对应窗口时同步加载该建筑所需的未加载区块并计算蓝图，可能有一次性延迟；非常大的建筑在服务端计算期间可能造成短暂卡顿。
 - 远端统计需要集成服务器/专用服务器能够执行本模组的服务端 Mixin 与数据包处理；当前构建为客户端模组，距离放宽与统计在单人游戏（集成服务器）中生效，专用服务器尚未实测。
-- 渲染、Tooltip、GUI 层、窗口统计与距离检查均依赖特定版本内部方法；升级 Diorama/BlockUI/MineColonies 后请重新运行构建脚本检查目标。
+- 渲染、Tooltip、GUI 深度重置、窗口统计与距离/区块加载钩子均依赖特定版本内部方法；升级 Diorama/BlockUI/MineColonies 后请重新运行构建脚本检查目标。
 - 需要 MineColonies 与 Diorama 同时安装；不安装 Diorama 时本模组不加载。
 
 ## 依赖与兼容目标

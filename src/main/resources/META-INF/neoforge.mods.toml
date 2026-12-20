@@ -5,7 +5,7 @@ issueTrackerURL = "https://github.com/derunation/coloniestrivia-/issues"
 
 [[mods]]
 modId = "coloniestrivia"
-version = "0.0.3"
+version = "0.0.4"
 displayName = "Colonies Trivia"
 authors = "Derunation"
 logoFile = "icon.png"
@@ -13,7 +13,7 @@ description = '''Client-side compatibility mod that shows MineColonies huts, far
 Icons are the actual MineColonies items, so resource packs that change hut icons are respected.
 Clicking an icon opens the same building or field GUI without losing the map, and tooltips show building level and current crops.
 Map filter buttons switch hut/field and child-building icons independently for surface and cave layers.
-Building, inventory, field and repair-preview operations are supported from the map at any distance.'''
+Clicking a far building loads its chunk area on demand; inventory, field and repair-preview statistics are server-backed.'''
 
 [[mixins]]
 config = "coloniestrivia.mixins.json"

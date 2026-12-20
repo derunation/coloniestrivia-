@@ -6,7 +6,7 @@
       powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Deploy
 
     Output:
-      build/libs/coloniestrivia-0.0.3-mc1.21.1.jar
+      build/libs/coloniestrivia-0.0.4-mc1.21.1.jar
 #>
 param(
     [switch]$Deploy,
@@ -134,7 +134,7 @@ if (Test-Path $icon) {
     Write-Warning "icon not found: $icon (mod will ship without a logo)"
 }
 
-$jarPath = Join-Path $libsDir 'coloniestrivia-0.0.3-mc1.21.1.jar'
+$jarPath = Join-Path $libsDir 'coloniestrivia-0.0.4-mc1.21.1.jar'
 New-Item -ItemType Directory -Force -Path $libsDir | Out-Null
 if (Test-Path $jarPath) { Remove-Item $jarPath -Force }
 & $jarTool '--create' '--file' $jarPath '-C' $classesDir '.'
@@ -240,9 +240,12 @@ Assert-Javap $minecolonies 'com.minecolonies.api.inventory.container.ContainerBu
 Assert-Javap $minecolonies 'com.minecolonies.core.tileentities.TileEntityColonyBuilding' 'public com\.minecolonies\.core\.tileentities\.TileEntityColonyBuilding\(net\.minecraft\.core\.BlockPos, net\.minecraft\.world\.level\.block\.state\.BlockState\);' 'TileEntityColonyBuilding(BlockPos, BlockState)'
 
 Assert-Javap $minecolonies 'com.minecolonies.core.network.messages.server.AbstractBuildingServerMessage' 'protected final void onExecute\(net\.neoforged\.neoforge\.network\.handling\.IPayloadContext, net\.minecraft\.server\.level\.ServerPlayer, com\.minecolonies\.api\.colony\.IColony\);' 'AbstractBuildingServerMessage.onExecute'
+Assert-Javap $minecolonies 'com.minecolonies.core.network.messages.server.AbstractBuildingServerMessage' 'private final net\.minecraft\.core\.BlockPos buildingId;' 'AbstractBuildingServerMessage.buildingId'
 Assert-Javap $minecolonies 'com.minecolonies.core.network.messages.server.colony.OpenInventoryMessage' 'private void doCitizenInventory\(net\.minecraft\.server\.level\.ServerPlayer\);' 'OpenInventoryMessage.doCitizenInventory'
 Assert-Javap $minecolonies 'com.minecolonies.core.network.messages.server.colony.OpenInventoryMessage' 'private void doHutInventory\(net\.minecraft\.server\.level\.ServerPlayer, com\.minecolonies\.api\.colony\.IColony\);' 'OpenInventoryMessage.doHutInventory'
+Assert-Javap $minecolonies 'com.minecolonies.core.network.messages.server.colony.OpenInventoryMessage' 'private net\.minecraft\.core\.BlockPos tePos;' 'OpenInventoryMessage.tePos'
 Assert-Javap $minecolonies 'com.minecolonies.core.network.messages.server.colony.building.fields.FarmFieldPlotResizeMessage' 'protected void onExecute\(net\.neoforged\.neoforge\.network\.handling\.IPayloadContext, net\.minecraft\.server\.level\.ServerPlayer\);' 'FarmFieldPlotResizeMessage.onExecute'
+Assert-Javap $minecolonies 'com.minecolonies.core.network.messages.server.colony.building.fields.FarmFieldPlotResizeMessage' 'private final net\.minecraft\.core\.BlockPos position;' 'FarmFieldPlotResizeMessage.position'
 
 $buildingMessageBytecode = & $javap '-p' '-c' '-classpath' $minecolonies 'com.minecolonies.core.network.messages.server.AbstractBuildingServerMessage' 2>&1 | Out-String
 if ($buildingMessageBytecode -notmatch 'Method isInRange:') { throw 'Target check failed: AbstractBuildingServerMessage.isInRange call not found' }

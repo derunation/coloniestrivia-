@@ -1,11 +1,14 @@
 package com.derunation.coloniestrivia.client.remote;
 
 import com.derunation.coloniestrivia.ColoniesTrivia;
+import com.derunation.coloniestrivia.client.MapIcon;
 import com.derunation.coloniestrivia.network.RemoteBuildingRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteBuildingResponseMessage;
+import com.derunation.coloniestrivia.network.RemoteChunkTicketMessage;
 import com.minecolonies.api.colony.buildings.views.IBuildingView;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
 
 /**
  * Client side request ids and response dispatch for the far-building statistics packets.
@@ -54,6 +57,26 @@ public final class RemoteBuildingData {
         } catch (RuntimeException exception) {
             ColoniesTrivia.LOGGER.warn("Could not request remote building preview", exception);
             return -1;
+        }
+    }
+
+    /**
+     * Ask the server to load a small temporary area around a clicked map icon. This happens only
+     * for an explicit click, never for every icon rendered on the map.
+     */
+    public static void requestChunkLoad(MapIcon marker) {
+        int primaryRadius = marker.kind() == MapIcon.Kind.HUT ? 2 : 1;
+        BlockPos secondary = marker.ownerBuildingPos();
+        if (secondary != null && (secondary.equals(BlockPos.ZERO) || secondary.equals(marker.pos()))) {
+            secondary = null;
+        }
+        int secondaryRadius = secondary != null ? 2 : 0;
+        try {
+            new RemoteChunkTicketMessage(
+                marker.colonyId(), marker.pos(), secondary, primaryRadius, secondaryRadius
+            ).sendToServer();
+        } catch (RuntimeException exception) {
+            ColoniesTrivia.LOGGER.warn("Could not request chunk loading for {} at {}", marker.kind(), marker.pos(), exception);
         }
     }
 

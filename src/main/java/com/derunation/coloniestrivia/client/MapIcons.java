@@ -2,6 +2,7 @@ package com.derunation.coloniestrivia.client;
 
 import com.derunation.coloniestrivia.ColoniesTrivia;
 import com.derunation.coloniestrivia.TriviaConfig;
+import com.derunation.coloniestrivia.client.remote.RemoteBuildingData;
 import com.ldtteam.blockui.views.BOWindow;
 import com.minecolonies.api.blocks.ModBlocks;
 import com.minecolonies.api.colony.IColonyManager;
@@ -24,7 +25,7 @@ import dev.diorama.MapScreen;
 import dev.diorama.Projection;
 import dev.diorama.render.MapViewport;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -202,7 +203,11 @@ public final class MapIcons {
 
     public static boolean click(MapScreen screen, MapViewport.View view, double mouseX, double mouseY) {
         MapIcon marker = iconAt(screen, view, mouseX, mouseY);
-        return marker != null && open(marker);
+        if (marker == null) {
+            return false;
+        }
+        RemoteBuildingData.requestChunkLoad(marker);
+        return open(marker);
     }
 
     /**
@@ -305,36 +310,55 @@ public final class MapIcons {
             return List.of();
         }
         float half = iconSize(view) / 2.0F;
-        List<Placed> all = new ArrayList<>();
-        Map<BlockPos, Placed> huts = new HashMap<>();
+        List<Placed> fields = new ArrayList<>();
+        List<Placed> mainHuts = new ArrayList<>();
+        List<Placed> childHuts = new ArrayList<>();
         for (MapIcon marker : icons) {
             if (!marker.dimension().location().toString().equals(dimension)) {
                 continue;
             }
             Placed placed = place(view, marker, half);
-            all.add(placed);
-            if (marker.kind() == MapIcon.Kind.HUT) {
-                huts.put(marker.pos(), placed);
+            if (marker.kind() != MapIcon.Kind.HUT) {
+                fields.add(placed);
+            } else if (marker.parentPos() != null) {
+                childHuts.add(placed);
+            } else {
+                mainHuts.add(placed);
             }
         }
-        boolean suppressOverlap = TriviaConfig.suppressChildOverlap();
-        boolean showChildren = MapIconFilters.showChildren(view.layer());
-        List<Placed> visible = new ArrayList<>(all.size());
-        for (Placed placed : all) {
-            MapIcon marker = placed.marker();
-            if (marker.kind() == MapIcon.Kind.HUT && marker.parentPos() != null) {
-                if (!showChildren) {
-                    continue;
-                }
-                if (suppressOverlap) {
-                    Placed parent = huts.get(marker.parentPos());
-                    if (parent != null && overlaps(placed, parent)) {
-                        continue;
+
+        if (!MapIconFilters.showChildren(view.layer())) {
+            childHuts.clear();
+        }
+
+        List<Placed> acceptedHuts = new ArrayList<>(mainHuts);
+        if (!childHuts.isEmpty() && TriviaConfig.suppressChildOverlap()) {
+            // Deterministic order: the surviving child icons are processed in screen-position
+            // order, and each one is compared against every already accepted hut icon.
+            childHuts.sort(Comparator
+                .comparingInt((Placed placed) -> placed.marker().pos().getX())
+                .thenComparingInt(placed -> placed.marker().pos().getZ())
+                .thenComparingInt(placed -> placed.marker().pos().getY()));
+            float padding = TriviaConfig.overlapPadding();
+            for (Placed child : childHuts) {
+                boolean overlap = false;
+                for (Placed accepted : acceptedHuts) {
+                    if (overlaps(child, accepted, padding)) {
+                        overlap = true;
+                        break;
                     }
                 }
+                if (!overlap) {
+                    acceptedHuts.add(child);
+                }
             }
-            visible.add(placed);
+        } else {
+            acceptedHuts.addAll(childHuts);
         }
+
+        List<Placed> visible = new ArrayList<>(fields.size() + acceptedHuts.size());
+        visible.addAll(fields);
+        visible.addAll(acceptedHuts);
         return List.copyOf(visible);
     }
 
@@ -354,9 +378,10 @@ public final class MapIcons {
         return new Placed(marker, view.screenX(u, v), view.screenY(u, v), half);
     }
 
-    private static boolean overlaps(Placed first, Placed second) {
-        return Math.abs(first.x() - second.x()) < first.half() + second.half()
-            && Math.abs(first.y() - second.y()) < first.half() + second.half();
+    private static boolean overlaps(Placed first, Placed second, float padding) {
+        float reach = first.half() + second.half() + padding;
+        return Math.abs(first.x() - second.x()) < reach
+            && Math.abs(first.y() - second.y()) < reach;
     }
 
     private record Placed(MapIcon marker, float x, float y, float half) {

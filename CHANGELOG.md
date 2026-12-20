@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.0.4 — 2026-12-20
+
+### 中文
+
+- 修复图标仍遮挡地图按钮的根因：`GuiGraphics.renderItem` 会写入 GUI 深度缓冲，现在在图标及重绘路径点绘制后显式执行 `graphics.flush()` + `RenderSystem.clearDepth(1.0)`，使 Diorama 自带按钮、两个筛选按钮、仪表与菜单能正常绘制在最上层。
+- 重写子建筑重叠过滤：
+  - 先保留全部主建筑，再把子建筑按稳定顺序逐个与**所有已保留的小屋图标**比较（父建筑、其他主建筑、先前保留的子建筑）；
+  - 相交即隐藏，扩大判定范围：每边增加可配置 `overlapPadding`（默认 4 GUI 像素）；
+  - 新增配置项 `overlapPadding`；`suppressChildOverlap` 语义扩展为对所有已保留小屋的判定。
+- 点击图标时主动加载对应区块：
+  - 新增 `remote_chunk_ticket` 数据包，服务端校验 `ACCESS_HUTS` 后，为被点击的小屋加载中心周围 5×5 区块、农田加载 3×3 区块，并为其所属建筑加载 5×5 区块；
+  - 使用自建 `TicketType` 临时票据（约 10 分钟），中心区块同步加载，票据过期后正常卸载；只在点击或相关建筑操作时触发，不为所有图标预加载；
+  - `AbstractBuildingServerMessage`、`OpenInventoryMessage#doHutInventory`、`FarmFieldPlotResizeMessage` 处理前也会调用 `RemoteChunkLoader.loadAround`，使远处库存、制作、升级、田地操作不再依赖殖民地全域加载设置或票据是否仍有效；
+  - 新增 `RemoteChunkLoader` 客户端请求入口与 `RemoteChunkTicketMessage` 服务端处理。
+- 构建脚本补充 `buildingId`、`tePos`、`position` 等新 Mixin 目标字段检查。
+
+### English
+
+- Fixed icons still covering map buttons at the root: `GuiGraphics.renderItem` writes to the GUI depth buffer. After drawing icons and redrawn waypoint pins, call `graphics.flush()` and `RenderSystem.clearDepth(1.0)` so Diorama's own buttons, the two filter buttons, the gauge and menus draw above them.
+- Reworked child-building overlap filtering:
+  - all main buildings are kept first; each child is then compared, in a stable order, against every already kept hut icon (its parent, unrelated main huts and previously kept children);
+  - any intersection hides the child, with an expanded margin controlled by `overlapPadding` (default 4 GUI pixels per side);
+  - added the `overlapPadding` config key; `suppressChildOverlap` now applies to all kept hut icons.
+- Load the clicked building's chunks on demand:
+  - added the `remote_chunk_ticket` payload; after validating `ACCESS_HUTS`, the server loads a 5×5 chunk area around a clicked hut, a 3×3 area around a farm field, and a 5×5 area around its owner building;
+  - uses a custom `TicketType` temporary ticket (about 10 minutes); the centre chunk is loaded synchronously and the area unloads normally after expiry. It runs only on clicks or related building actions, never for all map icons;
+  - `AbstractBuildingServerMessage`, `OpenInventoryMessage#doHutInventory` and `FarmFieldPlotResizeMessage` also call `RemoteChunkLoader.loadAround` before processing, so far-away inventory, crafting, upgrades and field actions no longer depend on MineColonies' colony force-load setting or an unexpired ticket.
+- Build checks now cover the new Mixin target fields `buildingId`, `tePos` and `position`.
+
 ## 0.0.3 — 2026-12-20
 
 ### 中文

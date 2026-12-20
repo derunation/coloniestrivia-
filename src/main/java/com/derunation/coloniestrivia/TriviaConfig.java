@@ -10,6 +10,7 @@ public final class TriviaConfig {
     private static final ModConfigSpec.DoubleValue MIN_ZOOM;
     private static final ModConfigSpec.IntValue ICON_SIZE;
     private static final ModConfigSpec.BooleanValue SUPPRESS_CHILD_OVERLAP;
+    private static final ModConfigSpec.IntValue OVERLAP_PADDING;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -25,8 +26,15 @@ public final class TriviaConfig {
             .comment("Maximum rendered item icon size in GUI pixels, used at zoom 2.0 and above.")
             .defineInRange("iconSize", 16, 8, 32);
         SUPPRESS_CHILD_OVERLAP = builder
-            .comment("Hide a child building's icon when it overlaps its parent building's icon.")
+            .comment(
+                "Hide a child building's icon when it overlaps any already shown hut icon",
+                "(including its parent, unrelated main huts, and earlier child buildings)."
+            )
             .define("suppressChildOverlap", true);
+        OVERLAP_PADDING = builder
+            .comment("Extra GUI pixels added to each icon side for the child-overlap test (default 4).",
+                "Increase this to hide child icons earlier; 0 only hides when icon rectangles overlap exactly.")
+            .defineInRange("overlapPadding", 4, 0, 32);
         builder.pop();
         SPEC = builder.build();
     }
@@ -55,6 +63,14 @@ public final class TriviaConfig {
             return SUPPRESS_CHILD_OVERLAP.get();
         } catch (RuntimeException exception) {
             return true;
+        }
+    }
+
+    public static int overlapPadding() {
+        try {
+            return OVERLAP_PADDING.get();
+        } catch (RuntimeException exception) {
+            return 4;
         }
     }
 }
