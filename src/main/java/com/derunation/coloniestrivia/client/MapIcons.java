@@ -8,6 +8,7 @@ import com.minecolonies.api.colony.IColonyManager;
 import com.minecolonies.api.colony.IColonyView;
 import com.minecolonies.api.colony.buildingextensions.IBuildingExtension;
 import com.minecolonies.api.colony.buildingextensions.registry.BuildingExtensionRegistries;
+import com.minecolonies.api.colony.buildings.ModBuildings;
 import com.minecolonies.api.colony.buildings.registry.BuildingEntry;
 import com.minecolonies.api.colony.buildings.views.IBuildingView;
 import com.minecolonies.api.colony.permissions.Action;
@@ -81,6 +82,9 @@ public final class MapIcons {
         for (IBuildingView building : colony.getClientBuildingManager().getBuildings().values()) {
             BuildingEntry type = building.getBuildingType();
             if (type == null || type.getBuildingBlock() == null) {
+                continue;
+            }
+            if (type == ModBuildings.postBox.get() || type == ModBuildings.stash.get()) {
                 continue;
             }
             ItemStack icon = new ItemStack(type.getBuildingBlock().asItem());
@@ -211,6 +215,9 @@ public final class MapIcons {
     }
 
     private static MapIcon iconAt(MapScreen screen, MapViewport.View view, double mouseX, double mouseY) {
+        if (MapFilterButtons.isOver(screen, mouseX, mouseY)) {
+            return null;
+        }
         if (mouseY < view.y() + TOP_BAR_HEIGHT || mouseY > view.y() + view.height() - BOTTOM_BAR_HEIGHT) {
             return null;
         }
@@ -294,7 +301,7 @@ public final class MapIcons {
     }
 
     private static List<Placed> layout(MapViewport.View view, String dimension) {
-        if (view.zoom() < TriviaConfig.minZoom()) {
+        if (view.zoom() < TriviaConfig.minZoom() || !MapIconFilters.showIcons(view.layer())) {
             return List.of();
         }
         float half = iconSize(view) / 2.0F;
@@ -310,16 +317,20 @@ public final class MapIcons {
                 huts.put(marker.pos(), placed);
             }
         }
-        if (!TriviaConfig.suppressChildOverlap()) {
-            return List.copyOf(all);
-        }
+        boolean suppressOverlap = TriviaConfig.suppressChildOverlap();
+        boolean showChildren = MapIconFilters.showChildren(view.layer());
         List<Placed> visible = new ArrayList<>(all.size());
         for (Placed placed : all) {
             MapIcon marker = placed.marker();
             if (marker.kind() == MapIcon.Kind.HUT && marker.parentPos() != null) {
-                Placed parent = huts.get(marker.parentPos());
-                if (parent != null && overlaps(placed, parent)) {
+                if (!showChildren) {
                     continue;
+                }
+                if (suppressOverlap) {
+                    Placed parent = huts.get(marker.parentPos());
+                    if (parent != null && overlaps(placed, parent)) {
+                        continue;
+                    }
                 }
             }
             visible.add(placed);

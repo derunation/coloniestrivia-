@@ -5,5 +5,9 @@
   "coloniestrivia.tooltip.crop": "Crop: %s",
   "coloniestrivia.tooltip.crop.empty": "Not planted",
   "coloniestrivia.tooltip.crop.unknown": "Unknown",
-  "coloniestrivia.tooltip.crop.separator": ", "
+  "coloniestrivia.tooltip.crop.separator": ", ",
+  "coloniestrivia.map.hut_blocks.on": "Hut Blocks: On",
+  "coloniestrivia.map.hut_blocks.off": "Hut Blocks: Off",
+  "coloniestrivia.map.children.on": "Sub-buildings: On",
+  "coloniestrivia.map.children.off": "Sub-buildings: Off"
 }

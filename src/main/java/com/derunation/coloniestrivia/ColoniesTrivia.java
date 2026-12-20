@@ -1,6 +1,10 @@
 package com.derunation.coloniestrivia;
 
 import com.derunation.coloniestrivia.client.MapIcons;
+import com.derunation.coloniestrivia.network.RemoteBuildingRequestMessage;
+import com.derunation.coloniestrivia.network.RemoteBuildingResponseMessage;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
@@ -21,7 +25,14 @@ public final class ColoniesTrivia {
 
     public ColoniesTrivia(IEventBus modEventBus, ModContainer container) {
         container.registerConfig(ModConfig.Type.CLIENT, TriviaConfig.SPEC);
+        modEventBus.addListener(ColoniesTrivia::registerPayloads);
         NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> MapIcons.tick());
-        LOGGER.info("Colonies Trivia 0.0.2 loaded: MineColonies huts and fields will be drawn on Diorama's map.");
+        LOGGER.info("Colonies Trivia 0.0.3 loaded: MineColonies huts and fields will be drawn on Diorama's map.");
+    }
+
+    private static void registerPayloads(RegisterPayloadHandlersEvent event) {
+        PayloadRegistrar registrar = event.registrar("1");
+        RemoteBuildingRequestMessage.TYPE.register(registrar);
+        RemoteBuildingResponseMessage.TYPE.register(registrar);
     }
 }

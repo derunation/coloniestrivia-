@@ -6,7 +6,7 @@
       powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Deploy
 
     Output:
-      build/libs/coloniestrivia-0.0.2-mc1.21.1.jar
+      build/libs/coloniestrivia-0.0.3-mc1.21.1.jar
 #>
 param(
     [switch]$Deploy,
@@ -90,6 +90,8 @@ $datafixer = Find-One (Join-Path $McHome 'libraries\com\mojang\datafixerupper') 
 $authlib = Find-One (Join-Path $McHome 'libraries\com\mojang\authlib') 'authlib-*.jar' 'AuthLib'
 $errorProne = Find-One (Join-Path $McHome 'libraries\com\google\errorprone\error_prone_annotations') 'error_prone_annotations-*.jar' 'error_prone_annotations'
 $jsr305 = Find-One (Join-Path $McHome 'libraries\com\google\code\findbugs\jsr305') 'jsr305-*.jar' 'jsr305'
+$nettyBuffer = Find-One (Join-Path $McHome 'libraries\io\netty\netty-buffer\4.1.82.Final') 'netty-buffer-*.jar' 'Netty buffer (Minecraft 1.21.1 dependency)'
+$nettyCommon = Find-One (Join-Path $McHome 'libraries\io\netty\netty-common\4.1.82.Final') 'netty-common-*.jar' 'Netty common (Minecraft 1.21.1 dependency)'
 
 $diorama = Find-Diorama $Mods
 $minecolonies = Find-One $Mods 'minecolonies-*.jar' 'MineColonies (1.21.1)'
@@ -107,7 +109,7 @@ Write-Host "MineColonies: $minecolonies"
 $classpathParts = @(
     $mcClient, $neoClient, $neoUniversal, $loader, $bus, $core, $mixin, $slf4j,
     $distApi, $nightCore, $nightToml, $gson, $guava, $fastutil, $brigadier, $datafixer,
-    $authlib, $errorProne, $jsr305, $diorama, $minecolonies
+    $authlib, $errorProne, $jsr305, $nettyBuffer, $nettyCommon, $diorama, $minecolonies
 ) + $modJars
 $classpath = ($classpathParts | Select-Object -Unique) -join ';'
 
@@ -132,7 +134,7 @@ if (Test-Path $icon) {
     Write-Warning "icon not found: $icon (mod will ship without a logo)"
 }
 
-$jarPath = Join-Path $libsDir 'coloniestrivia-0.0.2-mc1.21.1.jar'
+$jarPath = Join-Path $libsDir 'coloniestrivia-0.0.3-mc1.21.1.jar'
 New-Item -ItemType Directory -Force -Path $libsDir | Out-Null
 if (Test-Path $jarPath) { Remove-Item $jarPath -Force }
 & $jarTool '--create' '--file' $jarPath '-C' $classesDir '.'
@@ -153,6 +155,9 @@ Assert-Javap $diorama 'dev.diorama.MapScreen' 'public dev\.diorama\.render\.MapV
 Assert-Javap $diorama 'dev.diorama.MapScreen' 'public java\.lang\.String dimension\(\);' 'MapScreen.dimension'
 Assert-Javap $diorama 'dev.diorama.MapScreen' 'public java\.util\.List<dev\.diorama\.waypoint\.WaypointOverlay\$Pin> pins\(\);' 'MapScreen.pins'
 Assert-Javap $diorama 'dev.diorama.MapScreen' 'private java\.util\.List<net\.minecraft\.util\.FormattedCharSequence> spotTooltip\(int, int\);' 'MapScreen.spotTooltip'
+Assert-Javap $diorama 'dev.diorama.MapScreen' 'public boolean mouseClicked\(double, double, int\);' 'MapScreen.mouseClicked'
+Assert-Javap $diorama 'dev.diorama.render.Markers' 'public static void player\(net\.minecraft\.client\.gui\.GuiGraphics, float, float, float, float\);' 'Markers.player'
+Assert-Javap $diorama 'dev.diorama.render.Radar' 'public static dev\.diorama\.render\.Radar\$Blip under\(dev\.diorama\.render\.MapViewport\$View, java\.util\.List<dev\.diorama\.render\.Radar\$Blip>, double, double\);' 'Radar.under'
 Assert-Javap $diorama 'dev.diorama.Projection' 'public static double u\(double, double\);' 'Projection.u'
 Assert-Javap $diorama 'dev.diorama.Projection' 'public static double v\(double, double, double\);' 'Projection.v'
 Assert-Javap $diorama 'dev.diorama.render.MapViewport$View' 'public float screenX\(double, double\);' 'MapViewport.View.screenX'
@@ -186,6 +191,8 @@ function Get-JavapMethodBody([string]$text, [string]$header) {
 $renderBody = Get-JavapMethodBody $mapBytecode 'public void render(net.minecraft.client.gui.GuiGraphics, int, int, float);'
 $releasedBody = Get-JavapMethodBody $mapBytecode 'private boolean released(double, double, int);'
 if ($renderBody -notmatch 'WaypointOverlay\.draw:') { throw 'Target check failed: MapScreen.render does not call WaypointOverlay.draw' }
+if ($renderBody -notmatch 'Radar\.under:') { throw 'Target check failed: MapScreen.render does not call Radar.under' }
+if (([regex]::Matches($renderBody, 'Markers\.player:')).Count -lt 2) { throw 'Target check failed: MapScreen.render no longer has two Markers.player calls' }
 if ($releasedBody -notmatch 'WaypointOverlay\.under:') { throw 'Target check failed: MapScreen.released does not call WaypointOverlay.under' }
 
 Assert-Javap $blockui 'com.ldtteam.blockui.views.BOWindow' 'public void open\(\);' 'BOWindow.open'
@@ -211,6 +218,26 @@ Assert-Javap $minecolonies 'com.minecolonies.core.tileentities.TileEntityScarecr
 Assert-Javap $minecolonies 'com.minecolonies.api.tileentities.AbstractTileEntityPlantationField' 'class com\.minecolonies\.api\.tileentities\.AbstractTileEntityPlantationField' 'AbstractTileEntityPlantationField class'
 Assert-Javap $minecolonies 'com.minecolonies.core.client.gui.containers.WindowField' 'class com\.minecolonies\.core\.client\.gui\.containers\.WindowField' 'WindowField class'
 Assert-Javap $minecolonies 'com.minecolonies.core.client.gui.WindowPlantationField' 'class com\.minecolonies\.core\.client\.gui\.WindowPlantationField' 'WindowPlantationField class'
+Assert-Javap $minecolonies 'com.minecolonies.api.colony.buildings.ModBuildings' 'postBox;' 'ModBuildings.postBox'
+Assert-Javap $minecolonies 'com.minecolonies.api.colony.buildings.ModBuildings' 'stash;' 'ModBuildings.stash'
+
+Assert-Javap $minecolonies 'com.minecolonies.core.client.gui.WindowHutAllInventory' 'private void updateResources\(\);' 'WindowHutAllInventory.updateResources'
+Assert-Javap $minecolonies 'com.minecolonies.core.client.gui.WindowHutAllInventory' 'private void updateResourceList\(\);' 'WindowHutAllInventory.updateResourceList'
+Assert-Javap $minecolonies 'com.minecolonies.core.client.gui.WindowHutAllInventory' 'java\.util\.List<com\.minecolonies\.api\.crafting\.ItemStorage> allItems;' 'WindowHutAllInventory.allItems'
+Assert-Javap $minecolonies 'com.minecolonies.core.client.gui.WindowHutAllInventory' 'private static int sortDescriptor;' 'WindowHutAllInventory.sortDescriptor'
+Assert-Javap $minecolonies 'com.minecolonies.core.client.gui.WindowHutAllInventory' 'private int tick;' 'WindowHutAllInventory.tick'
+Assert-Javap $minecolonies 'com.minecolonies.core.client.gui.WindowHutAllInventory' 'private final com\.minecolonies\.api\.colony\.buildings\.views\.IBuildingView building;' 'WindowHutAllInventory.building'
+Assert-Javap $minecolonies 'com.minecolonies.core.client.gui.WindowHutAllInventory' 'private java\.lang\.String filter;' 'WindowHutAllInventory.filter'
+Assert-Javap $minecolonies 'com.minecolonies.core.client.gui.WindowBuildBuilding' 'private void updateResources\(\);' 'WindowBuildBuilding.updateResources'
+Assert-Javap $minecolonies 'com.minecolonies.core.client.gui.WindowBuildBuilding' 'public void updateResourceList\(\);' 'WindowBuildBuilding.updateResourceList'
+Assert-Javap $minecolonies 'com.minecolonies.core.client.gui.WindowBuildBuilding' 'private final java\.util\.Map<java\.lang\.String, com\.minecolonies\.api\.crafting\.ItemStorage> resources;' 'WindowBuildBuilding.resources'
+Assert-Javap $minecolonies 'com.minecolonies.core.client.gui.WindowBuildBuilding' 'private final com\.minecolonies\.api\.colony\.buildings\.views\.IBuildingView building;' 'WindowBuildBuilding.building'
+Assert-Javap $minecolonies 'com.minecolonies.core.client.gui.WindowBuildBuilding' 'private com\.ldtteam\.blockui\.views\.DropDownList stylesDropDownList;' 'WindowBuildBuilding.stylesDropDownList'
+Assert-Javap $minecolonies 'com.minecolonies.core.client.gui.WindowBuildBuilding' 'private java\.util\.List<java\.lang\.String> styles;' 'WindowBuildBuilding.styles'
+Assert-Javap $minecolonies 'com.minecolonies.core.client.gui.WindowBuildBuilding' 'public boolean canBeUpgraded\(\);' 'WindowBuildBuilding.canBeUpgraded'
+Assert-Javap $minecolonies 'com.minecolonies.core.client.gui.WindowBuildBuilding' 'public void addNeededResource\(net\.minecraft\.world\.item\.ItemStack, int\);' 'WindowBuildBuilding.addNeededResource'
+Assert-Javap $minecolonies 'com.minecolonies.api.inventory.container.ContainerBuildingInventory' 'public com\.minecolonies\.api\.inventory\.container\.ContainerBuildingInventory\(int, net\.minecraft\.world\.entity\.player\.Inventory, int, net\.minecraft\.core\.BlockPos\);' 'ContainerBuildingInventory constructor'
+Assert-Javap $minecolonies 'com.minecolonies.core.tileentities.TileEntityColonyBuilding' 'public com\.minecolonies\.core\.tileentities\.TileEntityColonyBuilding\(net\.minecraft\.core\.BlockPos, net\.minecraft\.world\.level\.block\.state\.BlockState\);' 'TileEntityColonyBuilding(BlockPos, BlockState)'
 
 Assert-Javap $minecolonies 'com.minecolonies.core.network.messages.server.AbstractBuildingServerMessage' 'protected final void onExecute\(net\.neoforged\.neoforge\.network\.handling\.IPayloadContext, net\.minecraft\.server\.level\.ServerPlayer, com\.minecolonies\.api\.colony\.IColony\);' 'AbstractBuildingServerMessage.onExecute'
 Assert-Javap $minecolonies 'com.minecolonies.core.network.messages.server.colony.OpenInventoryMessage' 'private void doCitizenInventory\(net\.minecraft\.server\.level\.ServerPlayer\);' 'OpenInventoryMessage.doCitizenInventory'

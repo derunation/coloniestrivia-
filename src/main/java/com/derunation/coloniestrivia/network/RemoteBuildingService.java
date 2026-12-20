@@ -1,0 +1,200 @@
+package com.derunation.coloniestrivia.network;
+
+import com.derunation.coloniestrivia.ColoniesTrivia;
+import com.ldtteam.structurize.api.RotationMirror;
+import com.ldtteam.structurize.blueprints.v1.Blueprint;
+import com.ldtteam.structurize.placement.AbstractBlueprintIterator;
+import com.ldtteam.structurize.placement.BlockPlacementResult;
+import com.ldtteam.structurize.placement.StructurePhasePlacementResult;
+import com.ldtteam.structurize.placement.StructurePlacer;
+import com.ldtteam.structurize.placement.structure.IStructureHandler;
+import com.ldtteam.structurize.storage.StructurePacks;
+import com.ldtteam.structurize.util.BlueprintPositionInfo;
+import com.minecolonies.api.blocks.AbstractBlockHut;
+import com.minecolonies.api.colony.buildings.IBuilding;
+import com.minecolonies.api.crafting.ItemStorage;
+import com.minecolonies.api.entity.ai.workers.util.IBuilderUndestroyable;
+import com.minecolonies.api.util.LoadOnlyStructureHandler;
+import com.minecolonies.core.tileentities.TileEntityRack;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.neoforged.neoforge.common.util.TriPredicate;
+
+/**
+ * Server-thread data collection for far-away buildings. Nothing is kept loaded or cached: work is
+ * done only when the player opens the corresponding window.
+ */
+public final class RemoteBuildingService {
+    private RemoteBuildingService() {
+    }
+
+    public static RemoteBuildingResponseMessage collectInventory(ServerLevel world, IBuilding building, int requestId) {
+        Set<BlockPos> containers = new HashSet<>(building.getContainers());
+        containers.add(building.getID());
+        Map<ItemStorage, Integer> stored = new HashMap<>();
+        for (BlockPos pos : containers) {
+            ensureChunk(world, pos);
+            BlockEntity blockEntity = world.getBlockEntity(pos);
+            if (blockEntity instanceof TileEntityRack rack) {
+                for (Map.Entry<ItemStorage, Integer> entry : rack.getAllContent().entrySet()) {
+                    stored.merge(entry.getKey(), entry.getValue(), Integer::sum);
+                }
+            }
+        }
+        List<ItemStack> stacks = new ArrayList<>(stored.size());
+        int[] counts = new int[stored.size()];
+        int index = 0;
+        for (Map.Entry<ItemStorage, Integer> entry : stored.entrySet()) {
+            ItemStack stack = entry.getKey().getItemStack().copy();
+            stack.setCount(1);
+            stacks.add(stack);
+            counts[index++] = entry.getValue();
+        }
+        return new RemoteBuildingResponseMessage(requestId, building.getID(), false, true, stacks, counts);
+    }
+
+    public static void sendPreview(
+        ServerPlayer player, IBuilding building, int requestId, String style, int targetLevel
+    ) {
+        ServerLevel world = player.serverLevel();
+        String path = building.getBlueprintPath();
+        if (path == null || path.isEmpty()) {
+            sendEmpty(player, building, requestId, true);
+            return;
+        }
+        String stripped = path.replace(".blueprint", "");
+        if (stripped.isEmpty()) {
+            sendEmpty(player, building, requestId, true);
+            return;
+        }
+        String name = stripped.substring(0, stripped.length() - 1) + targetLevel + ".blueprint";
+        try {
+            CompletableFuture<Blueprint> future = StructurePacks.getBlueprintFuture(style, name, world.registryAccess());
+            future.whenCompleteAsync((blueprint, error) -> {
+                if (player.isRemoved()) {
+                    return;
+                }
+                if (error != null || blueprint == null) {
+                    ColoniesTrivia.LOGGER.warn("Could not load blueprint {} for remote preview", name, error);
+                    sendEmpty(player, building, requestId, false);
+                    return;
+                }
+                try {
+                    List<ItemStack> stacks = new ArrayList<>();
+                    List<Integer> counts = new ArrayList<>();
+                    computePreview(world, building, blueprint, stacks, counts);
+                    int[] countArray = counts.stream().mapToInt(Integer::intValue).toArray();
+                    new RemoteBuildingResponseMessage(
+                        requestId, building.getID(), true, true, stacks, countArray
+                    ).sendToPlayer(player);
+                } catch (Throwable throwable) {
+                    ColoniesTrivia.LOGGER.warn("Could not compute remote preview for building {}", building.getID(), throwable);
+                    sendEmpty(player, building, requestId, false);
+                }
+            }, world.getServer());
+        } catch (Throwable throwable) {
+            ColoniesTrivia.LOGGER.warn("Could not start remote preview for building {}", building.getID(), throwable);
+            sendEmpty(player, building, requestId, false);
+        }
+    }
+
+    private static void sendEmpty(ServerPlayer player, IBuilding building, int requestId, boolean ok) {
+        new RemoteBuildingResponseMessage(requestId, building.getID(), true, ok, List.of(), new int[0]).sendToPlayer(player);
+    }
+
+    private static void computePreview(
+        ServerLevel world, IBuilding building, Blueprint blueprint,
+        List<ItemStack> stacks, List<Integer> counts
+    ) {
+        BlockPos center = building.getID();
+        ensureChunk(world, center);
+        blueprint.setRotationMirror(building.getRotationMirror(), world);
+
+        // The blueprint may extend into chunks outside the player's view. Load only the footprint
+        // of this one building while its preview is being computed.
+        int extentX = 0;
+        int extentZ = 0;
+        for (BlockPos offset : blueprint.getBlockInfoAsMap().keySet()) {
+            extentX = Math.max(extentX, Math.abs(offset.getX()));
+            extentZ = Math.max(extentZ, Math.abs(offset.getZ()));
+        }
+        int minChunkX = (center.getX() - extentX) >> 4;
+        int maxChunkX = (center.getX() + extentX) >> 4;
+        int minChunkZ = (center.getZ() - extentZ) >> 4;
+        int maxChunkZ = (center.getZ() + extentZ) >> 4;
+        for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+            for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+                if (!world.hasChunk(chunkX, chunkZ)) {
+                    world.getChunk(chunkX, chunkZ);
+                }
+            }
+        }
+
+        TriPredicate<BlueprintPositionInfo, BlockPos, IStructureHandler> dontTouch = (info, worldPos, handler) -> {
+            BlockState worldState = handler.getWorld().getBlockState(worldPos);
+            return worldState.getBlock() instanceof IBuilderUndestroyable
+                || worldState.getBlock() == Blocks.BEDROCK
+                || info.getBlockInfo().getState().getBlock() instanceof AbstractBlockHut
+                    && handler.getCenterPos().equals(worldPos);
+        };
+
+        LoadOnlyStructureHandler handler = new LoadOnlyStructureHandler(world, center, blueprint, RotationMirror.NONE);
+        StructurePlacer placer = new StructurePlacer(handler);
+        Map<String, ItemStorage> resources = new HashMap<>();
+        BlockPos progressPos = AbstractBlueprintIterator.NULL_POS;
+        StructurePhasePlacementResult result;
+        do {
+            result = placer.executeStructureStep(
+                world, null, progressPos, StructurePlacer.Operation.GET_RES_REQUIREMENTS,
+                () -> placer.getIterator().increment(dontTouch.and((info, pos, h) -> false)), true
+            );
+            if (result == null) {
+                break;
+            }
+            progressPos = result.getIteratorPos();
+            for (ItemStack stack : result.getBlockResult().getRequiredItems()) {
+                addResource(resources, stack, stack.getCount());
+            }
+        } while (result.getBlockResult().getResult() != BlockPlacementResult.Result.FINISHED);
+
+        for (ItemStorage resource : resources.values()) {
+            ItemStack stack = resource.getItemStack().copy();
+            stack.setCount(1);
+            stacks.add(stack);
+            counts.add(resource.getAmount());
+        }
+    }
+
+    private static void addResource(Map<String, ItemStorage> resources, ItemStack stack, int amount) {
+        if (stack == null || stack.isEmpty() || amount == 0) {
+            return;
+        }
+        String key = stack.getDescriptionId() + "-" + stack.getComponentsPatch().hashCode();
+        ItemStorage storage = resources.get(key);
+        if (storage == null) {
+            storage = new ItemStorage(stack);
+            storage.setAmount(amount);
+        } else {
+            storage.setAmount(storage.getAmount() + amount);
+        }
+        resources.put(key, storage);
+    }
+
+    private static void ensureChunk(ServerLevel world, BlockPos pos) {
+        if (!world.hasChunk(pos.getX() >> 4, pos.getZ() >> 4)) {
+            world.getChunk(pos.getX() >> 4, pos.getZ() >> 4);
+        }
+    }
+}

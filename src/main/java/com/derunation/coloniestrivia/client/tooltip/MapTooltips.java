@@ -2,6 +2,7 @@ package com.derunation.coloniestrivia.client.tooltip;
 
 import com.derunation.coloniestrivia.ColoniesTrivia;
 import com.derunation.coloniestrivia.client.MapIcon;
+import com.derunation.coloniestrivia.client.MapFilterButtons;
 import com.derunation.coloniestrivia.client.MapIcons;
 import dev.diorama.MapScreen;
 import java.util.ArrayList;
@@ -51,6 +52,10 @@ public final class MapTooltips {
      *         so Diorama can fall back to its normal coordinate tooltip.
      */
     public static List<FormattedCharSequence> tooltipAt(MapScreen screen, int mouseX, int mouseY) {
+        if (MapFilterButtons.isOver(screen, mouseX, mouseY)) {
+            // The buttons themselves show their state; suppress Diorama's generic map tooltip.
+            return List.of();
+        }
         MapIcon icon = MapIcons.iconAt(screen, mouseX, mouseY);
         if (icon == null) {
             return null;

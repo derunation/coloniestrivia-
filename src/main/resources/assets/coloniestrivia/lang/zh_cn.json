@@ -5,5 +5,9 @@
   "coloniestrivia.tooltip.crop": "作物：%s",
   "coloniestrivia.tooltip.crop.empty": "未种植",
   "coloniestrivia.tooltip.crop.unknown": "未知",
-  "coloniestrivia.tooltip.crop.separator": "、"
+  "coloniestrivia.tooltip.crop.separator": "、",
+  "coloniestrivia.map.hut_blocks.on": "小屋方块：开",
+  "coloniestrivia.map.hut_blocks.off": "小屋方块：关",
+  "coloniestrivia.map.children.on": "子建筑：开",
+  "coloniestrivia.map.children.off": "子建筑：关"
 }

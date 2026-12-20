@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.0.3 — 2026-12-20
+
+### 中文
+
+- 提高图标 Tooltip 优先级：与 Diorama 实体/雷达图标重叠时优先显示小屋/农田提示，不再被实体提示覆盖；路径点、控件提示仍保持更高优先级。
+- 调整图标渲染层级：画在 Diorama 的实体/玩家箭头上方，并保持在路径点、深度仪表、顶/底栏和地图按钮下方；筛选按钮画在图标之上。
+- 不再渲染 MineColonies 的信箱（`postbox`）与储藏箱（`stash`）建筑图标。
+- 地图右上角新增两个筛选按钮：“小屋方块”（本模组图标层总开关）与“子建筑”；地表/洞穴层各自保存状态，默认地表开、洞穴关，子建筑默认开；状态写入 `config/coloniestrivia-filters.properties`。
+- 增加按需服务端统计数据包：
+  - `WindowHutAllInventory` 的“所有库存”改由服务端汇总建筑全部容器的物品，远处未加载区块不再导致列表缺失；
+  - `WindowBuildBuilding` 在远处（客户端未加载建筑中心区块）时由服务端读取蓝图并对照服务端世界计算修理/升级所需资源，避免把远处建筑方块全部统计为缺失；
+  - `ContainerBuildingInventory` 在客户端区块未加载时使用最小占位 `TileEntityColonyBuilding` 构造库存界面，服务端仍使用真实方块实体并执行权限/物品操作，修复远处建筑库存容器打不开的问题；
+  - 请求在打开窗口时按需发起，没有常驻全局扫描或为地图图标预载远处区块。
+- 构建脚本增加 Diorama `Markers`/`Radar`、MineColonies 筛选建筑字段及两个库存/建造窗口成员的目标检查；编译数据包序列化代码时加入 Minecraft 1.21.1 对应的 Netty 4.1.82 依赖。
+
+### English
+
+- Raised icon tooltip priority: when overlapping Diorama entity/radar markers the hut/field tooltip now wins; waypoint and control tooltips keep higher priority.
+- Lowered the icon layer: icons are drawn above Diorama entities and the player arrow but below waypoint pins, the depth gauge, top/bottom bars and map buttons. The new filter buttons are drawn above icons.
+- Stopped rendering MineColonies post-box (`postbox`) and stash (`stash`) building icons.
+- Added two map buttons in the top-right: "Hut Blocks" (master switch for this mod's icon layer) and "Sub-buildings". Surface and cave layers keep independent states; defaults are surface on, cave off, children on. State is persisted in `config/coloniestrivia-filters.properties`.
+- Added on-demand server statistics packets:
+  - `WindowHutAllInventory` now gets a server-side summary of all building containers, so far unloaded chunks no longer make the list incomplete;
+  - `WindowBuildBuilding` asks the server to evaluate the blueprint against the server world for upgrade/repair preview when the client has not loaded the building's centre chunk, avoiding counting every block in a far building as missing;
+  - `ContainerBuildingInventory` uses a minimal placeholder `TileEntityColonyBuilding` to build the screen when its chunk is not loaded on the client; the server still uses the real block entity and performs permission/item operations, fixing far building inventory containers that previously could not open;
+  - Requests are made only when the corresponding window is opened; there is no persistent global scan or map-wide preloading.
+- Build checks now cover Diorama `Markers`/`Radar`, MineColonies' filtered building fields and the two inventory/build window members; Netty 4.1.82 (matching Minecraft 1.21.1) is on the compile classpath for packet codecs.
+
 ## 0.0.2 — 2026-12-20
 
 ### 中文

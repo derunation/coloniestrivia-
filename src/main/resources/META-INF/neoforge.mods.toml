@@ -5,14 +5,15 @@ issueTrackerURL = "https://github.com/derunation/coloniestrivia-/issues"
 
 [[mods]]
 modId = "coloniestrivia"
-version = "0.0.2"
+version = "0.0.3"
 displayName = "Colonies Trivia"
 authors = "Derunation"
 logoFile = "icon.png"
 description = '''Client-side compatibility mod that shows MineColonies huts, farm fields and plantation fields on Diorama's full map.
 Icons are the actual MineColonies items, so resource packs that change hut icons are respected.
 Clicking an icon opens the same building or field GUI without losing the map, and tooltips show building level and current crops.
-Building, inventory and field operations are allowed from the map at any distance.'''
+Map filter buttons switch hut/field and child-building icons independently for surface and cave layers.
+Building, inventory, field and repair-preview operations are supported from the map at any distance.'''
 
 [[mixins]]
 config = "coloniestrivia.mixins.json"

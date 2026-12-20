@@ -1,9 +1,12 @@
 package com.derunation.coloniestrivia.mixin;
 
 import com.derunation.coloniestrivia.client.MapIcons;
+import com.derunation.coloniestrivia.client.MapFilterButtons;
 import com.derunation.coloniestrivia.client.tooltip.MapTooltips;
 import dev.diorama.MapScreen;
 import dev.diorama.render.MapViewport;
+import dev.diorama.render.Markers;
+import dev.diorama.render.Radar;
 import dev.diorama.waypoint.WaypointOverlay;
 import java.util.List;
 import net.minecraft.client.gui.GuiGraphics;
@@ -11,6 +14,7 @@ import net.minecraft.util.FormattedCharSequence;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -23,13 +27,53 @@ public abstract class MapScreenMixin {
         method = "render",
         at = @At(
             value = "INVOKE",
-            target = "Ldev/diorama/waypoint/WaypointOverlay;draw(Lnet/minecraft/client/gui/GuiGraphics;Ldev/diorama/render/MapViewport$View;Ljava/util/List;ZLdev/diorama/waypoint/WaypointOverlay$Pin;)V",
-            shift = At.Shift.BEFORE
+            target = "Ldev/diorama/render/Markers;player(Lnet/minecraft/client/gui/GuiGraphics;FFFF)V",
+            ordinal = 0,
+            shift = At.Shift.AFTER
         ),
         remap = false
     )
     private void coloniestrivia$renderIcons(GuiGraphics graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
-        MapIcons.render(graphics, (MapScreen) (Object) this);
+        MapScreen self = (MapScreen) (Object) this;
+        MapIcons.render(graphics, self);
+        // Keep Diorama's waypoint pins above our icons (they were drawn before the player arrow).
+        MapViewport.View view = self.view();
+        if (view != null && !self.pins().isEmpty()) {
+            WaypointOverlay.Pin hoveredPin = WaypointOverlay.under(self.pins(), (double) mouseX, (double) mouseY);
+            WaypointOverlay.draw(graphics, view, self.pins(), true, hoveredPin);
+        }
+        MapFilterButtons.render(self, graphics, mouseX, mouseY, partialTick);
+    }
+
+    /**
+     * Our icon tooltip outranks Diorama's entity blips. Returning no hovered blip here makes
+     * Diorama fall through to spotTooltip(), which we replace with the icon tooltip. Control,
+     * waypoint and train tooltips keep their existing higher priority.
+     */
+    @Redirect(
+        method = "render",
+        at = @At(
+            value = "INVOKE",
+            target = "Ldev/diorama/render/Radar;under(Ldev/diorama/render/MapViewport$View;Ljava/util/List;DD)Ldev/diorama/render/Radar$Blip;"
+        ),
+        remap = false
+    )
+    private Radar.Blip coloniestrivia$iconTooltipOverEntity(
+        MapViewport.View view, List<Radar.Blip> blips, double mouseX, double mouseY
+    ) {
+        MapScreen self = (MapScreen) (Object) this;
+        if (MapFilterButtons.isOver(self, mouseX, mouseY)
+            || MapIcons.iconAt(self, (int) mouseX, (int) mouseY) != null) {
+            return null;
+        }
+        return Radar.under(view, blips, mouseX, mouseY);
+    }
+
+    @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true, remap = false)
+    private void coloniestrivia$clickFilterButtons(double x, double y, int button, CallbackInfoReturnable<Boolean> cir) {
+        if (MapFilterButtons.mouseClicked((MapScreen) (Object) this, x, y, button)) {
+            cir.setReturnValue(true);
+        }
     }
 
     /**

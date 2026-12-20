@@ -11,8 +11,11 @@
   "client": [
     "BOWindowOpenMixin",
     "ClientHooksAccessor",
+    "ContainerBuildingInventoryMixin",
     "MapScreenMixin",
-    "MinecraftSetScreenMixin"
+    "MinecraftSetScreenMixin",
+    "WindowBuildBuildingMixin",
+    "WindowHutAllInventoryMixin"
   ],
   "injectors": {
     "defaultRequire": 1
