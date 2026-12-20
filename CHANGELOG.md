@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.0.6 — 2026-12-21
+
+### 中文
+
+- **按钮遮挡**：0.0.5 的 `RenderSystem.clear(256, Minecraft.ON_OSX)` 已修复深度缓冲遮挡，用户确认所有按钮恢复正常。
+- **所有库存概要（WindowHutAllInventory）**：修复请求 ID 竞态。窗口每秒刷新会立刻发下一笔请求，而回包约 1.1 秒才到；旧代码要求回包 ID 等于最新请求 ID，因此会丢弃每一笔响应。现在同一窗口/建筑收到的服务端快照直接应用，并记录 `PROBE [inventory apply]`。
+- **建筑选项（WindowBuildBuilding）**：修复远端预览从未触发的问题。`ClientLevel.hasChunk(int,int)` 在 1.21.1 **始终返回 true**，旧判断以为客户端区块已加载而回到本地扫描。单人游戏中现在总是向服务端请求当前风格/目标等级的预览；服务端在服务端世界对照蓝图，包含物品展示框、展示框物品、盔甲架等实体，返回缺失方块和实体物品。修复了远处整栋建筑看似消失以及实体缺失。
+- **仓库主信息空格子统计**：`MineColonies Tweaks` 的 `BuildingEmptySlotCounter` 从客户端方块实体计数，远处显示 0/0。新增 `remote_slots_request` / `remote_slots_response` 和可选 `BuildingEmptySlotCounterMixin`，由服务端按与 Tweaks 相同的容器集合统计空格子/总槽位。
+- 新增 `PROBE [preview request]`、`[preview apply]`、`[slots request]`、`[slots server]`、`[slots response]`、`[inventory apply]` 与 `[remote response] not applied` 诊断日志。
+- 0.0.5 的日志分析确认：830 个已加载区块全部有 MineColonies 票据，点击目标的方块实体真实存在；因此远处问题不在服务端区块加载。
+
+### English
+
+- **Button occlusion**: 0.0.5's real `RenderSystem.clear(256, Minecraft.ON_OSX)` depth clear fixed the overlay; confirmed by the user.
+- **All-inventory summary (WindowHutAllInventory)**: fixed the request-id race. The window queues a new request every second while its response takes about 1.1 seconds; requiring the response id to equal the newest pending id discarded every response. The current window now applies the latest server snapshot for its building and logs `PROBE [inventory apply]`.
+- **Build options (WindowBuildBuilding)**: fixed remote preview never triggering. `ClientLevel.hasChunk(int,int)` **always returns true** in 1.21.1, so the old condition never requested the authoritative server preview. In singleplayer the preview now always comes from the server, which compares the blueprint with the server world including item frames, items inside frames, armor stands etc. This fixes missing blocks and entities at far distances.
+- **Warehouse main-page empty slots**: `MineColonies Tweaks`' `BuildingEmptySlotCounter` counted client block entities and showed 0/0 far away. Added `remote_slots_request` / `remote_slots_response` plus an optional `BuildingEmptySlotCounterMixin`; the server counts the same containers as Tweaks.
+- Added `PROBE [preview request]`, `[preview apply]`, `[slots request]`, `[slots server]`, `[slots response]`, `[inventory apply]` and `[remote response] not applied` diagnostics.
+- 0.0.5 log analysis confirmed all 830 loaded chunks had MineColonies tickets and clicked target block entities existed; the far-building failures were not server chunk loading.
+
 ## 0.0.5 — 2026-12-21
 
 ### 中文

@@ -14,6 +14,8 @@ import com.minecolonies.api.blocks.AbstractBlockHut;
 import com.minecolonies.api.colony.buildings.IBuilding;
 import com.minecolonies.api.crafting.ItemStorage;
 import com.minecolonies.api.entity.ai.workers.util.IBuilderUndestroyable;
+import com.minecolonies.api.tileentities.AbstractTileEntityRack;
+import com.minecolonies.api.util.IItemHandlerCapProvider;
 import com.minecolonies.api.util.LoadOnlyStructureHandler;
 import com.minecolonies.core.tileentities.TileEntityRack;
 import java.util.ArrayList;
@@ -31,6 +33,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.common.util.TriPredicate;
+import net.neoforged.neoforge.items.IItemHandler;
 
 /**
  * Server-thread data collection for far-away buildings. Nothing is kept loaded or cached: work is
@@ -190,6 +193,47 @@ public final class RemoteBuildingService {
             storage.setAmount(storage.getAmount() + amount);
         }
         resources.put(key, storage);
+    }
+
+    /**
+     * The same containers MineColonies Tweaks counts in the building main window: the building's
+     * own block entity plus every registered container. Near a building Tweaks reads those from
+     * the client level; for far buildings those chunks (and their block entities) are absent there,
+     * so count them on the server instead.
+     */
+    public static RemoteSlotsResponseMessage collectSlots(ServerLevel world, IBuilding building) {
+        Set<BlockPos> containers = new HashSet<>(building.getContainers());
+        containers.add(building.getID());
+        int emptySlots = 0;
+        int totalSlots = 0;
+        for (BlockPos pos : containers) {
+            ensureChunk(world, pos);
+            BlockEntity blockEntity = world.getBlockEntity(pos);
+            if (blockEntity == null) {
+                continue;
+            }
+            IItemHandler handler;
+            if (blockEntity instanceof AbstractTileEntityRack rack) {
+                handler = rack.getInventory();
+            } else {
+                handler = IItemHandlerCapProvider.wrap(blockEntity).getItemHandlerCap();
+            }
+            if (handler == null) {
+                continue;
+            }
+            int slots = handler.getSlots();
+            totalSlots += slots;
+            for (int slot = 0; slot < slots; slot++) {
+                if (handler.getStackInSlot(slot).isEmpty()) {
+                    emptySlots++;
+                }
+            }
+        }
+        ColoniesTrivia.LOGGER.info(
+            "PROBE [slots server] building={} containers={} empty={} total={}",
+            building.getID(), containers.size(), emptySlots, totalSlots
+        );
+        return new RemoteSlotsResponseMessage(building.getID(), true, emptySlots, totalSlots);
     }
 
     private static void ensureChunk(ServerLevel world, BlockPos pos) {

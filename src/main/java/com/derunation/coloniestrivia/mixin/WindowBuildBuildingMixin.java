@@ -1,5 +1,6 @@
 package com.derunation.coloniestrivia.mixin;
 
+import com.derunation.coloniestrivia.ColoniesTrivia;
 import com.derunation.coloniestrivia.client.remote.RemoteBuildingData;
 import com.derunation.coloniestrivia.client.remote.RemotePreviewReceiver;
 import com.ldtteam.blockui.views.DropDownList;
@@ -11,6 +12,8 @@ import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -40,6 +43,9 @@ public abstract class WindowBuildBuildingMixin implements RemotePreviewReceiver 
     @Shadow
     private DropDownList stylesDropDownList;
 
+    @Shadow
+    private int tick;
+
     @Unique
     private int coloniestrivia$pendingPreviewRequest = -1;
 
@@ -49,11 +55,24 @@ public abstract class WindowBuildBuildingMixin implements RemotePreviewReceiver 
     @Unique
     private String coloniestrivia$completedPreviewCombo;
 
+    @Unique
+    private long coloniestrivia$previewRequestedAt;
+
     @Inject(method = "updateResources", at = @At("HEAD"), cancellable = true, remap = false)
     private void coloniestrivia$requestRemotePreview(CallbackInfo ci) {
         BlockPos pos = this.building.getPosition();
-        if (Minecraft.getInstance().level == null
-            || Minecraft.getInstance().level.hasChunk(pos.getX() >> 4, pos.getZ() >> 4)) {
+        Minecraft minecraft = Minecraft.getInstance();
+        Level level = minecraft.level;
+        if (level == null) {
+            return;
+        }
+        // Do not use Level#hasChunk: ClientLevel.hasChunk(int,int) always returns true in 1.21.1.
+        // In singleplayer always ask the server so the building's real block entities AND entities
+        // (item frames, armor stands, ...) are considered, even if only their chunks are loaded on
+        // the client but the entities are outside entity-tracking distance.
+        // On a server without this mod, keep MineColonies' local calculation for loaded chunks.
+        if (!minecraft.hasSingleplayerServer()
+            && level.getChunkSource().getChunk(pos.getX() >> 4, pos.getZ() >> 4, ChunkStatus.FULL, false) != null) {
             return;
         }
         int selected = this.stylesDropDownList.getSelectedIndex();
@@ -72,7 +91,9 @@ public abstract class WindowBuildBuildingMixin implements RemotePreviewReceiver 
             return;
         }
         if (combo.equals(this.coloniestrivia$requestedPreviewCombo)
-            && this.coloniestrivia$pendingPreviewRequest != -1) {
+            && this.coloniestrivia$pendingPreviewRequest != -1
+            && System.currentTimeMillis() - this.coloniestrivia$previewRequestedAt < 5000L) {
+            this.tick = 20; // keep onUpdate polling so a lost response can be retried after 5s
             ci.cancel();
             return;
         }
@@ -80,8 +101,14 @@ public abstract class WindowBuildBuildingMixin implements RemotePreviewReceiver 
         if (requestId < 0) {
             return; // network unavailable: keep MineColonies' local fallback
         }
+        ColoniesTrivia.LOGGER.info(
+            "PROBE [preview request] building={} style={} targetLevel={} request={}",
+            pos, style, targetLevel, requestId
+        );
         this.coloniestrivia$requestedPreviewCombo = combo;
         this.coloniestrivia$pendingPreviewRequest = requestId;
+        this.coloniestrivia$previewRequestedAt = System.currentTimeMillis();
+        this.tick = 20;
         this.resources.clear();
         self.updateResourceList();
         ci.cancel();
@@ -96,6 +123,10 @@ public abstract class WindowBuildBuildingMixin implements RemotePreviewReceiver 
     public void coloniestrivia$applyRemotePreview(
         int requestId, boolean ok, List<ItemStack> stacks, int[] counts
     ) {
+        ColoniesTrivia.LOGGER.info(
+            "PROBE [preview apply] building={} request={} ok={} resources={}",
+            this.building.getID(), requestId, ok, stacks.size()
+        );
         if (requestId != this.coloniestrivia$pendingPreviewRequest) {
             return;
         }

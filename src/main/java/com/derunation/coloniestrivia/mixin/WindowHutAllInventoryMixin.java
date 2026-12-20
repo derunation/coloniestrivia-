@@ -1,5 +1,6 @@
 package com.derunation.coloniestrivia.mixin;
 
+import com.derunation.coloniestrivia.ColoniesTrivia;
 import com.derunation.coloniestrivia.client.remote.RemoteBuildingData;
 import com.derunation.coloniestrivia.client.remote.RemoteInventoryReceiver;
 import com.minecolonies.api.colony.buildings.views.IBuildingView;
@@ -51,16 +52,12 @@ public abstract class WindowHutAllInventoryMixin implements RemoteInventoryRecei
     @Shadow
     protected abstract void updateResourceList();
 
-    @Unique
-    private int coloniestrivia$pendingInventoryRequest = -1;
-
     @Inject(method = "updateResources", at = @At("HEAD"), cancellable = true, remap = false)
     private void coloniestrivia$requestInventory(CallbackInfo ci) {
         int requestId = RemoteBuildingData.requestInventory(this.building);
         if (requestId < 0) {
             return; // network unavailable: keep MineColonies' local fallback
         }
-        this.coloniestrivia$pendingInventoryRequest = requestId;
         this.tick = 20; // preserve MineColonies' one-per-second refresh while the window stays open
         ci.cancel();
     }
@@ -74,10 +71,13 @@ public abstract class WindowHutAllInventoryMixin implements RemoteInventoryRecei
     public void coloniestrivia$applyRemoteInventory(
         int requestId, boolean ok, List<ItemStack> stacks, int[] counts
     ) {
-        if (requestId != this.coloniestrivia$pendingInventoryRequest) {
-            return;
-        }
-        this.coloniestrivia$pendingInventoryRequest = -1;
+        // Responses can arrive just after the once-per-second refresh has queued the next request.
+        // Accepting the latest server snapshot for the currently visible window is safe; requiring
+        // it to match only the newest request id would discard every response.
+        ColoniesTrivia.LOGGER.info(
+            "PROBE [inventory apply] building={} request={} ok={} items={}",
+            this.building.getID(), requestId, ok, stacks.size()
+        );
         if (!ok) {
             return;
         }

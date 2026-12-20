@@ -5,8 +5,12 @@ import com.derunation.coloniestrivia.client.MapIcon;
 import com.derunation.coloniestrivia.network.RemoteBuildingRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteBuildingResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteChunkTicketMessage;
+import com.derunation.coloniestrivia.network.RemoteSlotsRequestMessage;
+import com.derunation.coloniestrivia.network.RemoteSlotsResponseMessage;
 import com.minecolonies.api.colony.buildings.views.IBuildingView;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 
@@ -15,6 +19,7 @@ import net.minecraft.core.BlockPos;
  */
 public final class RemoteBuildingData {
     private static final AtomicInteger NEXT_REQUEST = new AtomicInteger();
+    private static final Map<BlockPos, SlotStats> SLOT_STATS = new ConcurrentHashMap<>();
 
     private RemoteBuildingData() {
     }
@@ -84,6 +89,42 @@ public final class RemoteBuildingData {
         }
     }
 
+    /**
+     * Ask for the server's container slot stats. The result is cached by building position and is
+     * picked up by the local counter once it arrives.
+     */
+    public static boolean requestSlots(IBuildingView building) {
+        if (building.getColony() == null) {
+            return false;
+        }
+        try {
+            new RemoteSlotsRequestMessage(building.getColony().getID(), building.getID()).sendToServer();
+            return true;
+        } catch (RuntimeException exception) {
+            ColoniesTrivia.LOGGER.warn("Could not request remote slot stats for {}", building.getID(), exception);
+            return false;
+        }
+    }
+
+    /** @return the last server-computed slot stats for this building, or {@code null} if none arrived yet. */
+    public static SlotStats slotStats(BlockPos buildingPos) {
+        return SLOT_STATS.get(buildingPos);
+    }
+
+    public static void handleSlots(RemoteSlotsResponseMessage response) {
+        ColoniesTrivia.LOGGER.info(
+            "PROBE [slots response] building={} ok={} empty={} total={}",
+            response.buildingPos(), response.ok(), response.emptySlots(), response.totalSlots()
+        );
+        if (!response.ok()) {
+            return;
+        }
+        SLOT_STATS.put(response.buildingPos().immutable(), new SlotStats(response.emptySlots(), response.totalSlots()));
+    }
+
+    public record SlotStats(int emptySlots, int totalSlots) {
+    }
+
     public static void handleResponse(RemoteBuildingResponseMessage response) {
         ColoniesTrivia.LOGGER.info(
             "PROBE [remote response] type={} ok={} entries={} building={} request={}",
@@ -91,17 +132,26 @@ public final class RemoteBuildingData {
             response.stacks().size(), response.buildingPos(), response.requestId()
         );
         Object screen = Minecraft.getInstance().screen;
+        boolean applied = false;
         if (response.preview()) {
             if (screen instanceof RemotePreviewReceiver receiver
                 && receiver.coloniestrivia$buildingPos().equals(response.buildingPos())) {
                 receiver.coloniestrivia$applyRemotePreview(
                     response.requestId(), response.ok(), response.stacks(), response.counts()
                 );
+                applied = true;
             }
         } else if (screen instanceof RemoteInventoryReceiver receiver
             && receiver.coloniestrivia$buildingPos().equals(response.buildingPos())) {
             receiver.coloniestrivia$applyRemoteInventory(
                 response.requestId(), response.ok(), response.stacks(), response.counts()
+            );
+            applied = true;
+        }
+        if (!applied) {
+            ColoniesTrivia.LOGGER.info(
+                "PROBE [remote response] not applied: screen={} building={} request={}",
+                screen == null ? "null" : screen.getClass().getName(), response.buildingPos(), response.requestId()
             );
         }
     }
