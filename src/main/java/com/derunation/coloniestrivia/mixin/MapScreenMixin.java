@@ -10,6 +10,7 @@ import dev.diorama.render.Markers;
 import dev.diorama.render.Radar;
 import dev.diorama.waypoint.WaypointOverlay;
 import java.util.List;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.util.FormattedCharSequence;
 import org.spongepowered.asm.mixin.Mixin;
@@ -56,6 +57,8 @@ public abstract class MapScreenMixin {
     private static void coloniestrivia$resetGuiDepth() {
         RenderSystem.depthMask(true);
         RenderSystem.clearDepth(1.0D);
+        // clearDepth() only sets the value used by glClear; it does not clear the buffer itself.
+        RenderSystem.clear(256, Minecraft.ON_OSX); // 256 == org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT
     }
 
     /**

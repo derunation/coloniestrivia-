@@ -72,6 +72,10 @@ public final class RemoteBuildingData {
         }
         int secondaryRadius = secondary != null ? 2 : 0;
         try {
+            ColoniesTrivia.LOGGER.info(
+                "PROBE [client] icon click: kind={} colony={} pos={} secondary={}",
+                marker.kind(), marker.colonyId(), marker.pos(), secondary
+            );
             new RemoteChunkTicketMessage(
                 marker.colonyId(), marker.pos(), secondary, primaryRadius, secondaryRadius
             ).sendToServer();
@@ -81,6 +85,11 @@ public final class RemoteBuildingData {
     }
 
     public static void handleResponse(RemoteBuildingResponseMessage response) {
+        ColoniesTrivia.LOGGER.info(
+            "PROBE [remote response] type={} ok={} entries={} building={} request={}",
+            response.preview() ? "preview" : "inventory", response.ok(),
+            response.stacks().size(), response.buildingPos(), response.requestId()
+        );
         Object screen = Minecraft.getInstance().screen;
         if (response.preview()) {
             if (screen instanceof RemotePreviewReceiver receiver

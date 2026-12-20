@@ -1,5 +1,6 @@
 package com.derunation.coloniestrivia.network;
 
+import com.derunation.coloniestrivia.ColoniesTrivia;
 import java.util.Comparator;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -26,9 +27,16 @@ public final class RemoteChunkLoader {
         }
         int clampedRadius = Math.max(0, Math.min(MAX_RADIUS, radius));
         ChunkPos center = new ChunkPos(pos);
+        boolean loadedBefore = world.hasChunk(center.x, center.z);
         // The ticket keeps the small area loaded while the player works in the far GUI.
         world.getChunkSource().addRegionTicket(VISIT_TICKET, center, clampedRadius, center);
         // Also make the centre chunk available synchronously for the action being processed now.
         world.getChunk(center.x, center.z);
+        if (!loadedBefore) {
+            ColoniesTrivia.LOGGER.info(
+                "PROBE [chunk] loaded centre chunk {},{} radius={} for {}",
+                center.x, center.z, clampedRadius, pos
+            );
+        }
     }
 }

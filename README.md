@@ -6,7 +6,7 @@
 |---|---|
 | 模组名 | Colonies Trivia |
 | modId | `coloniestrivia` |
-| 版本 | 0.0.4 |
+| 版本 | 0.0.5 |
 | 目标 | Minecraft 1.21.1 / NeoForge 21.1.178+ |
 | 运行侧 | 客户端模组；单人游戏中远程操作由集成服务器生效 |
 | 构建/签名检查目标 | MineColonies `1.1.1448-1.21.1`、Diorama `0.15.1` |
@@ -30,7 +30,7 @@
 - **渲染层级**：
   - 图标画在 Diorama 的实体/雷达/玩家箭头上方；
   - 图标画在 Diorama 的路径点、深度仪表、顶部/底部栏和所有地图按钮下方；
-  - `GuiGraphics#renderItem` 会以三维方式写入 GUI 深度缓冲；在图标和重绘的路径点绘制后，模组显式重置 GUI 深度缓冲，避免它们继续遮挡后续二维地图按钮；
+  - `GuiGraphics#renderItem` 会以三维方式写入 GUI 深度缓冲；Diorama 的路径点图标使用 `LegacyShaders`（`NO_DEPTH_TEST` + 只写颜色）不会挡住后续 UI。本模组的物品图标无法共用该渲染管线，因此在图标和重绘路径点绘制后，先 `graphics.flush()`，再调用 `RenderSystem.clear(256, Minecraft.ON_OSX)` 真正清空 GUI 深度缓冲；`RenderSystem.clearDepth(1.0)` 只是设置清除值，并不会清空缓冲；
   - 路径点在地图标绘制后会重绘一次，以保持路径点原来的优先显示层级；
   - 两个筛选按钮画在图标之上，Diorama 自己的按钮和菜单仍在其上。
 - **Tooltip**：
@@ -186,6 +186,33 @@ Diorama 的点击逻辑在 `MapScreen#released` 中处理，而该重写方法�
 
 这样服务端容器拥有真实方块实体，物品读取、建筑操作与修理工作订单不再依赖 MineColonies 的全局强制加载设置。
 
+#### MineColonies 强制加载的实际条件（1448 源码与实例配置分析）
+
+`forceLoadColony` 并不是“整个殖民地永远加载”的简单开关。1448 的逻辑如下：
+
+1. `Colony.updateChunkLoadTimer()` 在 `worldTickSlow` 中每 500 tick 执行一次；它只有在 `getCloseSubscribers()` 中存在**殖民地管理员**（`getRank(sub).isColonyManager()`）时，才会把 `forceLoadTimer` 重置为 `loadtime * 20 * 60`。`forceLoadTimer` 初值为 0；“激活配置”本身不会给它初值，如果当时没有管理员处在属于该殖民地的已加载区块中，就不会开始挂票据。
+2. 玩家登录时，管理员会被加入 `importantColonyPlayers`；在殖民地内活动/进入区块时才成为 `closeSubscribers`。`updateChunkLoadTimer` 在没有 close subscriber 时仍会递减计时器；有重要玩家时每 500 tick 减 500，没有时减 1500，到期后移除 MineColonies 的区块票据。
+3. 只有同时满足以下条件的已加载区块才会被 MineColonies 加票据（半径 2）：
+   - 该区块已经加载（`LevelChunk` 回调 `Colony.addLoadedChunk`）；
+   - `BuildingManager.keepChunkColonyLoaded(chunk)` 为 true：`ColonyUtils.getAllClaimingBuildings(chunk).get(colonyId).size() >= colonyLoadStrictness`。
+   也就是说，没被足够多“声明该区块的建筑”覆盖的殖民地地块不会加载。
+4. 实例当前配置：`forceloadcolony = true`、`loadtime = 1440`、`colonyloadstrictness = 1`。strictness 已是最低值；`loadtime` 较大，但 forceLoadTimer 初值/管理员 close subscriber 条件仍可能使它在刚登录或玩家不在殖民地时没有生效。
+
+已检查本实例的 `colonypathingedition` 与 `MineColonies Tweaks`：前者有针对 `WindowHutAllInventory` 的过滤谓词 Mixin，后者有 Colony 批量修理/升级数据 Mixin，但未发现修改上述 force-load/chunk ticket 逻辑的 Mixin。其它性能模组或 NeoForge 配置仍可能影响区块，需要以探针日志为准。
+
+#### 0.0.5 诊断探针
+
+0.0.5 在日志里加入了以下以 `PROBE` 开头的行（仅用于诊断，后续可移除）：
+
+- `PROBE [client] icon click: ...`：客户端确实把图标点击转换成了区块加载请求；
+- `PROBE [ticket] request: ...`：服务端收到 `remote_chunk_ticket`；
+- `PROBE [ticket] colony=... closeSubscribers=... importantPlayers=... loadedChunks=... ticketedChunks=... mineColoniesTicketedThisChunk=... centreLoadedBefore=...`：目标殖民地强制加载状态与目标区块状态；
+- `PROBE [chunk] loaded centre chunk ...`：实际触发了中心区块同步加载；
+- `PROBE [ticket] after: centreLoaded=... blockEntity=...`：加载后目标坐标是否存在方块实体以及类型；
+- `PROBE [remote response] type=... ok=... entries=...`：客户端是否收到服务端库存/修理统计响应。
+
+请复现一次“图标按钮遮挡”和一次“远处点击图标→库存/所有库存”后，把 `logs/latest.log` 中所有 `PROBE` 行发给我。如果没有任何 `PROBE [client]`/`PROBE [ticket]` 行，说明点击或自定义数据包路径本身有问题；如果 `[ticket]` 有记录但 `after` 的 `blockEntity=null` 或 `centreLoaded=false`，则是服务端加载问题。
+
 ### 6. 远处建筑的服务端统计
 
 有两个 MineColonies 窗口会直接读取**客户端世界方块**，因此客户端未加载远处区块时会出错。本模组增加了两个按需数据包（使用 BlockUI 的 `PlayMessageType`，在模组事件总线注册）：
@@ -249,7 +276,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 构建产物：
 
 ```text
-build/libs/coloniestrivia-0.0.4-mc1.21.1.jar
+build/libs/coloniestrivia-0.0.5-mc1.21.1.jar
 ```
 
 构建过程会：
@@ -266,9 +293,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Deploy
 
 默认实例路径为 `F:\MC\Instances\Rome1.21.1`，可用 `-Mods`、`-McHome`、`-Jdk` 覆盖。
 
-## 游戏内验证步骤（0.0.4）
+## 游戏内验证步骤（0.0.5）
 
-1. 确保游戏完全退出后启动实例，在模组列表中确认 `Colonies Trivia 0.0.4` 已启用。
+1. 确保游戏完全退出后启动实例，在模组列表中确认 `Colonies Trivia 0.0.5` 已启用。
 2. 检查 `config/coloniestrivia-client.toml` 的 `minZoom` 是否为 `0.5`（从 0.0.1 升级时手动改）。
 3. 打开 Diorama 全屏地图，确认右上角第二行出现“小屋方块：开/关”“子建筑：开/关”两个按钮。
 4. 地表模式：按“小屋方块”应隐藏/恢复全部本模组图标；按“子建筑”应隐藏/恢复子建筑图标（远离主建筑测试最明显）。
@@ -285,7 +312,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Deploy
 15. 找到有多个紧邻子建筑（塔楼、附属部分）的区域：在停止显示前，子建筑图标不应互相重叠覆盖；当两个子建筑图标（含默认每边 4 像素的扩展量）相交时，后显示的那个应隐藏。可临时把配置 `overlapPadding` 调大/调小验证判定范围变化。
 16. 找到普通农田（Scarecrow）与种植园农田（`blockhutplantationfield`），鼠标悬停看 Diorama 原生 Tooltip，中文/英文资源包下应显示建筑名+等级或农田+当前作物。
 17. 检查日志：应出现
-    `Colonies Trivia 0.0.4 loaded: MineColonies huts and fields will be drawn on Diorama's map.`
+    `Colonies Trivia 0.0.5 loaded: MineColonies huts and fields will be drawn on Diorama's map.`
     不应出现 Mixin 注入失败、`coloniestrivia` 异常或崩溃。若统计请求失败，日志应包含 `Could not ... remote preview` 一类警告，可一并发给我。
 
 ## 已知限制

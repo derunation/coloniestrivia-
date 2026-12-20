@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.0.5 — 2026-12-21
+
+### 中文
+
+- 修正 0.0.4 的 GUI 深度重置无效问题：`RenderSystem.clearDepth(1.0)` 只是设置 glClear 的深度清除值，并不会清空深度缓冲。现在改为 `graphics.flush()` → `RenderSystem.depthMask(true)` → `RenderSystem.clearDepth(1.0)` → `RenderSystem.clear(256, Minecraft.ON_OSX)`（256 = `GL_DEPTH_BUFFER_BIT`），在图标及重绘路径点之后真正清空 GUI 深度缓冲，让 Diorama 按钮和筛选按钮正常显示。
+- 调查并记录 MineColonies 1448 的强制加载逻辑：`forceLoadTimer` 初值 0，只有管理员成为 close subscriber 时才重置；仅对“已有足够 claiming buildings 数量（`colonyloadstrictness`）”的已加载区块加票据，票据有递减计时器并会过期。实例 `forceloadcolony=true`、`loadtime=1440`、`colonyloadstrictness=1`。
+- 在 `/coloniestrivia` 中加入 `PROBE` 诊断日志：记录客户端点击、服务端收到区块票据请求、殖民地 closeSubscribers/importantPlayers/loadedChunks/ticketedChunks、是否有 MineColonies 票据、中心区块加载前后状态、方块实体类型，以及远端统计响应。
+- 保留 0.0.4 的实时点击区块加载、自动建筑消息前加载、子建筑扩展重叠判定及配置 `overlapPadding=4`。
+
+### English
+
+- Fixed the ineffective GUI depth reset from 0.0.4: `RenderSystem.clearDepth(1.0)` only sets the depth clear value and does not clear the buffer. It now does `graphics.flush()` → `RenderSystem.depthMask(true)` → `RenderSystem.clearDepth(1.0)` → `RenderSystem.clear(256, Minecraft.ON_OSX)` (256 = `GL_DEPTH_BUFFER_BIT`) after the icons/redrawn pins, actually clearing the GUI depth buffer so Diorama's and our buttons render on top.
+- Documented MineColonies 1448 force-load logic after source inspection: the force-load timer starts at 0 and is only reset while a colony manager is a close subscriber; only already-loaded chunks with enough claiming buildings (`colonyloadstrictness`) get tickets, and timers decay/expire. Instance config: `forceloadcolony=true`, `loadtime=1440`, `colonyloadstrictness=1`.
+- Added `PROBE` diagnostics: client icon clicks, server ticket requests, colony closeSubscribers/importantPlayers/loadedChunks/ticketedChunks, MineColonies ticket state for the target chunk, chunk load before/after, block entity type, and remote statistics responses.
+- Kept the 0.0.4 on-click chunk loading, automatic loads before building actions, expanded child-overlap detection and `overlapPadding=4`.
+
 ## 0.0.4 — 2026-12-20
 
 ### 中文
