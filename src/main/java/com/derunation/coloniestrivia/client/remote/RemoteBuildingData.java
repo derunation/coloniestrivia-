@@ -7,6 +7,7 @@ import com.derunation.coloniestrivia.network.RemoteBuildingResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteChunkTicketMessage;
 import com.derunation.coloniestrivia.network.RemoteSlotsRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteSlotsResponseMessage;
+import com.ldtteam.blockui.BOScreen;
 import com.minecolonies.api.colony.buildings.views.IBuildingView;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -132,16 +133,20 @@ public final class RemoteBuildingData {
             response.stacks().size(), response.buildingPos(), response.requestId()
         );
         Object screen = Minecraft.getInstance().screen;
+        // BlockUI keeps the actual window in BOScreen#getWindow(); Minecraft.screen is the
+        // wrapper BOScreen, not the WindowHutAllInventory/WindowBuildBuilding instance carrying
+        // our receiver interface. Checking the wrapper first made every response a no-op.
+        Object window = screen instanceof BOScreen boScreen ? boScreen.getWindow() : screen;
         boolean applied = false;
         if (response.preview()) {
-            if (screen instanceof RemotePreviewReceiver receiver
+            if (window instanceof RemotePreviewReceiver receiver
                 && receiver.coloniestrivia$buildingPos().equals(response.buildingPos())) {
                 receiver.coloniestrivia$applyRemotePreview(
                     response.requestId(), response.ok(), response.stacks(), response.counts()
                 );
                 applied = true;
             }
-        } else if (screen instanceof RemoteInventoryReceiver receiver
+        } else if (window instanceof RemoteInventoryReceiver receiver
             && receiver.coloniestrivia$buildingPos().equals(response.buildingPos())) {
             receiver.coloniestrivia$applyRemoteInventory(
                 response.requestId(), response.ok(), response.stacks(), response.counts()
@@ -150,8 +155,10 @@ public final class RemoteBuildingData {
         }
         if (!applied) {
             ColoniesTrivia.LOGGER.info(
-                "PROBE [remote response] not applied: screen={} building={} request={}",
-                screen == null ? "null" : screen.getClass().getName(), response.buildingPos(), response.requestId()
+                "PROBE [remote response] not applied: screen={} window={} building={} request={}",
+                screen == null ? "null" : screen.getClass().getName(),
+                window == null ? "null" : window.getClass().getName(),
+                response.buildingPos(), response.requestId()
             );
         }
     }

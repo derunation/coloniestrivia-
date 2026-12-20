@@ -6,7 +6,7 @@
 |---|---|
 | 模组名 | Colonies Trivia |
 | modId | `coloniestrivia` |
-| 版本 | 0.0.6 |
+| 版本 | 0.0.7 |
 | 目标 | Minecraft 1.21.1 / NeoForge 21.1.178+ |
 | 运行侧 | 客户端模组；单人游戏中远程操作由集成服务器生效 |
 | 构建/签名检查目标 | MineColonies `1.1.1448-1.21.1`、Diorama `0.15.1` |
@@ -55,8 +55,8 @@
   - 建筑库存容器（`ContainerBuildingInventory`）在客户端已加载区块时使用真实方块实体；远处区块未加载时使用最小占位 `TileEntityColonyBuilding`（27 格、仅客户端显示），真实权限、物品与操作仍由服务端执行；
   - 可远程调整农田范围；
   - **点击图标时临时加载对应区块**：客户端发送 `remote_chunk_ticket`，服务端校验殖民地权限后为被点击的建筑/农田加载区块，并挂上 10 分钟有效的临时区块票据（小屋 5×5 区块；农田 3×3 区块，所属建筑另外 5×5）；
-  - **所有库存（WindowHutAllInventory）** 由服务端按需汇总该建筑所有容器的物品后发给客户端，不再依赖客户端未加载的方块实体；0.0.6 修复了每秒刷新会丢弃上一笔响应的请求 ID 竞态；
-  - **建筑升级/修理的资源预览（WindowBuildBuilding）**：由服务端读取蓝图并对照服务端世界统计缺少的方块和实体，再把资源列表发回客户端；0.0.6 修复了因客户端 `hasChunk` 始终返回 true 导致预览从未触发的问题；
+  - **所有库存（WindowHutAllInventory）** 由服务端按需汇总该建筑所有容器的物品后发给客户端，不再依赖客户端未加载的方块实体；0.0.6 修复了每秒刷新会丢弃上一笔响应的请求 ID 竞态，0.0.7 修复了回包被派发到 BOScreen 包装层、没有送达真正窗口的问题；
+  - **建筑升级/修理的资源预览（WindowBuildBuilding）**：由服务端读取蓝图并对照服务端世界统计缺少的方块和实体，再把资源列表发回客户端；0.0.6 修复了因客户端 `hasChunk` 始终返回 true 导致预览从未触发的问题，0.0.7 同时修复其回包接收对象；
   - **仓库主信息空格子统计**：兼容 MineColonies Tweaks 的空格子计数器，远处没有客户端方块实体时向服务端查询真实空位数/总槽位数，不再显示 0/0；
   - 仍保留 MineColonies 的权限检查（如 `ACCESS_HUTS`、`MANAGE_HUTS`）；
   - 只放宽第 4 节列出的消息族距离检查，不改变创建殖民地、拾取市政厅、传送等消息；
@@ -201,7 +201,7 @@ Diorama 的点击逻辑在 `MapScreen#released` 中处理，而该重写方法�
 
 已检查本实例的 `colonypathingedition` 与 `MineColonies Tweaks`：前者有针对 `WindowHutAllInventory` 的过滤谓词 Mixin，后者有 Colony 批量修理/升级数据 Mixin，但未发现修改上述 force-load/chunk ticket 逻辑的 Mixin。其它性能模组或 NeoForge 配置仍可能影响区块，需要以探针日志为准。
 
-#### 0.0.5 / 0.0.6 诊断探针
+#### 0.0.5 / 0.0.6 / 0.0.7 诊断探针
 
 日志中以 `PROBE` 开头的行（仅用于诊断，后续可移除）：
 
@@ -214,25 +214,25 @@ Diorama 的点击逻辑在 `MapScreen#released` 中处理，而该重写方法�
 - `PROBE [inventory apply] building=... request=... ok=... items=...`：服务端汇总是否真正写入当前 `WindowHutAllInventory`；
 - `PROBE [preview request] building=... style=... targetLevel=... request=...`：建筑选项页是否发出远端预览请求；
 - `PROBE [preview apply] building=... request=... ok=... resources=...`：远端预览是否应用到当前 `WindowBuildBuilding`；
-- `PROBE [remote response] not applied: screen=...`：回包到达时当前 Screen 不接收该类型回包（用于排查异步窗口/请求竞态）；
+- `PROBE [remote response] not applied: screen=... window=...`：解包 `BOScreen#getWindow()` 后仍不接收该类型回包（用于排查异步窗口/请求竞态）；
 - `PROBE [slots request] ...`、`PROBE [slots server] building=... containers=... empty=... total=...`、`PROBE [slots response] ...`：MineColonies Tweaks 主界面空格子统计的请求、服务端结果和客户端接收；
 
-0.0.6 复现“远处仓库主界面空格子 → 建筑物品栏概要 → 建筑选项”后，查看 `logs/latest.log` 中的 `PROBE` 行：`[inventory apply]`、`[preview request]`、`[preview apply]` 与 `[slots server]`/`[slots response]` 应依次出现；若某一步缺失，就能定位到对应窗口/数据包路径。0.0.5 的 `[client]`/`[ticket]` 行用于确认点击与服务端区块加载，本次日志中已确认正常。
+0.0.7 复现“远处仓库主界面空格子 → 建筑物品栏概要 → 建筑选项”后，查看 `logs/latest.log`（或 `logs` 下按时间轮转的 `YYYY-MM-DD-N.log.gz`）中的 `PROBE` 行：`[inventory apply]`、`[preview request]`、`[preview apply]` 与 `[slots server]`/`[slots response]` 应依次出现；若某一步缺失，就能定位到对应窗口/数据包路径。0.0.5 的 `[client]`/`[ticket]` 行用于确认点击与服务端区块加载，已确认正常。
 
 ### 6. 远处建筑的服务端统计
 
 有三个远端统计路径：MineColonies 的两个窗口加上 MineColonies Tweaks 的仓库主界面空位统计，都会直接读取**客户端世界方块/实体**，因此客户端未加载远处区块或实体不在跟踪范围时会出错。本模组用以下按需数据包处理（使用 BlockUI 的 `PlayMessageType`，在模组事件总线注册）：
 
 - `remote_building_request`（客户端 → 服务端）：携带请求 ID、殖民地 ID、建筑坐标、请求类型；服务端检查 `ACCESS_HUTS`；
-- `remote_building_response`（服务端 → 客户端）：携带请求 ID、建筑坐标、物品列表与数量；客户端只在当前窗口仍匹配建筑时应用。0.0.6 起 `WindowHutAllInventory` 不再要求响应 ID 等于最新请求 ID（它每秒刷新一次，响应稍晚到达就会被下一次请求覆盖，旧逻辑因此会丢弃所有回包）；`WindowBuildBuilding` 仍按请求 ID 与组合校验。
+- `remote_building_response`（服务端 → 客户端）：携带请求 ID、建筑坐标、物品列表与数量；客户端只在当前窗口仍匹配建筑时应用。0.0.6 起 `WindowHutAllInventory` 不再要求响应 ID 等于最新请求 ID（它每秒刷新一次，响应稍晚到达就会被下一次请求覆盖，旧逻辑因此会丢弃所有回包）；`WindowBuildBuilding` 仍按请求 ID 与组合校验。**0.0.7**：BlockUI 实际窗口对象是 `BOScreen#getWindow()` 返回的 `BOWindow`，而 `Minecraft.screen` 是 `BOScreen` 包装层；0.0.6 的回包处理直接对 Screen 做 `instanceof RemoteInventoryReceiver/RemotePreviewReceiver`，因此始终失败（日志：`not applied: screen=com.ldtteam.blockui.BOScreen`）。现在先解包 `BOScreen` 取得真正的窗口，再检查接收接口。
 - `remote_slots_request` / `remote_slots_response`：建筑坐标 → 服务端统计的空位数/总槽位数；客户端按建筑坐标缓存，供 Tweaks 的 `BuildingEmptySlotCounter` 使用。
 
 使用位置：
 
 | 窗口 | 问题 | 处理 |
 |---|---|---|
-| `WindowHutAllInventory` | 原本从客户端 `level.getBlockEntity` 逐个读 `TileEntityRack`，远处未加载区块统计不到 | Mixin 在 `updateResources` HEAD 取消本地扫描并请求服务端汇总；服务端读取 `TileEntityRack#getAllContent()` 后按物品聚合；客户端应用后保留原有的搜索、排序和 UI 刷新逻辑；0.0.6 修正响应 ID 竞态 |
-| `WindowBuildBuilding` | 原本用 `LoadOnlyStructureHandler` 让蓝图与客户端世界对比；远处区块缺失时所有方块都被当成需要放置 | 0.0.6 起单人游戏中打开建筑选项页就向服务端发送当前风格与目标等级；服务端在服务端世界对照蓝图计算缺块/缺少的实体物品（物品展示框、盔甲架等）并返回列表；客户端用原 `addNeededResource` 和 `updateResourceList` 展示。旧逻辑用 `ClientLevel.hasChunk(int,int)` 判断是否需要请求，但 1.21.1 的该方法**始终返回 true**，所以之前从未发出预览请求 |
+| `WindowHutAllInventory` | 原本从客户端 `level.getBlockEntity` 逐个读 `TileEntityRack`，远处未加载区块统计不到 | Mixin 在 `updateResources` HEAD 取消本地扫描并请求服务端汇总；服务端读取 `TileEntityRack#getAllContent()` 后按物品聚合；客户端应用后保留原有的搜索、排序和 UI 刷新逻辑；0.0.6 修正响应 ID 竞态，0.0.7 从 `BOScreen#getWindow()` 取真正的窗口应用回包 |
+| `WindowBuildBuilding` | 原本用 `LoadOnlyStructureHandler` 让蓝图与客户端世界对比；远处区块缺失时所有方块都被当成需要放置 | 0.0.6 起单人游戏中打开建筑选项页就向服务端发送当前风格与目标等级；服务端在服务端世界对照蓝图计算缺块/缺少的实体物品（物品展示框、盔甲架等）并返回列表；客户端用原 `addNeededResource` 和 `updateResourceList` 展示。旧逻辑用 `ClientLevel.hasChunk(int,int)` 判断是否需要请求，但 1.21.1 的该方法**始终返回 true**，所以之前从未发出预览请求；0.0.7 修正 BOScreen 窗口解包 |
 | MineColonies Tweaks `BuildingEmptySlotCounter` | 通过客户端 `Level.getBlockEntity` 扫描建筑方块实体与所有容器，统计空格子/总格子；远处客户端世界没有这些方块实体，于是显示 0/0 | 可选的 `BuildingEmptySlotCounterMixin` 在 Tweaks 存在时接管该计数器：每 20 tick 请求 `remote_slots_request`，服务端用 `AbstractTileEntityRack#getInventory()`/`IItemHandlerCapProvider` 逐槽统计并返回；客户端把结果写入计数器的 `emptySlots`/`totalSlots`。未安装 Tweaks 或网络不可用时保留原逻辑 |
 
 另外，`ContainerBuildingInventory` 的客户端构造器原本直接从客户端世界获取建筑方块实体；远处未加载时返回 `null` 会令库存界面根本打不开。`ContainerBuildingInventoryMixin` 只在该对象确实不存在且处于客户端时，创建一个最小占位 `TileEntityColonyBuilding` 供 27 格槽位布局使用；服务端容器仍使用真实方块实体，权限检查和所有物品操作都在服务端完成。占位对象的 `level.isClientSide` 为 true，MineColonies 自己的 `updateItemStorage`/`updateWarehouseIfAvailable` 会直接跳过，不会写入世界。
@@ -284,7 +284,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 构建产物：
 
 ```text
-build/libs/coloniestrivia-0.0.6-mc1.21.1.jar
+build/libs/coloniestrivia-0.0.7-mc1.21.1.jar
 ```
 
 构建过程会：
@@ -301,9 +301,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Deploy
 
 默认实例路径为 `F:\MC\Instances\Rome1.21.1`，可用 `-Mods`、`-McHome`、`-Jdk` 覆盖。
 
-## 游戏内验证步骤（0.0.6）
+## 游戏内验证步骤（0.0.7）
 
-1. 确保游戏完全退出后启动实例，在模组列表中确认 `Colonies Trivia 0.0.6` 已启用。
+1. 确保游戏完全退出后启动实例，在模组列表中确认 `Colonies Trivia 0.0.7` 已启用。
 2. 检查 `config/coloniestrivia-client.toml` 的 `minZoom` 是否为 `0.5`（从 0.0.1 升级时手动改）。
 3. 打开 Diorama 全屏地图，确认右上角第二行出现“小屋方块：开/关”“子建筑：开/关”两个按钮。
 4. 地表模式：按“小屋方块”应隐藏/恢复全部本模组图标；按“子建筑”应隐藏/恢复子建筑图标（远离主建筑测试最明显）。
@@ -313,7 +313,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Deploy
 8. 确认小屋图标在实体/玩家箭头之上、在路径点与地图按钮之下；**Diorama 自带按钮和两个新筛选按钮都不被图标遮挡**，按钮仍可点击。若仍被遮挡，请记录按钮名称和截图。
 9. 确认信箱与储藏箱不再显示图标，其他小屋、普通农田、种植园农田照常显示。
 10. 打开远处小屋 GUI：应看到建筑界面；关闭后地图缩放/位置不变。点击远处小屋时，服务端应加载该小屋周围区块（可在服务端 debug/性能观察中确认，或直接通过后续库存/制作/升级是否可用验证）。
-11. 在远处仓库点击“查看所有物品/所有库存”，列表应包含该仓库所有容器的汇总物品；0.0.6 起应在一秒内填充。打开后保持窗口，列表不应先空着直到你走回建筑附近才出现。
+11. 在远处仓库点击“查看所有物品/所有库存”，列表应包含该仓库所有容器的汇总物品；应在一秒内填充。打开后保持窗口，列表不应先空着直到你走回建筑附近才出现。日志应出现 `PROBE [remote response] type=inventory ...` 后紧跟 `PROBE [inventory apply] ... items=330`（或实际物品数）。
 12. 在远处小屋点击主界面的“库存”按钮，应打开 27 格的建筑库存容器并可以正常移动物品，不应因客户端区块未加载而报错；关闭后回到建筑界面/地图。
 12a. 在远处仓库主界面查看 MineColonies Tweaks 的空格子计数（`空格子：x/y` 及百分比）：应在一秒内显示服务端统计的真实空位/总槽位，而不是远处的 `0/0`。日志应有 `PROBE [slots request]` → `PROBE [slots server]` → `PROBE [slots response]`。
 13. 打开远处仓库/小屋的“建筑选项”：资源预览应只列出真正缺少的建筑方块和实体物品（如物品展示框、展示框内的物品、盔甲架等），而不是整栋建筑全部缺失。单人游戏现在**总是**由服务端计算预览，靠近后也应保持正确。日志应有 `PROBE [preview request]` / `PROBE [preview apply]`。
@@ -321,7 +321,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Deploy
 15. 找到有多个紧邻子建筑（塔楼、附属部分）的区域：在停止显示前，子建筑图标不应互相重叠覆盖；当两个子建筑图标（含默认每边 4 像素的扩展量）相交时，后显示的那个应隐藏。可临时把配置 `overlapPadding` 调大/调小验证判定范围变化。
 16. 找到普通农田（Scarecrow）与种植园农田（`blockhutplantationfield`），鼠标悬停看 Diorama 原生 Tooltip，中文/英文资源包下应显示建筑名+等级或农田+当前作物。
 17. 检查日志：应出现
-    `Colonies Trivia 0.0.6 loaded: MineColonies huts and fields will be drawn on Diorama's map.`
+    `Colonies Trivia 0.0.7 loaded: MineColonies huts and fields will be drawn on Diorama's map.`
     不应出现 Mixin 注入失败、`coloniestrivia` 异常或崩溃。若统计请求失败，日志应包含 `Could not ... remote preview` 一类警告，可一并发给我。
 
 ## 已知限制
@@ -336,7 +336,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Deploy
 - 重叠过滤只对子建筑生效：子建筑会与所有已保留的小屋图标（含父建筑、无关主建筑、先前保留的子建筑）比较并按 `overlapPadding` 扩大判定；主建筑之间、主建筑与农田之间仍不做全局避让。
 - 地图保留覆盖 MineColonies 的 BlockUI 窗口和原版容器界面；如果某个第三方界面直接使用 `setScreen` 而非这两类界面，它仍可能替换地图。
 - 工具提示优先级高于实体/雷达提示，但 Diorama 的控件提示、路径点提示和列车提示仍优先。
-- 0.0.6 在单人/集成服务器中总是使用服务端预览，所以蓝图范围内方块和实体的可见性不再依赖客户端区块或实体跟踪距离；在未安装本模组服务端的专用服务器上，客户端仍回退到原始本地预览。
+- 0.0.7 在单人/集成服务器中总是使用服务端预览，所以蓝图范围内方块和实体的可见性不再依赖客户端区块或实体跟踪距离；在未安装本模组服务端的专用服务器上，客户端仍回退到原始本地预览。
 - 点击图标时服务端会立即加载中心区块并挂上临时票据（约 10 分钟）；农田另按半径 1、所属建筑按半径 2 加载。重复点击/建筑操作会刷新或增加票据，过期后由服务端正常卸载；没有为未点击图标常驻加载区块。
 - 服务端统计会在打开对应窗口时同步加载该建筑所需的未加载区块并计算蓝图，可能有一次性延迟；非常大的建筑在服务端计算期间可能造成短暂卡顿。
 - 远端统计需要集成服务器/专用服务器能够执行本模组的服务端 Mixin 与数据包处理；当前构建为客户端模组，距离放宽与统计在单人游戏（集成服务器）中生效，专用服务器尚未实测。

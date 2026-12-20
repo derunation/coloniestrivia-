@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.7 — 2026-12-21
+
+### 中文
+
+- **修复 BlockUI 窗口回包派发**：`Minecraft.screen` 在 BlockUI 窗口打开时是 `com.ldtteam.blockui.BOScreen` 包装层，真正的窗口是 `BOScreen#getWindow()`。0.0.6 的 `handleResponse` 直接判断 `screen instanceof RemoteInventoryReceiver/RemotePreviewReceiver`，因此日志出现 `PROBE [remote response] not applied: screen=com.ldtteam.blockui.BOScreen`，库存概要（以及远端预览回包）从未写入窗口。现在先解包 `BOScreen#getWindow()`，再匹配接收接口。
+- 0.0.6 的空格子统计使用独立缓存（不经过 Screen），日志确认已正常工作：`empty=126 total=8019`，`containers=149`。
+- 保留 0.0.6 的请求 ID 竞态修复、服务端预览、`hasChunk` 修复与全部诊断日志；`not applied` 日志现在同时显示 `screen` 和解包后的 `window` 类型。
+
+### English
+
+- **Fixed BlockUI response dispatch**: while a BlockUI window is open, `Minecraft.screen` is the `com.ldtteam.blockui.BOScreen` wrapper; the real window is `BOScreen#getWindow()`. 0.0.6's `handleResponse` tested `screen instanceof RemoteInventoryReceiver/RemotePreviewReceiver`, producing `PROBE [remote response] not applied: screen=com.ldtteam.blockui.BOScreen`; inventory summary (and remote preview responses) never reached the window. Responses are now unwrapped via `BOScreen#getWindow()` before matching the receiver interface.
+- 0.0.6 slot stats do not use `Minecraft.screen`, and logs confirm they work: `empty=126 total=8019`, `containers=149`.
+- Kept the 0.0.6 request-id race fix, server preview, `hasChunk` fix and all diagnostics; the `not applied` log now prints both the `screen` and unwrapped `window` class.
+
 ## 0.0.6 — 2026-12-21
 
 ### 中文
