@@ -3,8 +3,16 @@
   "minVersion": "0.8.5",
   "package": "com.derunation.coloniestrivia.mixin",
   "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "AbstractBuildingServerMessageMixin",
+    "FarmFieldPlotResizeMessageMixin",
+    "OpenInventoryMessageMixin"
+  ],
   "client": [
-    "MapScreenMixin"
+    "BOWindowOpenMixin",
+    "ClientHooksAccessor",
+    "MapScreenMixin",
+    "MinecraftSetScreenMixin"
   ],
   "injectors": {
     "defaultRequire": 1

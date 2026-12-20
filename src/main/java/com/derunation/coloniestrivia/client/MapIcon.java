@@ -13,15 +13,16 @@ import net.minecraft.world.level.Level;
  */
 public record MapIcon(
     ResourceKey<Level> dimension,
+    int colonyId,
     BlockPos pos,
     BlockPos parentPos,
     BlockPos ownerBuildingPos,
     ItemStack icon,
-    String label,
     Kind kind
 ) {
     public enum Kind {
         HUT,
-        FIELD
+        FARM_FIELD,
+        PLANTATION_FIELD
     }
 }

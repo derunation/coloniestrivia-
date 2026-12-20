@@ -1,0 +1,9 @@
+{
+  "coloniestrivia.tooltip.hut": "%s %d级",
+  "coloniestrivia.tooltip.farm_field": "农田",
+  "coloniestrivia.tooltip.plantation_field": "种植园农田",
+  "coloniestrivia.tooltip.crop": "作物：%s",
+  "coloniestrivia.tooltip.crop.empty": "未种植",
+  "coloniestrivia.tooltip.crop.unknown": "未知",
+  "coloniestrivia.tooltip.crop.separator": "、"
+}

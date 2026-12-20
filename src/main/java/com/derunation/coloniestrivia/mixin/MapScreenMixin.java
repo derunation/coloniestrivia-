@@ -1,10 +1,13 @@
 package com.derunation.coloniestrivia.mixin;
 
 import com.derunation.coloniestrivia.client.MapIcons;
+import com.derunation.coloniestrivia.client.tooltip.MapTooltips;
 import dev.diorama.MapScreen;
 import dev.diorama.render.MapViewport;
 import dev.diorama.waypoint.WaypointOverlay;
+import java.util.List;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.util.FormattedCharSequence;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -27,6 +30,19 @@ public abstract class MapScreenMixin {
     )
     private void coloniestrivia$renderIcons(GuiGraphics graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
         MapIcons.render(graphics, (MapScreen) (Object) this);
+    }
+
+    /**
+     * Diorama calls spotTooltip only after its own control, radar and waypoint tooltips declined.
+     * Replacing its generic coordinate tooltip at the method head gives our icon the same tip
+     * renderer and priority order without duplicating any tooltip drawing.
+     */
+    @Inject(method = "spotTooltip", at = @At("HEAD"), cancellable = true, remap = false)
+    private void coloniestrivia$iconTooltip(int mouseX, int mouseY, CallbackInfoReturnable<List<FormattedCharSequence>> cir) {
+        List<FormattedCharSequence> lines = MapTooltips.tooltipAt((MapScreen) (Object) this, mouseX, mouseY);
+        if (lines != null) {
+            cir.setReturnValue(lines);
+        }
     }
 
     @Inject(

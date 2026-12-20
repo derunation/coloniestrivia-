@@ -1,0 +1,9 @@
+{
+  "coloniestrivia.tooltip.hut": "%s - Level %d",
+  "coloniestrivia.tooltip.farm_field": "Farm Field",
+  "coloniestrivia.tooltip.plantation_field": "Plantation Field",
+  "coloniestrivia.tooltip.crop": "Crop: %s",
+  "coloniestrivia.tooltip.crop.empty": "Not planted",
+  "coloniestrivia.tooltip.crop.unknown": "Unknown",
+  "coloniestrivia.tooltip.crop.separator": ", "
+}

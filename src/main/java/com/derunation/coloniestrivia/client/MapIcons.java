@@ -2,6 +2,7 @@ package com.derunation.coloniestrivia.client;
 
 import com.derunation.coloniestrivia.ColoniesTrivia;
 import com.derunation.coloniestrivia.TriviaConfig;
+import com.ldtteam.blockui.views.BOWindow;
 import com.minecolonies.api.blocks.ModBlocks;
 import com.minecolonies.api.colony.IColonyManager;
 import com.minecolonies.api.colony.IColonyView;
@@ -10,9 +11,12 @@ import com.minecolonies.api.colony.buildingextensions.registry.BuildingExtension
 import com.minecolonies.api.colony.buildings.registry.BuildingEntry;
 import com.minecolonies.api.colony.buildings.views.IBuildingView;
 import com.minecolonies.api.colony.permissions.Action;
+import com.minecolonies.api.tileentities.AbstractTileEntityPlantationField;
 import com.minecolonies.api.util.MessageUtils;
+import com.minecolonies.core.client.gui.WindowPlantationField;
 import com.minecolonies.core.client.gui.containers.WindowField;
 import com.minecolonies.core.colony.buildingextensions.FarmField;
+import com.minecolonies.core.colony.buildingextensions.PlantationField;
 import com.minecolonies.core.tileentities.TileEntityScarecrow;
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.diorama.MapScreen;
@@ -20,12 +24,13 @@ import dev.diorama.Projection;
 import dev.diorama.render.MapViewport;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 
 /**
@@ -34,6 +39,7 @@ import net.minecraft.world.item.ItemStack;
 public final class MapIcons {
     private static final int REFRESH_TICKS = 20;
     private static final float ITEM_RENDER_SIZE = 16.0F;
+    private static final double FULL_ICON_ZOOM = 2.0D;
     private static final int TOP_BAR_HEIGHT = 16;
     private static final int BOTTOM_BAR_HEIGHT = 14;
     private static List<MapIcon> icons = List.of();
@@ -65,7 +71,8 @@ public final class MapIcons {
                 continue;
             }
             collectBuildings(colony, result);
-            collectFields(colony, result);
+            collectFarmFields(colony, result);
+            collectPlantationFields(colony, result);
         }
         return List.copyOf(result);
     }
@@ -85,13 +92,11 @@ public final class MapIcons {
             if (parent == null || parent.equals(BlockPos.ZERO) || parent.equals(pos)) {
                 parent = null;
             }
-            String name = Component.translatable(building.getBuildingDisplayName()).getString();
-            String label = building.getBuildingLevel() > 0 ? name + " " + building.getBuildingLevel() : name;
-            result.add(new MapIcon(colony.getDimension(), pos, parent, null, icon, label, MapIcon.Kind.HUT));
+            result.add(new MapIcon(colony.getDimension(), colony.getID(), pos, parent, null, icon, MapIcon.Kind.HUT));
         }
     }
 
-    private static void collectFields(IColonyView colony, List<MapIcon> result) {
+    private static void collectFarmFields(IColonyView colony, List<MapIcon> result) {
         for (IBuildingExtension extension : colony.getClientBuildingManager().getBuildingExtensions(
             candidate -> candidate instanceof FarmField
                 && candidate.getBuildingExtensionType().equals(BuildingExtensionRegistries.farmField.get()))) {
@@ -106,11 +111,40 @@ public final class MapIcons {
             if (icon.isEmpty()) {
                 continue;
             }
-            String seed = field.getSeed().isEmpty() ? "" : field.getSeed().getHoverName().getString();
-            String label = Component.translatable("block.minecolonies.blockhutfield").getString()
-                + (seed.isEmpty() ? "" : ": " + seed);
-            result.add(new MapIcon(colony.getDimension(), field.getPosition(), null, field.getBuildingId(),
-                icon, label, MapIcon.Kind.FIELD));
+            result.add(new MapIcon(colony.getDimension(), colony.getID(), field.getPosition(), null,
+                field.getBuildingId(), icon, MapIcon.Kind.FARM_FIELD));
+        }
+    }
+
+    private static void collectPlantationFields(IColonyView colony, List<MapIcon> result) {
+        if (ModBlocks.blockPlantationField == null) {
+            return;
+        }
+        Map<BlockPos, List<PlantationField>> byPosition = new LinkedHashMap<>();
+        for (IBuildingExtension extension : colony.getClientBuildingManager().getBuildingExtensions(
+            candidate -> candidate instanceof PlantationField)) {
+            if (!(extension instanceof PlantationField field)) {
+                continue;
+            }
+            // A plantation building publishes field-type descriptors at the building's own position.
+            // They are not placed field blocks and must not draw a second icon on the hut.
+            if (colony.getClientBuildingManager().getBuilding(field.getPosition()) != null) {
+                continue;
+            }
+            byPosition.computeIfAbsent(field.getPosition(), key -> new ArrayList<>()).add(field);
+        }
+        for (Map.Entry<BlockPos, List<PlantationField>> entry : byPosition.entrySet()) {
+            ItemStack icon = new ItemStack(ModBlocks.blockPlantationField.asItem());
+            if (icon.isEmpty()) {
+                continue;
+            }
+            BlockPos owner = entry.getValue().stream()
+                .map(PlantationField::getBuildingId)
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(null);
+            result.add(new MapIcon(colony.getDimension(), colony.getID(), entry.getKey(), null,
+                owner, icon, MapIcon.Kind.PLANTATION_FIELD));
         }
     }
 
@@ -123,7 +157,7 @@ public final class MapIcons {
         if (placed.isEmpty()) {
             return;
         }
-        float scale = TriviaConfig.iconSize() / ITEM_RENDER_SIZE;
+        float scale = iconSize(view) / ITEM_RENDER_SIZE;
         int clipTop = view.y() + TOP_BAR_HEIGHT;
         int clipBottom = view.y() + view.height() - BOTTOM_BAR_HEIGHT;
         if (clipBottom <= clipTop) {
@@ -132,7 +166,8 @@ public final class MapIcons {
         graphics.enableScissor(view.x(), clipTop, view.x() + view.width(), clipBottom);
         try {
             // Fields are drawn below huts so huts stay readable when their icons touch.
-            for (MapIcon.Kind kind : new MapIcon.Kind[]{MapIcon.Kind.FIELD, MapIcon.Kind.HUT}) {
+            for (MapIcon.Kind kind : new MapIcon.Kind[]{
+                MapIcon.Kind.FARM_FIELD, MapIcon.Kind.PLANTATION_FIELD, MapIcon.Kind.HUT}) {
                 for (Placed icon : placed) {
                     if (icon.marker().kind() != kind || !isVisible(icon, view)) {
                         continue;
@@ -162,8 +197,22 @@ public final class MapIcons {
     }
 
     public static boolean click(MapScreen screen, MapViewport.View view, double mouseX, double mouseY) {
+        MapIcon marker = iconAt(screen, view, mouseX, mouseY);
+        return marker != null && open(marker);
+    }
+
+    /**
+     * Returns the visible icon under the cursor, or null when the cursor is not over a visible icon.
+     * Also used by the tooltip integration, so tooltips obey the same visibility and hit rules.
+     */
+    public static MapIcon iconAt(MapScreen screen, int mouseX, int mouseY) {
+        MapViewport.View view = screen.view();
+        return view == null ? null : iconAt(screen, view, mouseX, mouseY);
+    }
+
+    private static MapIcon iconAt(MapScreen screen, MapViewport.View view, double mouseX, double mouseY) {
         if (mouseY < view.y() + TOP_BAR_HEIGHT || mouseY > view.y() + view.height() - BOTTOM_BAR_HEIGHT) {
-            return false;
+            return null;
         }
         List<Placed> placed = layout(view, screen.dimension());
         Placed hit = null;
@@ -181,7 +230,7 @@ public final class MapIcons {
                 hit = icon;
             }
         }
-        return hit != null && open(hit.marker());
+        return hit == null ? null : hit.marker();
     }
 
     private static boolean open(MapIcon marker) {
@@ -189,26 +238,41 @@ public final class MapIcons {
         if (minecraft.player == null || minecraft.level == null) {
             return false;
         }
-        if (marker.kind() == MapIcon.Kind.HUT) {
-            IBuildingView building = IColonyManager.getInstance().getBuildingView(marker.dimension(), marker.pos());
-            return building != null && openBuilding(building);
-        }
-        if (marker.kind() == MapIcon.Kind.FIELD) {
-            if (!minecraft.level.dimension().equals(marker.dimension())) {
-                return false;
+        switch (marker.kind()) {
+            case HUT -> {
+                IBuildingView building = IColonyManager.getInstance().getBuildingView(marker.dimension(), marker.pos());
+                return building != null && openBuilding(building);
             }
-            if (minecraft.level.getBlockEntity(marker.pos()) instanceof TileEntityScarecrow scarecrow) {
-                new WindowField(scarecrow).open();
-                return true;
-            }
-            if (marker.ownerBuildingPos() != null) {
-                IBuildingView building = IColonyManager.getInstance().getBuildingView(marker.dimension(), marker.ownerBuildingPos());
-                if (building != null) {
-                    return openBuilding(building);
+            case FARM_FIELD -> {
+                if (!minecraft.level.dimension().equals(marker.dimension())) {
+                    return false;
                 }
+                if (minecraft.level.getBlockEntity(marker.pos()) instanceof TileEntityScarecrow scarecrow) {
+                    new WindowField(scarecrow).openAsLayer();
+                    return true;
+                }
+                return openOwnerBuilding(marker);
+            }
+            case PLANTATION_FIELD -> {
+                if (!minecraft.level.dimension().equals(marker.dimension())) {
+                    return false;
+                }
+                if (minecraft.level.getBlockEntity(marker.pos()) instanceof AbstractTileEntityPlantationField field) {
+                    new WindowPlantationField(field).openAsLayer();
+                    return true;
+                }
+                return openOwnerBuilding(marker);
             }
         }
         return false;
+    }
+
+    private static boolean openOwnerBuilding(MapIcon marker) {
+        if (marker.ownerBuildingPos() == null) {
+            return false;
+        }
+        IBuildingView building = IColonyManager.getInstance().getBuildingView(marker.dimension(), marker.ownerBuildingPos());
+        return building != null && openBuilding(building);
     }
 
     private static boolean openBuilding(IBuildingView building) {
@@ -220,7 +284,12 @@ public final class MapIcons {
             MessageUtils.format("com.minecolonies.coremod.permission.no").sendTo(minecraft.player);
             return true;
         }
-        building.openGui(false);
+        BOWindow window = building.getWindow();
+        if (window == null) {
+            return false;
+        }
+        // Keep the Diorama MapScreen below the MineColonies GUI as a NeoForge GUI layer.
+        window.openAsLayer();
         return true;
     }
 
@@ -228,7 +297,7 @@ public final class MapIcons {
         if (view.zoom() < TriviaConfig.minZoom()) {
             return List.of();
         }
-        float half = TriviaConfig.iconSize() / 2.0F;
+        float half = iconSize(view) / 2.0F;
         List<Placed> all = new ArrayList<>();
         Map<BlockPos, Placed> huts = new HashMap<>();
         for (MapIcon marker : icons) {
@@ -256,6 +325,13 @@ public final class MapIcons {
             visible.add(placed);
         }
         return List.copyOf(visible);
+    }
+
+    private static float iconSize(MapViewport.View view) {
+        // Diorama zoom is pixels per block. Icons grow with the map between 0.5 and 2.0,
+        // then stay at the configured maximum size (the previous fixed size) at 2.0 and above.
+        double scale = Math.min(1.0D, Math.max(0.0D, view.zoom() / FULL_ICON_ZOOM));
+        return Math.max(1.0F, (float)(TriviaConfig.iconSize() * scale));
     }
 
     private static Placed place(MapViewport.View view, MapIcon marker, float half) {

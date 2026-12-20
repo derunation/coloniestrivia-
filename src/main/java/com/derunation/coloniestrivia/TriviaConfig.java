@@ -18,11 +18,11 @@ public final class TriviaConfig {
             .comment(
                 "Hide all hut and field icons when Diorama's zoom is below this value.",
                 "Diorama's zoom is screen pixels per block: larger values zoom in, smaller values zoom out.",
-                "Raise this to hide icons sooner while zooming out; lower it to keep them at smaller zooms."
+                "Between zoom 0.5 and 2.0 icons scale with the map; above 2.0 they keep their full size."
             )
-            .defineInRange("minZoom", 1.5D, 0.0D, 16.0D);
+            .defineInRange("minZoom", 0.5D, 0.0D, 16.0D);
         ICON_SIZE = builder
-            .comment("Rendered item icon size in GUI pixels (a vanilla item slot is 16).")
+            .comment("Maximum rendered item icon size in GUI pixels, used at zoom 2.0 and above.")
             .defineInRange("iconSize", 16, 8, 32);
         SUPPRESS_CHILD_OVERLAP = builder
             .comment("Hide a child building's icon when it overlaps its parent building's icon.")
@@ -38,7 +38,7 @@ public final class TriviaConfig {
         try {
             return MIN_ZOOM.get();
         } catch (RuntimeException exception) {
-            return 1.5D;
+            return 0.5D;
         }
     }
 

@@ -6,7 +6,7 @@
       powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Deploy
 
     Output:
-      build/libs/coloniestrivia-0.0.1-mc1.21.1.jar
+      build/libs/coloniestrivia-0.0.2-mc1.21.1.jar
 #>
 param(
     [switch]$Deploy,
@@ -93,6 +93,7 @@ $jsr305 = Find-One (Join-Path $McHome 'libraries\com\google\code\findbugs\jsr305
 
 $diorama = Find-Diorama $Mods
 $minecolonies = Find-One $Mods 'minecolonies-*.jar' 'MineColonies (1.21.1)'
+$blockui = Find-One $Mods 'blockui-*.jar' 'Block UI'
 $modJars = Get-ChildItem $Mods -Filter '*.jar' -File |
     Where-Object { $_.Name -notlike 'coloniestrivia-*' } |
     ForEach-Object { $_.FullName }
@@ -131,7 +132,7 @@ if (Test-Path $icon) {
     Write-Warning "icon not found: $icon (mod will ship without a logo)"
 }
 
-$jarPath = Join-Path $libsDir 'coloniestrivia-0.0.1-mc1.21.1.jar'
+$jarPath = Join-Path $libsDir 'coloniestrivia-0.0.2-mc1.21.1.jar'
 New-Item -ItemType Directory -Force -Path $libsDir | Out-Null
 if (Test-Path $jarPath) { Remove-Item $jarPath -Force }
 & $jarTool '--create' '--file' $jarPath '-C' $classesDir '.'
@@ -151,6 +152,7 @@ Assert-Javap $diorama 'dev.diorama.MapScreen' 'private boolean released\(double,
 Assert-Javap $diorama 'dev.diorama.MapScreen' 'public dev\.diorama\.render\.MapViewport\$View view\(\);' 'MapScreen.view'
 Assert-Javap $diorama 'dev.diorama.MapScreen' 'public java\.lang\.String dimension\(\);' 'MapScreen.dimension'
 Assert-Javap $diorama 'dev.diorama.MapScreen' 'public java\.util\.List<dev\.diorama\.waypoint\.WaypointOverlay\$Pin> pins\(\);' 'MapScreen.pins'
+Assert-Javap $diorama 'dev.diorama.MapScreen' 'private java\.util\.List<net\.minecraft\.util\.FormattedCharSequence> spotTooltip\(int, int\);' 'MapScreen.spotTooltip'
 Assert-Javap $diorama 'dev.diorama.Projection' 'public static double u\(double, double\);' 'Projection.u'
 Assert-Javap $diorama 'dev.diorama.Projection' 'public static double v\(double, double, double\);' 'Projection.v'
 Assert-Javap $diorama 'dev.diorama.render.MapViewport$View' 'public float screenX\(double, double\);' 'MapViewport.View.screenX'
@@ -186,13 +188,41 @@ $releasedBody = Get-JavapMethodBody $mapBytecode 'private boolean released(doubl
 if ($renderBody -notmatch 'WaypointOverlay\.draw:') { throw 'Target check failed: MapScreen.render does not call WaypointOverlay.draw' }
 if ($releasedBody -notmatch 'WaypointOverlay\.under:') { throw 'Target check failed: MapScreen.released does not call WaypointOverlay.under' }
 
+Assert-Javap $blockui 'com.ldtteam.blockui.views.BOWindow' 'public void open\(\);' 'BOWindow.open'
+Assert-Javap $blockui 'com.ldtteam.blockui.views.BOWindow' 'public void openAsLayer\(\);' 'BOWindow.openAsLayer'
+Assert-Javap $mcClient 'net.minecraft.client.Minecraft' 'public void setScreen\(net\.minecraft\.client\.gui\.screens\.Screen\);' 'Minecraft.setScreen'
+Assert-Javap $neoUniversal 'net.neoforged.neoforge.client.ClientHooks' 'guiLayers;' 'ClientHooks.guiLayers'
+Assert-Javap $neoUniversal 'net.neoforged.neoforge.client.ClientHooks' 'public static void pushGuiLayer\(net\.minecraft\.client\.Minecraft, net\.minecraft\.client\.gui\.screens\.Screen\);' 'ClientHooks.pushGuiLayer'
+Assert-Javap $neoUniversal 'net.neoforged.neoforge.client.ClientHooks' 'public static void popGuiLayer\(net\.minecraft\.client\.Minecraft\);' 'ClientHooks.popGuiLayer'
+$screenBytecode = & $javap '-p' '-c' '-classpath' $neoClient 'net.minecraft.client.gui.screens.Screen' 2>&1 | Out-String
+if ($screenBytecode -notmatch 'Minecraft\.popGuiLayer:') { throw 'Target check failed: NeoForge Screen.onClose does not use popGuiLayer' }
+
 Assert-Javap $minecolonies 'com.minecolonies.api.colony.buildings.views.IBuildingView' 'void openGui\(boolean\);' 'IBuildingView.openGui'
 Assert-Javap $minecolonies 'com.minecolonies.api.colony.buildings.views.IBuildingView' 'net\.minecraft\.core\.BlockPos getParent\(\);' 'IBuildingView.getParent'
+Assert-Javap $minecolonies 'com.minecolonies.api.colony.buildings.views.IBuildingView' 'com\.ldtteam\.blockui\.views\.BOWindow getWindow\(\);' 'IBuildingView.getWindow'
 Assert-Javap $minecolonies 'com.minecolonies.api.colony.IColonyManager' 'java\.util\.List<com\.minecolonies\.api\.colony\.IColonyView> getColonyViews\(net\.minecraft\.world\.level\.Level\);' 'IColonyManager.getColonyViews'
 Assert-Javap $minecolonies 'com.minecolonies.api.colony.IColonyManager' 'com\.minecolonies\.api\.colony\.buildings\.views\.IBuildingView getBuildingView\(net\.minecraft\.resources\.ResourceKey<net\.minecraft\.world\.level\.Level>, net\.minecraft\.core\.BlockPos\);' 'IColonyManager.getBuildingView'
+Assert-Javap $minecolonies 'com.minecolonies.api.colony.IColonyManager' 'com\.minecolonies\.api\.colony\.IColonyView getColonyView\(int, net\.minecraft\.resources\.ResourceKey<net\.minecraft\.world\.level\.Level>\);' 'IColonyManager.getColonyView'
 Assert-Javap $minecolonies 'com.minecolonies.core.colony.buildingextensions.FarmField' 'class com\.minecolonies\.core\.colony\.buildingextensions\.FarmField' 'FarmField class'
+Assert-Javap $minecolonies 'com.minecolonies.core.colony.buildingextensions.PlantationField' 'public com\.minecolonies\.api\.colony\.buildingextensions\.plantation\.IPlantationModule getModule\(\);' 'PlantationField.getModule'
+Assert-Javap $minecolonies 'com.minecolonies.api.colony.buildingextensions.plantation.IPlantationModule' 'net\.minecraft\.world\.item\.Item getItem\(\);' 'IPlantationModule.getItem'
+Assert-Javap $minecolonies 'com.minecolonies.api.blocks.ModBlocks' 'blockPlantationField;' 'ModBlocks.blockPlantationField'
 Assert-Javap $minecolonies 'com.minecolonies.core.tileentities.TileEntityScarecrow' 'class com\.minecolonies\.core\.tileentities\.TileEntityScarecrow' 'TileEntityScarecrow class'
+Assert-Javap $minecolonies 'com.minecolonies.api.tileentities.AbstractTileEntityPlantationField' 'class com\.minecolonies\.api\.tileentities\.AbstractTileEntityPlantationField' 'AbstractTileEntityPlantationField class'
 Assert-Javap $minecolonies 'com.minecolonies.core.client.gui.containers.WindowField' 'class com\.minecolonies\.core\.client\.gui\.containers\.WindowField' 'WindowField class'
+Assert-Javap $minecolonies 'com.minecolonies.core.client.gui.WindowPlantationField' 'class com\.minecolonies\.core\.client\.gui\.WindowPlantationField' 'WindowPlantationField class'
+
+Assert-Javap $minecolonies 'com.minecolonies.core.network.messages.server.AbstractBuildingServerMessage' 'protected final void onExecute\(net\.neoforged\.neoforge\.network\.handling\.IPayloadContext, net\.minecraft\.server\.level\.ServerPlayer, com\.minecolonies\.api\.colony\.IColony\);' 'AbstractBuildingServerMessage.onExecute'
+Assert-Javap $minecolonies 'com.minecolonies.core.network.messages.server.colony.OpenInventoryMessage' 'private void doCitizenInventory\(net\.minecraft\.server\.level\.ServerPlayer\);' 'OpenInventoryMessage.doCitizenInventory'
+Assert-Javap $minecolonies 'com.minecolonies.core.network.messages.server.colony.OpenInventoryMessage' 'private void doHutInventory\(net\.minecraft\.server\.level\.ServerPlayer, com\.minecolonies\.api\.colony\.IColony\);' 'OpenInventoryMessage.doHutInventory'
+Assert-Javap $minecolonies 'com.minecolonies.core.network.messages.server.colony.building.fields.FarmFieldPlotResizeMessage' 'protected void onExecute\(net\.neoforged\.neoforge\.network\.handling\.IPayloadContext, net\.minecraft\.server\.level\.ServerPlayer\);' 'FarmFieldPlotResizeMessage.onExecute'
+
+$buildingMessageBytecode = & $javap '-p' '-c' '-classpath' $minecolonies 'com.minecolonies.core.network.messages.server.AbstractBuildingServerMessage' 2>&1 | Out-String
+if ($buildingMessageBytecode -notmatch 'Method isInRange:') { throw 'Target check failed: AbstractBuildingServerMessage.isInRange call not found' }
+$inventoryBytecode = & $javap '-p' '-c' '-classpath' $minecolonies 'com.minecolonies.core.network.messages.server.colony.OpenInventoryMessage' 2>&1 | Out-String
+if ($inventoryBytecode -notmatch 'Method isInRange:') { throw 'Target check failed: OpenInventoryMessage.isInRange call not found' }
+$resizeBytecode = & $javap '-p' '-c' '-classpath' $minecolonies 'com.minecolonies.core.network.messages.server.colony.building.fields.FarmFieldPlotResizeMessage' 2>&1 | Out-String
+if ($resizeBytecode -notmatch 'Method isInRange:') { throw 'Target check failed: FarmFieldPlotResizeMessage.isInRange call not found' }
 Write-Host 'Diorama and MineColonies target checks passed.'
 
 if ($Deploy) {

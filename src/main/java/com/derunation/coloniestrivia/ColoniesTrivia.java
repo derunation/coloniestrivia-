@@ -22,6 +22,6 @@ public final class ColoniesTrivia {
     public ColoniesTrivia(IEventBus modEventBus, ModContainer container) {
         container.registerConfig(ModConfig.Type.CLIENT, TriviaConfig.SPEC);
         NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> MapIcons.tick());
-        LOGGER.info("Colonies Trivia 0.0.1 loaded: MineColonies huts and farm fields will be drawn on Diorama's map.");
+        LOGGER.info("Colonies Trivia 0.0.2 loaded: MineColonies huts and fields will be drawn on Diorama's map.");
     }
 }
