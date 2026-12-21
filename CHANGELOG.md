@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.0 — 2026-12-21
+
+### 中文
+
+- **悬停高亮转移到地图图标**：菜单行悬停只保留背景（去掉金色边框），亮色外框 `HOVER_BORDER` + 背景 `HOVER_BACKGROUND` 改画在对应的全屏地图小屋/装饰图标周围；悬停图标最后绘制，背景和边框不会先前一个图标遮挡；隐藏小屋悬停时临时显示并高亮。
+- **菜单层级与缩进**：子建筑条目图标与文字右缩进 8px，并紧跟所属主建筑条目下方。菜单候选组按主建筑+后代排序；被点击组排最前；任何候选子建筑的祖先主建筑会自动补入。若点击的是子建筑，组内主建筑仍在其上方，被点击子建筑排在其后第一位。
+- **滚动条避让**：条目背景、图标、文字限制在 `contentRight`（滚动条及其间隙左侧）；悬停背景不再与滚动条重叠。
+- **装饰图标完整交互**：`remote_decorations_response` 现在同时发送每个控制器的 pack、blueprintPath、schematicName 与 RotationMirror；新增 `DecorationTooltip`（“装饰：名称”）；点击装饰图标打开与 huts 相同的无标题可滚动选择菜单（8px 候选、悬停行仅背景、地图图标亮色外框高亮），点击条目打开 `WindowDecorationController`。
+- **远端装饰 GUI**：新增 `DecorationControllerWindowMixin`，当客户端区块没有真实方块实体时，用服务端同步的元数据构造客户端占位 `TileEntityDecorationController`，使 `WindowDecorationController` 的标题、按钮、蓝图加载与请求发送在远处可用；真实服务端方块实体不变。选择装饰时仍先发送临时区块票据。
+- 版本 0.0.9 的三按钮对齐、小屋三态、公民/装饰开关和 5 行滚动菜单保留。
+
+### English
+
+- **Hover highlight moved to the map icon**: hovering a menu row now shows only its background (no gold row border). The bright `HOVER_BORDER` frame + `HOVER_BACKGROUND` fill are drawn around the corresponding map hut/decoration icon. The hovered icon is drawn last so its frame/background is not hidden by earlier icons; hidden huts are revealed and highlighted while hovered.
+- **Menu hierarchy/indentation**: child rows are indented by 8 px and follow their main building. Candidate groups are ordered main building followed by all listed descendants; the clicked group comes first; ancestor main buildings required by any candidate are added automatically. When a child was clicked, its main building is still above it and the clicked child is first among the children.
+- **Scrollbar avoidance**: row background, icon and text are clipped to `contentRight` (left of the scrollbar and its gap), so hover highlights never overlap the scrollbar.
+- **Decorations fully interactive**: `remote_decorations_response` now includes each controller's pack, blueprint path, schematic name and RotationMirror. Added `DecorationTooltip` (“Decoration: name”); clicking a decoration opens the same title-less scrollable picker (8 px candidates, background-only row hover, map-icon bright frame), and clicking an entry opens `WindowDecorationController`.
+- **Remote decoration GUI**: added `DecorationControllerWindowMixin`; when the client chunk lacks the real block entity, a client-only placeholder `TileEntityDecorationController` populated from the server metadata lets `WindowDecorationController` show its title/buttons, load blueprints and send requests at a distance. The real server block entity is untouched. Selecting a decoration still requests a temporary chunk ticket first.
+- Kept the 0.0.9 Diorama-aligned tri-state buttons, citizen/decoration toggles and the five-row scrollable picker.
+
 ## 0.0.9 — 2026-12-21
 
 ### 中文

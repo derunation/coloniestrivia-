@@ -6,6 +6,8 @@
   "coloniestrivia.tooltip.workers": "工人 %d/%d",
   "coloniestrivia.tooltip.residents": "居民 %d/%d",
   "coloniestrivia.tooltip.separator": " · ",
+  "coloniestrivia.tooltip.decoration": "装饰：%s",
+  "coloniestrivia.tooltip.decoration.unknown": "装饰建筑",
   "coloniestrivia.tooltip.farm_field": "农田",
   "coloniestrivia.tooltip.plantation_field": "种植园农田",
   "coloniestrivia.tooltip.crop": "作物：%s",

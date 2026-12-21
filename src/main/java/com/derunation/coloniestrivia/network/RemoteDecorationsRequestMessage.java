@@ -57,7 +57,7 @@ public final class RemoteDecorationsRequestMessage extends AbstractServerPlayMes
             return;
         }
         try {
-            List<BlockPos> positions = collectDecorations(world, colony);
+            List<RemoteDecorationsResponseMessage.DecorationData> positions = collectDecorations(world, colony);
             new RemoteDecorationsResponseMessage(
                 world.dimension(), this.colonyId, true, positions
             ).sendToPlayer(player);
@@ -71,22 +71,32 @@ public final class RemoteDecorationsRequestMessage extends AbstractServerPlayMes
         }
     }
 
-    private static List<BlockPos> collectDecorations(ServerLevel world, IColony colony) {
-        List<BlockPos> result = new ArrayList<>();
+    private static List<RemoteDecorationsResponseMessage.DecorationData> collectDecorations(ServerLevel world, IColony colony) {
+        List<RemoteDecorationsResponseMessage.DecorationData> result = new ArrayList<>();
         for (long packed : new ArrayList<>(colony.getLoadedChunks())) {
             int chunkX = ChunkPos.getX(packed);
             int chunkZ = ChunkPos.getZ(packed);
             LevelChunk chunk = world.getChunk(chunkX, chunkZ);
             for (BlockEntity blockEntity : chunk.getBlockEntities().values()) {
-                if (blockEntity instanceof TileEntityDecorationController) {
-                    result.add(blockEntity.getBlockPos().immutable());
+                if (blockEntity instanceof TileEntityDecorationController controller) {
+                    result.add(new RemoteDecorationsResponseMessage.DecorationData(
+                        blockEntity.getBlockPos().immutable(),
+                        safe(controller.getPackName()),
+                        safe(controller.getBlueprintPath()),
+                        safe(controller.getSchematicName()),
+                        controller.getRotationMirror() == null ? 0 : controller.getRotationMirror().ordinal()
+                    ));
                 }
             }
         }
         result.sort(Comparator
-            .comparingInt((BlockPos pos) -> pos.getX())
-            .thenComparingInt(pos -> pos.getZ())
-            .thenComparingInt(pos -> pos.getY()));
+            .comparingInt((RemoteDecorationsResponseMessage.DecorationData data) -> data.pos().getX())
+            .thenComparingInt(data -> data.pos().getZ())
+            .thenComparingInt(data -> data.pos().getY()));
         return result;
+    }
+
+    private static String safe(String value) {
+        return value == null ? "" : value;
     }
 }

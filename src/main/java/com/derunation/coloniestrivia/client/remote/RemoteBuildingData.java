@@ -25,7 +25,8 @@ import net.minecraft.world.level.Level;
 public final class RemoteBuildingData {
     private static final AtomicInteger NEXT_REQUEST = new AtomicInteger();
     private static final Map<BlockPos, SlotStats> SLOT_STATS = new ConcurrentHashMap<>();
-    private static final Map<DecorationKey, List<BlockPos>> DECORATIONS = new ConcurrentHashMap<>();
+    private static final Map<DecorationKey, List<RemoteDecorationsResponseMessage.DecorationData>> DECORATIONS =
+        new ConcurrentHashMap<>();
 
     private RemoteBuildingData() {
     }
@@ -123,8 +124,26 @@ public final class RemoteBuildingData {
     public record SlotStats(int emptySlots, int totalSlots) {
     }
 
-    public static List<BlockPos> decorations(ResourceKey<Level> dimension, int colonyId) {
+    public static List<RemoteDecorationsResponseMessage.DecorationData> decorations(
+        ResourceKey<Level> dimension, int colonyId
+    ) {
         return DECORATIONS.getOrDefault(new DecorationKey(dimension, colonyId), List.of());
+    }
+
+    public static RemoteDecorationsResponseMessage.DecorationData decoration(
+        ResourceKey<Level> dimension, BlockPos pos
+    ) {
+        for (var entry : DECORATIONS.entrySet()) {
+            if (!entry.getKey().dimension().equals(dimension)) {
+                continue;
+            }
+            for (RemoteDecorationsResponseMessage.DecorationData data : entry.getValue()) {
+                if (data.pos().equals(pos)) {
+                    return data;
+                }
+            }
+        }
+        return null;
     }
 
     public static void handleDecorations(RemoteDecorationsResponseMessage response) {
@@ -133,7 +152,7 @@ public final class RemoteBuildingData {
         }
         DECORATIONS.put(
             new DecorationKey(response.dimension(), response.colonyId()),
-            List.copyOf(response.positions())
+            List.copyOf(response.decorations())
         );
     }
 

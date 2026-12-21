@@ -6,6 +6,8 @@
   "coloniestrivia.tooltip.workers": "Workers %d/%d",
   "coloniestrivia.tooltip.residents": "Residents %d/%d",
   "coloniestrivia.tooltip.separator": " · ",
+  "coloniestrivia.tooltip.decoration": "Decoration: %s",
+  "coloniestrivia.tooltip.decoration.unknown": "Decoration",
   "coloniestrivia.tooltip.farm_field": "Farm Field",
   "coloniestrivia.tooltip.plantation_field": "Plantation Field",
   "coloniestrivia.tooltip.crop": "Crop: %s",

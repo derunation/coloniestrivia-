@@ -24,16 +24,16 @@ public final class RemoteDecorationsResponseMessage extends AbstractClientPlayMe
     private final ResourceKey<Level> dimension;
     private final int colonyId;
     private final boolean ok;
-    private final List<BlockPos> positions;
+    private final List<DecorationData> decorations;
 
     public RemoteDecorationsResponseMessage(
-        ResourceKey<Level> dimension, int colonyId, boolean ok, List<BlockPos> positions
+        ResourceKey<Level> dimension, int colonyId, boolean ok, List<DecorationData> decorations
     ) {
         super(TYPE);
         this.dimension = dimension;
         this.colonyId = colonyId;
         this.ok = ok;
-        this.positions = List.copyOf(positions);
+        this.decorations = List.copyOf(decorations);
     }
 
     protected RemoteDecorationsResponseMessage(RegistryFriendlyByteBuf buf, PlayMessageType<?> type) {
@@ -42,11 +42,16 @@ public final class RemoteDecorationsResponseMessage extends AbstractClientPlayMe
         this.colonyId = buf.readVarInt();
         this.ok = buf.readBoolean();
         int size = buf.readVarInt();
-        List<BlockPos> decoded = new ArrayList<>(size);
+        List<DecorationData> decoded = new ArrayList<>(size);
         for (int i = 0; i < size; i++) {
-            decoded.add(buf.readBlockPos());
+            BlockPos pos = buf.readBlockPos();
+            String packName = buf.readUtf(32767);
+            String blueprintPath = buf.readUtf(32767);
+            String schematicName = buf.readUtf(32767);
+            int rotationMirror = buf.readVarInt();
+            decoded.add(new DecorationData(pos, packName, blueprintPath, schematicName, rotationMirror));
         }
-        this.positions = List.copyOf(decoded);
+        this.decorations = List.copyOf(decoded);
     }
 
     @Override
@@ -54,9 +59,13 @@ public final class RemoteDecorationsResponseMessage extends AbstractClientPlayMe
         buf.writeResourceKey(this.dimension);
         buf.writeVarInt(this.colonyId);
         buf.writeBoolean(this.ok);
-        buf.writeVarInt(this.positions.size());
-        for (BlockPos pos : this.positions) {
-            buf.writeBlockPos(pos);
+        buf.writeVarInt(this.decorations.size());
+        for (DecorationData decoration : this.decorations) {
+            buf.writeBlockPos(decoration.pos());
+            buf.writeUtf(decoration.packName(), 32767);
+            buf.writeUtf(decoration.blueprintPath(), 32767);
+            buf.writeUtf(decoration.schematicName(), 32767);
+            buf.writeVarInt(decoration.rotationMirrorOrdinal());
         }
     }
 
@@ -77,7 +86,16 @@ public final class RemoteDecorationsResponseMessage extends AbstractClientPlayMe
         return this.ok;
     }
 
-    public List<BlockPos> positions() {
-        return this.positions;
+    public List<DecorationData> decorations() {
+        return this.decorations;
+    }
+
+    public record DecorationData(
+        BlockPos pos,
+        String packName,
+        String blueprintPath,
+        String schematicName,
+        int rotationMirrorOrdinal
+    ) {
     }
 }

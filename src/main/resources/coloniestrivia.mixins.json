@@ -13,6 +13,7 @@
     "BuildingEmptySlotCounterMixin",
     "ClientHooksAccessor",
     "ContainerBuildingInventoryMixin",
+    "DecorationControllerWindowMixin",
     "MapScreenMixin",
     "MinecraftSetScreenMixin",
     "WindowBuildBuildingMixin",
