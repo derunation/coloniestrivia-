@@ -17,6 +17,7 @@
     "MapScreenMixin",
     "MinecraftSetScreenMixin",
     "WindowBuildBuildingMixin",
+    "WindowBuildDecorationMixin",
     "WindowHutAllInventoryMixin"
   ],
   "injectors": {

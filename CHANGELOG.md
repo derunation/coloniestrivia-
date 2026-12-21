@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.1 — 2026-12-22
+
+### 中文
+
+- 子建筑菜单条目缩进从 8 GUI px 改为 **4 px**；滚动条整体向右移动 **1 px**，悬停背景仍截止于滚动条左侧。
+- 农田与种植园农田改为与其它图标一致的两步点击：先打开无标题选择菜单（8px 指针候选、可滚动、悬停菜单行背景 + 地图图标高亮），再次点击条目才打开对应的农田 GUI。
+- 普通农田无可加载方块实体时，用 `FarmField` 扩展视图同步的半径构造占位 `TileEntityScarecrow` 并打开远端 `WindowField`；种植园农田新增 `remote_plantation_field_request/response` 获取 pack/path/schematicName/rotation 与 field tags，构造占位 `TileEntityPlantationField` 后打开 `WindowPlantationField`。请求失败或窗口构造失败仍回退打开所属农场/种植园建筑界面。
+- 装饰建造/维修材料预览改由服务端计算：新增 `RemoteDecorationPreviewRequestMessage` 与 `WindowBuildDecorationMixin`，在服务端世界按交付的 RotationMirror 执行 `StructurePlacer GET_RES_REQUIREMENTS`（不套用建筑的 DONT_TOUCH），成功回填资源并显示 build 按钮；失败回退原客户端预览。
+- 调查并记录两个 MineColonies 原有行为：`WindowDecorationController` 构造时探查当前/下一等级蓝图，缺失蓝图会产生 Structurize `NoSuchFileException`/`Error loading blueprint` 日志（与距离/区块无关）；装饰下单提示“离你的殖民地太远”来自 `WorkManager.addWorkOrder → isWorkOrderWithinColony` 对蓝图占地每个区块的殖民地归属检查，不是玩家距离检查，0.1.1 不绕过殖民地边界规则。
+
+### English
+
+- Child rows in the picker are now indented **4 GUI px** (was 8); the scrollbar moves **1 px right**, while hover backgrounds still stop left of it.
+- Farm and plantation fields now use the same two-step click flow: title-less selectable menu first (8 px pointer candidates, scrolling, row background hover + matching map-icon highlight), then the field GUI from the selected row.
+- Far farm fields build a placeholder `TileEntityScarecrow` from the synced `FarmField` radii and open `WindowField`. Plantation fields use the new `remote_plantation_field_request/response` for pack/path/schematicName/rotation and field tags, build a placeholder `TileEntityPlantationField`, and open `WindowPlantationField`. Failures still fall back to the owner farm/plantation building GUI.
+- Decoration build/repair resource preview now runs on the server: `RemoteDecorationPreviewRequestMessage` + `WindowBuildDecorationMixin` execute `StructurePlacer GET_RES_REQUIREMENTS` against the server world with the supplied RotationMirror (without the building DONT_TOUCH predicate), then fill the resources and reveal the build button; failures fall back to the original local preview.
+- Documented two MineColonies behaviours found in this investigation: `WindowDecorationController` probes the current/next-level blueprint and logs Structurize errors when the selected pack lacks one (independent of distance/chunks); the chat rejection for decoration work orders comes from `WorkManager.addWorkOrder → isWorkOrderWithinColony`, which checks every blueprint-footprint chunk belongs to the colony and is not a player-distance check. 0.1.1 does not bypass that colony-boundary rule.
+
 ## 0.1.0 — 2026-12-21
 
 ### 中文

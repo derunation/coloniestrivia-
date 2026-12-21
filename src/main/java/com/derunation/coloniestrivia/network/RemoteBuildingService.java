@@ -180,6 +180,96 @@ public final class RemoteBuildingService {
         }
     }
 
+    /**
+     * Server-side resource scan for WindowBuildDecoration. Mirrors WindowBuildDecoration's client
+     * LoadOnlyStructureHandler/StructurePlacer pass (no building DONT_TOUCH predicate), but reads
+     * the server world and the server-side blueprint so far-away chunks/entities are present.
+     */
+    public static void sendDecorationPreview(
+        ServerPlayer player, int requestId, BlockPos center, String packName, String path, int rotationOrdinal
+    ) {
+        ServerLevel world = player.serverLevel();
+        try {
+            RotationMirror[] mirrors = RotationMirror.values();
+            RotationMirror rotation = mirrors[Math.max(0, Math.min(mirrors.length - 1, rotationOrdinal))];
+            CompletableFuture<Blueprint> future = StructurePacks.getBlueprintFuture(packName, path, world.registryAccess());
+            future.whenCompleteAsync((blueprint, error) -> {
+                if (player.isRemoved()) {
+                    return;
+                }
+                if (error != null || blueprint == null) {
+                    ColoniesTrivia.LOGGER.warn("Could not load blueprint {}:{} for remote decoration preview", packName, path, error);
+                    new RemoteBuildingResponseMessage(requestId, center, true, false, List.of(), new int[0]).sendToPlayer(player);
+                    return;
+                }
+                try {
+                    List<ItemStack> stacks = new ArrayList<>();
+                    List<Integer> counts = new ArrayList<>();
+                    computeDecorationPreview(world, center, rotation, blueprint, stacks, counts);
+                    int[] countArray = counts.stream().mapToInt(Integer::intValue).toArray();
+                    new RemoteBuildingResponseMessage(requestId, center, true, true, stacks, countArray).sendToPlayer(player);
+                } catch (Throwable throwable) {
+                    ColoniesTrivia.LOGGER.warn("Could not compute remote decoration preview at {}", center, throwable);
+                    new RemoteBuildingResponseMessage(requestId, center, true, false, List.of(), new int[0]).sendToPlayer(player);
+                }
+            }, world.getServer());
+        } catch (Throwable throwable) {
+            ColoniesTrivia.LOGGER.warn("Could not start remote decoration preview at {}", center, throwable);
+            new RemoteBuildingResponseMessage(requestId, center, true, false, List.of(), new int[0]).sendToPlayer(player);
+        }
+    }
+
+    private static void computeDecorationPreview(
+        ServerLevel world, BlockPos center, RotationMirror rotation, Blueprint blueprint,
+        List<ItemStack> stacks, List<Integer> counts
+    ) {
+        ensureChunk(world, center);
+        blueprint.setRotationMirror(rotation, world);
+        int extentX = 0;
+        int extentZ = 0;
+        for (BlockPos offset : blueprint.getBlockInfoAsMap().keySet()) {
+            extentX = Math.max(extentX, Math.abs(offset.getX()));
+            extentZ = Math.max(extentZ, Math.abs(offset.getZ()));
+        }
+        int minChunkX = (center.getX() - extentX) >> 4;
+        int maxChunkX = (center.getX() + extentX) >> 4;
+        int minChunkZ = (center.getZ() - extentZ) >> 4;
+        int maxChunkZ = (center.getZ() + extentZ) >> 4;
+        for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+            for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+                if (!world.hasChunk(chunkX, chunkZ)) {
+                    world.getChunk(chunkX, chunkZ);
+                }
+            }
+        }
+
+        LoadOnlyStructureHandler handler = new LoadOnlyStructureHandler(world, center, blueprint, RotationMirror.NONE);
+        StructurePlacer placer = new StructurePlacer(handler);
+        Map<String, ItemStorage> resources = new HashMap<>();
+        BlockPos progressPos = AbstractBlueprintIterator.NULL_POS;
+        StructurePhasePlacementResult result;
+        do {
+            result = placer.executeStructureStep(
+                world, null, progressPos, StructurePlacer.Operation.GET_RES_REQUIREMENTS,
+                () -> placer.getIterator().increment(), true
+            );
+            if (result == null) {
+                break;
+            }
+            progressPos = result.getIteratorPos();
+            for (ItemStack stack : result.getBlockResult().getRequiredItems()) {
+                addResource(resources, stack, stack.getCount());
+            }
+        } while (result.getBlockResult().getResult() != BlockPlacementResult.Result.FINISHED);
+
+        for (ItemStorage resource : resources.values()) {
+            ItemStack stack = resource.getItemStack().copy();
+            stack.setCount(1);
+            stacks.add(stack);
+            counts.add(resource.getAmount());
+        }
+    }
+
     private static void addResource(Map<String, ItemStorage> resources, ItemStack stack, int amount) {
         if (stack == null || stack.isEmpty() || amount == 0) {
             return;

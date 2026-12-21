@@ -4,6 +4,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.derunation.coloniestrivia.ColoniesTrivia;
 import com.derunation.coloniestrivia.TriviaConfig;
 import com.derunation.coloniestrivia.client.remote.RemoteBuildingData;
+import com.derunation.coloniestrivia.client.tooltip.IconLookup;
 import com.derunation.coloniestrivia.network.RemoteDecorationsRequestMessage;
 import com.ldtteam.blockui.views.BOWindow;
 import com.minecolonies.api.blocks.ModBlocks;
@@ -37,6 +38,7 @@ import java.util.Objects;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.world.item.ItemStack;
 
 /**
@@ -307,13 +309,10 @@ public final class MapIcons {
         if (marker == null) {
             return false;
         }
-        if (marker.kind() == MapIcon.Kind.HUT || marker.kind() == MapIcon.Kind.DECORATION) {
-            // A first click only opens the picker; its entries are the second click that opens
-            // the building/decoration GUI. Fields keep their direct-click behavior.
-            HutPicker.open(screen, mouseX, mouseY, marker);
-            return true;
-        }
-        return select(marker);
+        // Every map marker uses the same two-step mechanism: first open the picker, then open
+        // the building/decoration/field GUI from the selected entry.
+        HutPicker.open(screen, mouseX, mouseY, marker);
+        return true;
     }
 
     /** Open the actual building/decoration/field GUI for a marker chosen from the picker or the map. */
@@ -375,6 +374,23 @@ public final class MapIcons {
                     new WindowField(scarecrow).openAsLayer();
                     return true;
                 }
+                List<FarmField> farmFields = IconLookup.extensions(marker, FarmField.class);
+                if (!farmFields.isEmpty() && ModBlocks.blockScarecrow != null) {
+                    try {
+                        FarmField view = farmFields.get(0);
+                        TileEntityScarecrow placeholder = new TileEntityScarecrow(
+                            marker.pos(), ModBlocks.blockScarecrow.defaultBlockState()
+                        );
+                        for (Direction direction : Direction.Plane.HORIZONTAL) {
+                            placeholder.setFieldSize(direction, view.getRadius(direction));
+                        }
+                        placeholder.setLevel(minecraft.level);
+                        new WindowField(placeholder).openAsLayer();
+                        return true;
+                    } catch (Throwable throwable) {
+                        ColoniesTrivia.LOGGER.warn("Could not open remote farm field GUI at {}", marker.pos(), throwable);
+                    }
+                }
                 return openOwnerBuilding(marker);
             }
             case PLANTATION_FIELD -> {
@@ -384,6 +400,9 @@ public final class MapIcons {
                 if (minecraft.level.getBlockEntity(marker.pos()) instanceof AbstractTileEntityPlantationField field) {
                     new WindowPlantationField(field).openAsLayer();
                     return true;
+                }
+                if (RemoteBuildingData.requestPlantationField(marker)) {
+                    return true; // opens remotely (or falls back to the owner building) on response
                 }
                 return openOwnerBuilding(marker);
             }
@@ -398,7 +417,8 @@ public final class MapIcons {
         return false;
     }
 
-    private static boolean openOwnerBuilding(MapIcon marker) {
+    /** Public fallback used by the remote plantation-field response handler. */
+    public static boolean openOwnerBuilding(MapIcon marker) {
         if (marker.ownerBuildingPos() == null) {
             return false;
         }
@@ -621,6 +641,44 @@ public final class MapIcons {
         List<Candidate> candidates = new ArrayList<>();
         for (MapIcon marker : icons) {
             if (marker.kind() != MapIcon.Kind.DECORATION
+                || !marker.dimension().location().toString().equals(dimension)) {
+                continue;
+            }
+            Placed placed = place(view, marker, half);
+            boolean isClicked = sameMarker(marker, clicked);
+            double distance = Math.hypot(mouseX - placed.x(), mouseY - placed.y());
+            if (isClicked || distance <= radius) {
+                candidates.add(new Candidate(marker, isClicked, distance));
+            }
+        }
+        candidates.sort(Comparator
+            .comparingInt((Candidate candidate) -> candidate.clicked() ? 0 : 1)
+            .thenComparingDouble(Candidate::distance)
+            .thenComparingInt(candidate -> candidate.marker().pos().getX())
+            .thenComparingInt(candidate -> candidate.marker().pos().getZ())
+            .thenComparing(Comparator.comparingInt(
+                (Candidate candidate) -> candidate.marker().pos().getY()
+            ).reversed()));
+        List<MapIcon> result = new ArrayList<>(candidates.size());
+        for (Candidate candidate : candidates) {
+            result.add(candidate.marker());
+        }
+        return List.copyOf(result);
+    }
+
+    /** Farm/plantation-field markers listed by the picker: clicked first, then nearby fields. */
+    public static List<MapIcon> fieldCandidatesNear(
+        MapScreen screen, double mouseX, double mouseY, double radius, MapIcon clicked
+    ) {
+        MapViewport.View view = screen.view();
+        if (view == null || view.zoom() < TriviaConfig.minZoom() || !MapIconFilters.showIcons(view.layer())) {
+            return List.of();
+        }
+        float half = iconSize(view) / 2.0F;
+        String dimension = screen.dimension();
+        List<Candidate> candidates = new ArrayList<>();
+        for (MapIcon marker : icons) {
+            if ((marker.kind() != MapIcon.Kind.FARM_FIELD && marker.kind() != MapIcon.Kind.PLANTATION_FIELD)
                 || !marker.dimension().location().toString().equals(dimension)) {
                 continue;
             }

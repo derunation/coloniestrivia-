@@ -2,6 +2,7 @@ package com.derunation.coloniestrivia.client;
 
 import com.derunation.coloniestrivia.client.tooltip.DecorationTooltip;
 import com.derunation.coloniestrivia.client.tooltip.IconLookup;
+import com.derunation.coloniestrivia.client.tooltip.MapTooltips;
 import com.minecolonies.api.colony.buildings.views.IBuildingView;
 import dev.diorama.MapScreen;
 import java.util.ArrayList;
@@ -10,6 +11,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.world.item.ItemStack;
 
 /**
@@ -26,7 +28,7 @@ public final class HutPicker {
     private static final int PADDING = 5;
     private static final int ICON_SIZE = 16;
     private static final int ICON_GAP = 5;
-    private static final int CHILD_INDENT = 8;
+    private static final int CHILD_INDENT = 4;
     private static final int ROW_HEIGHT = 20;
     private static final int MAX_VISIBLE_ROWS = 5;
     private static final int MIN_WIDTH = 112;
@@ -53,9 +55,11 @@ public final class HutPicker {
     }
 
     public static void open(MapScreen screen, double mouseX, double mouseY, MapIcon clicked) {
-        List<MapIcon> candidates = clicked.kind() == MapIcon.Kind.HUT
-            ? MapIcons.hutCandidatesNear(screen, mouseX, mouseY, SELECT_RADIUS, clicked)
-            : MapIcons.decorationCandidatesNear(screen, mouseX, mouseY, SELECT_RADIUS, clicked);
+        List<MapIcon> candidates = switch (clicked.kind()) {
+            case HUT -> MapIcons.hutCandidatesNear(screen, mouseX, mouseY, SELECT_RADIUS, clicked);
+            case DECORATION -> MapIcons.decorationCandidatesNear(screen, mouseX, mouseY, SELECT_RADIUS, clicked);
+            case FARM_FIELD, PLANTATION_FIELD -> MapIcons.fieldCandidatesNear(screen, mouseX, mouseY, SELECT_RADIUS, clicked);
+        };
         if (candidates.isEmpty()) {
             return;
         }
@@ -293,7 +297,7 @@ public final class HutPicker {
     }
 
     private static int trackX() {
-        return x + width - PADDING - SCROLLBAR_WIDTH;
+        return x + width - PADDING - SCROLLBAR_WIDTH + 1;
     }
 
     private static int trackHeight() {
@@ -335,6 +339,20 @@ public final class HutPicker {
     private static Component labelFor(MapIcon marker) {
         if (marker.kind() == MapIcon.Kind.DECORATION) {
             return DecorationTooltip.title(marker);
+        }
+        if (marker.kind() == MapIcon.Kind.FARM_FIELD || marker.kind() == MapIcon.Kind.PLANTATION_FIELD) {
+            List<Component> lines = MapTooltips.linesFor(marker);
+            if (!lines.isEmpty()) {
+                MutableComponent label = Component.empty();
+                for (int i = 0; i < lines.size(); i++) {
+                    if (i > 0) {
+                        label.append(Component.translatable("coloniestrivia.tooltip.separator"));
+                    }
+                    label.append(lines.get(i));
+                }
+                return label;
+            }
+            return marker.icon().getHoverName();
         }
         IBuildingView building = IconLookup.building(marker);
         if (building != null && building.getBuildingType() != null) {

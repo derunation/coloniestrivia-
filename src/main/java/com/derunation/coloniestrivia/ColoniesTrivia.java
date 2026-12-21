@@ -6,6 +6,9 @@ import com.derunation.coloniestrivia.network.RemoteBuildingResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteChunkTicketMessage;
 import com.derunation.coloniestrivia.network.RemoteDecorationsRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteDecorationsResponseMessage;
+import com.derunation.coloniestrivia.network.RemoteDecorationPreviewRequestMessage;
+import com.derunation.coloniestrivia.network.RemotePlantationFieldRequestMessage;
+import com.derunation.coloniestrivia.network.RemotePlantationFieldResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteSlotsRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteSlotsResponseMessage;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
@@ -32,7 +35,7 @@ public final class ColoniesTrivia {
         container.registerConfig(ModConfig.Type.CLIENT, TriviaConfig.SPEC);
         modEventBus.addListener(ColoniesTrivia::registerPayloads);
         NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> MapIcons.tick());
-        LOGGER.info("Colonies Trivia 0.1.0 loaded: MineColonies huts and fields will be drawn on Diorama's map.");
+        LOGGER.info("Colonies Trivia 0.1.1 loaded: MineColonies huts and fields will be drawn on Diorama's map.");
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
@@ -44,5 +47,8 @@ public final class ColoniesTrivia {
         RemoteSlotsResponseMessage.TYPE.register(registrar);
         RemoteDecorationsRequestMessage.TYPE.register(registrar);
         RemoteDecorationsResponseMessage.TYPE.register(registrar);
+        RemoteDecorationPreviewRequestMessage.TYPE.register(registrar);
+        RemotePlantationFieldRequestMessage.TYPE.register(registrar);
+        RemotePlantationFieldResponseMessage.TYPE.register(registrar);
     }
 }
