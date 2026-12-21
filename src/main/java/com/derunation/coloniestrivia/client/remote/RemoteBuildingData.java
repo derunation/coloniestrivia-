@@ -5,15 +5,19 @@ import com.derunation.coloniestrivia.client.MapIcon;
 import com.derunation.coloniestrivia.network.RemoteBuildingRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteBuildingResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteChunkTicketMessage;
+import com.derunation.coloniestrivia.network.RemoteDecorationsResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteSlotsRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteSlotsResponseMessage;
 import com.ldtteam.blockui.BOScreen;
 import com.minecolonies.api.colony.buildings.views.IBuildingView;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
 
 /**
  * Client side request ids and response dispatch for the far-building statistics packets.
@@ -21,6 +25,7 @@ import net.minecraft.core.BlockPos;
 public final class RemoteBuildingData {
     private static final AtomicInteger NEXT_REQUEST = new AtomicInteger();
     private static final Map<BlockPos, SlotStats> SLOT_STATS = new ConcurrentHashMap<>();
+    private static final Map<DecorationKey, List<BlockPos>> DECORATIONS = new ConcurrentHashMap<>();
 
     private RemoteBuildingData() {
     }
@@ -116,6 +121,23 @@ public final class RemoteBuildingData {
     }
 
     public record SlotStats(int emptySlots, int totalSlots) {
+    }
+
+    public static List<BlockPos> decorations(ResourceKey<Level> dimension, int colonyId) {
+        return DECORATIONS.getOrDefault(new DecorationKey(dimension, colonyId), List.of());
+    }
+
+    public static void handleDecorations(RemoteDecorationsResponseMessage response) {
+        if (!response.ok()) {
+            return;
+        }
+        DECORATIONS.put(
+            new DecorationKey(response.dimension(), response.colonyId()),
+            List.copyOf(response.positions())
+        );
+    }
+
+    private record DecorationKey(ResourceKey<Level> dimension, int colonyId) {
     }
 
     public static void handleResponse(RemoteBuildingResponseMessage response) {

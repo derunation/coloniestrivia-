@@ -12,21 +12,29 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * Small map popup opened by the first click on a hut icon. It lists the clicked building and any
- * huts hidden near it by the overlap filter; clicking a row opens that building's MineColonies GUI.
- * The first click therefore never opens a GUI directly.
+ * Small map popup opened by the first click on a hut icon. It lists the clicked building and the
+ * nearby/overlapped/child huts; clicking a row opens that building's MineColonies GUI.
+ *
+ * <p>The list is capped at five visible rows and gains a draggable scrollbar plus mouse-wheel
+ * scrolling when more entries exist. Hovering a row highlights it and exposes the hovered marker
+ * to MapIcons so an overlap-hidden icon becomes visible while hovered.</p>
  */
 public final class HutPicker {
-    private static final double SELECT_RADIUS = 16.0;
-    private static final int PADDING = 6;
+    private static final double SELECT_RADIUS = 8.0;
+    private static final int PADDING = 5;
     private static final int ICON_SIZE = 16;
     private static final int ICON_GAP = 5;
-    private static final int TITLE_HEIGHT = 17;
     private static final int ROW_HEIGHT = 20;
+    private static final int MAX_VISIBLE_ROWS = 5;
     private static final int MIN_WIDTH = 112;
+    private static final int SCROLLBAR_WIDTH = 4;
+    private static final int SCROLLBAR_GAP = 3;
     private static final int BORDER = 0xFFB2B2D0;
     private static final int BACKGROUND = 0xF0181825;
-    private static final int HOVER_BACKGROUND = 0x80454582;
+    private static final int HOVER_BORDER = 0xFFFFD66B;
+    private static final int HOVER_BACKGROUND = 0xA03E3E86;
+    private static final int SCROLL_TRACK = 0xFF303044;
+    private static final int SCROLL_THUMB = 0xFFB2B2D0;
 
     private static MapScreen owner;
     private static List<Entry> entries = List.of();
@@ -34,6 +42,9 @@ public final class HutPicker {
     private static int y;
     private static int width;
     private static int height;
+    private static int scrollOffset;
+    private static boolean draggingScrollbar;
+    private static MapIcon hoveredMarker;
 
     private HutPicker() {
     }
@@ -49,13 +60,15 @@ public final class HutPicker {
         }
 
         Font font = Minecraft.getInstance().font;
-        int textWidth = font.width(Component.translatable("coloniestrivia.picker.title"));
+        int textWidth = 0;
         for (Entry entry : built) {
             textWidth = Math.max(textWidth, font.width(entry.label()));
         }
-        int desiredWidth = Math.max(MIN_WIDTH, textWidth + PADDING * 2 + ICON_SIZE + ICON_GAP);
+        boolean needsScrollbar = built.size() > MAX_VISIBLE_ROWS;
+        int scrollbarSpace = needsScrollbar ? SCROLLBAR_GAP + SCROLLBAR_WIDTH + 2 : 0;
+        int desiredWidth = Math.max(MIN_WIDTH, textWidth + PADDING * 2 + ICON_SIZE + ICON_GAP + scrollbarSpace);
         width = Math.min(desiredWidth, Math.max(80, screen.width - 8));
-        height = PADDING * 2 + TITLE_HEIGHT + built.size() * ROW_HEIGHT;
+        height = PADDING * 2 + Math.min(built.size(), MAX_VISIBLE_ROWS) * ROW_HEIGHT;
 
         int px = (int)Math.round(mouseX) + 10;
         if (px + width > screen.width - 4) {
@@ -67,6 +80,9 @@ public final class HutPicker {
         }
         x = clamp(px, 4, Math.max(4, screen.width - width - 4));
         y = clamp(py, 4, Math.max(4, screen.height - height - 4));
+        scrollOffset = 0;
+        draggingScrollbar = false;
+        hoveredMarker = null;
         owner = screen;
         entries = List.copyOf(built);
     }
@@ -75,9 +91,30 @@ public final class HutPicker {
         return owner != null;
     }
 
+    /** The marker under the pointer in an open picker; null when no row is hovered. */
+    public static MapIcon hoveredMarker() {
+        return hoveredMarker;
+    }
+
     public static void close() {
         owner = null;
         entries = List.of();
+        draggingScrollbar = false;
+        hoveredMarker = null;
+    }
+
+    /** Called before drawing the map icons so the hovered hidden hut is shown in the same frame. */
+    public static void updateHover(MapScreen screen, int mouseX, int mouseY) {
+        if (owner == null) {
+            hoveredMarker = null;
+            return;
+        }
+        if (screen != owner) {
+            close();
+            return;
+        }
+        int index = entryAt(mouseX, mouseY);
+        hoveredMarker = index >= 0 ? entries.get(index).marker() : null;
     }
 
     /**
@@ -92,7 +129,16 @@ public final class HutPicker {
             close();
             return false;
         }
-        if (button != 0 || !inside(mouseX, mouseY)) {
+        if (button != 0) {
+            close();
+            return false;
+        }
+        if (scrollable() && scrollbarContains(mouseX, mouseY)) {
+            draggingScrollbar = true;
+            scrollFromMouse(mouseY);
+            return true;
+        }
+        if (!inside(mouseX, mouseY)) {
             close();
             return false;
         }
@@ -101,6 +147,35 @@ public final class HutPicker {
             MapIcon marker = entries.get(index).marker();
             close();
             MapIcons.select(marker);
+        }
+        return true;
+    }
+
+    public static boolean mouseDragged(MapScreen screen, double mouseX, double mouseY, int button) {
+        if (owner == null || screen != owner || !draggingScrollbar || button != 0) {
+            return false;
+        }
+        scrollFromMouse(mouseY);
+        return true;
+    }
+
+    public static boolean mouseReleased(MapScreen screen, double mouseX, double mouseY, int button) {
+        if (owner == null || screen != owner || !draggingScrollbar || button != 0) {
+            return false;
+        }
+        draggingScrollbar = false;
+        return true;
+    }
+
+    public static boolean mouseScrolled(MapScreen screen, double mouseX, double mouseY, double scrollY) {
+        if (owner == null || screen != owner) {
+            return false;
+        }
+        if (!inside(mouseX, mouseY)) {
+            return false;
+        }
+        if (scrollY != 0.0D && scrollable()) {
+            scrollOffset = clamp(scrollOffset + (scrollY > 0.0D ? -1 : 1), 0, maxScroll());
         }
         return true;
     }
@@ -120,18 +195,21 @@ public final class HutPicker {
         graphics.fill(x, y + height - 1, x + width, y + height, BORDER);
         graphics.fill(x, y, x + 1, y + height, BORDER);
         graphics.fill(x + width - 1, y, x + width, y + height, BORDER);
-        graphics.drawString(
-            font, Component.translatable("coloniestrivia.picker.title"),
-            x + PADDING, y + PADDING + 3, 0xFFC6CEFF, false
-        );
 
         int hovered = entryAt(mouseX, mouseY);
-        int rowsTop = y + PADDING + TITLE_HEIGHT;
-        for (int i = 0; i < entries.size(); i++) {
-            Entry entry = entries.get(i);
-            int rowY = rowsTop + i * ROW_HEIGHT;
-            if (i == hovered) {
-                graphics.fill(x + 1, rowY, x + width - 1, rowY + ROW_HEIGHT - 1, HOVER_BACKGROUND);
+        int rowsTop = y + PADDING;
+        int visibleRows = visibleRows();
+        for (int row = 0; row < visibleRows; row++) {
+            int index = scrollOffset + row;
+            Entry entry = entries.get(index);
+            int rowY = rowsTop + row * ROW_HEIGHT;
+            if (index == hovered) {
+                // Fill the row and add a bright outline so the hovered building is unmistakable.
+                graphics.fill(x + 1, rowY, x + width - 1, rowY + ROW_HEIGHT, HOVER_BACKGROUND);
+                graphics.fill(x + 1, rowY, x + width - 1, rowY + 1, HOVER_BORDER);
+                graphics.fill(x + 1, rowY + ROW_HEIGHT - 1, x + width - 1, rowY + ROW_HEIGHT, HOVER_BORDER);
+                graphics.fill(x + 1, rowY, x + 2, rowY + ROW_HEIGHT, HOVER_BORDER);
+                graphics.fill(x + width - 2, rowY, x + width - 1, rowY + ROW_HEIGHT, HOVER_BORDER);
             }
             ItemStack icon = entry.icon();
             if (!icon.isEmpty()) {
@@ -140,7 +218,20 @@ public final class HutPicker {
             graphics.drawString(
                 font, entry.label(),
                 x + PADDING + ICON_SIZE + ICON_GAP, rowY + 5,
-                i == hovered ? 0xFFFFFFFF : 0xFFE0E0E0, false
+                index == hovered ? 0xFFFFFFFF : 0xFFE0E0E0, false
+            );
+        }
+
+        if (scrollable()) {
+            int trackX = trackX();
+            int trackTop = y + PADDING;
+            int trackHeight = trackHeight();
+            graphics.fill(trackX, trackTop, trackX + SCROLLBAR_WIDTH, trackTop + trackHeight, SCROLL_TRACK);
+            int thumbHeight = thumbHeight();
+            int thumbY = thumbY();
+            graphics.fill(
+                trackX, thumbY, trackX + SCROLLBAR_WIDTH, thumbY + thumbHeight,
+                draggingScrollbar ? 0xFFFFFFFF : SCROLL_THUMB
             );
         }
         graphics.flush();
@@ -152,15 +243,79 @@ public final class HutPicker {
     }
 
     private static int entryAt(double mouseX, double mouseY) {
-        if (mouseX < x + 1 || mouseX >= x + width - 1) {
+        int visibleRows = visibleRows();
+        if (visibleRows == 0) {
             return -1;
         }
-        int relativeY = (int)mouseY - (y + PADDING + TITLE_HEIGHT);
+        if (mouseX < x + PADDING || mouseX >= x + width - PADDING - scrollbarSpace()) {
+            return -1;
+        }
+        int relativeY = (int)mouseY - (y + PADDING);
         if (relativeY < 0) {
             return -1;
         }
-        int index = relativeY / ROW_HEIGHT;
-        return index >= 0 && index < entries.size() && relativeY % ROW_HEIGHT < ROW_HEIGHT ? index : -1;
+        int row = relativeY / ROW_HEIGHT;
+        if (row >= visibleRows) {
+            return -1;
+        }
+        int index = scrollOffset + row;
+        return index >= 0 && index < entries.size() ? index : -1;
+    }
+
+    private static boolean scrollable() {
+        return entries.size() > MAX_VISIBLE_ROWS;
+    }
+
+    private static int visibleRows() {
+        return Math.min(MAX_VISIBLE_ROWS, entries.size());
+    }
+
+    private static int maxScroll() {
+        return Math.max(0, entries.size() - MAX_VISIBLE_ROWS);
+    }
+
+    private static int scrollbarSpace() {
+        return scrollable() ? SCROLLBAR_GAP + SCROLLBAR_WIDTH + 2 : 0;
+    }
+
+    private static int trackX() {
+        return x + width - PADDING - SCROLLBAR_WIDTH;
+    }
+
+    private static int trackHeight() {
+        return visibleRows() * ROW_HEIGHT;
+    }
+
+    private static int thumbHeight() {
+        int trackHeight = trackHeight();
+        return Math.max(14, trackHeight * visibleRows() / Math.max(1, entries.size()));
+    }
+
+    private static int thumbY() {
+        if (!scrollable()) {
+            return y + PADDING;
+        }
+        int range = trackHeight() - thumbHeight();
+        int denominator = Math.max(1, maxScroll());
+        return y + PADDING + (int)Math.round(range * (scrollOffset / (double)denominator));
+    }
+
+    private static boolean scrollbarContains(double mouseX, double mouseY) {
+        return mouseX >= trackX() - 2 && mouseX <= x + width - PADDING + 2
+            && mouseY >= y + PADDING && mouseY <= y + PADDING + trackHeight();
+    }
+
+    private static void scrollFromMouse(double mouseY) {
+        if (!scrollable()) {
+            return;
+        }
+        int range = trackHeight() - thumbHeight();
+        if (range <= 0) {
+            scrollOffset = 0;
+            return;
+        }
+        double fraction = (mouseY - (y + PADDING) - thumbHeight() / 2.0D) / range;
+        scrollOffset = clamp((int)Math.round(fraction * maxScroll()), 0, maxScroll());
     }
 
     private static Component labelFor(MapIcon marker) {

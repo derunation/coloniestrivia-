@@ -23,6 +23,7 @@ public record MapIcon(
     public enum Kind {
         HUT,
         FARM_FIELD,
-        PLANTATION_FIELD
+        PLANTATION_FIELD,
+        DECORATION
     }
 }

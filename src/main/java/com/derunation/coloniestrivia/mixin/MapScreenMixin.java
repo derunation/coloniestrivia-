@@ -41,6 +41,7 @@ public abstract class MapScreenMixin {
     )
     private void coloniestrivia$renderIcons(GuiGraphics graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
         MapScreen self = (MapScreen) (Object) this;
+        HutPicker.updateHover(self, mouseX, mouseY);
         MapIcons.render(graphics, self);
         // GuiGraphics.renderItem draws in 3D with depth testing. Diorama's later 2D map UI is
         // affected by that depth state, so reset the GUI depth buffer before drawing overlays.
@@ -136,6 +137,33 @@ public abstract class MapScreenMixin {
             return;
         }
         if (MapFilterButtons.mouseClicked(self, x, y, button)) {
+            cir.setReturnValue(true);
+        }
+    }
+
+    @Inject(method = "mouseDragged", at = @At("HEAD"), cancellable = true, remap = false)
+    private void coloniestrivia$dragHutPickerScrollbar(
+        double x, double y, int button, double dragX, double dragY, CallbackInfoReturnable<Boolean> cir
+    ) {
+        if (HutPicker.mouseDragged((MapScreen) (Object) this, x, y, button)) {
+            cir.setReturnValue(true);
+        }
+    }
+
+    @Inject(method = "mouseReleased", at = @At("HEAD"), cancellable = true, remap = false)
+    private void coloniestrivia$releaseHutPickerScrollbar(
+        double x, double y, int button, CallbackInfoReturnable<Boolean> cir
+    ) {
+        if (HutPicker.mouseReleased((MapScreen) (Object) this, x, y, button)) {
+            cir.setReturnValue(true);
+        }
+    }
+
+    @Inject(method = "mouseScrolled", at = @At("HEAD"), cancellable = true, remap = false)
+    private void coloniestrivia$scrollHutPicker(
+        double x, double y, double scrollX, double scrollY, CallbackInfoReturnable<Boolean> cir
+    ) {
+        if (HutPicker.mouseScrolled((MapScreen) (Object) this, x, y, scrollY)) {
             cir.setReturnValue(true);
         }
     }

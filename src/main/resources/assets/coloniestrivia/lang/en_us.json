@@ -12,11 +12,12 @@
   "coloniestrivia.tooltip.crop.empty": "Not planted",
   "coloniestrivia.tooltip.crop.unknown": "Unknown",
   "coloniestrivia.tooltip.crop.separator": ", ",
-  "coloniestrivia.map.hut_blocks.on": "Hut Blocks: On",
-  "coloniestrivia.map.hut_blocks.off": "Hut Blocks: Off",
-  "coloniestrivia.map.children.on": "Sub-buildings: On",
-  "coloniestrivia.map.children.off": "Sub-buildings: Off",
+  "coloniestrivia.map.huts.off": "Huts: Off",
+  "coloniestrivia.map.huts.primary": "Huts: Main",
+  "coloniestrivia.map.huts.full": "Huts: Full",
   "coloniestrivia.map.citizens.on": "Citizens: On",
   "coloniestrivia.map.citizens.off": "Citizens: Off",
+  "coloniestrivia.map.decorations.on": "Decor: On",
+  "coloniestrivia.map.decorations.off": "Decor: Off",
   "coloniestrivia.picker.title": "Choose a building"
 }

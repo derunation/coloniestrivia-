@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.0.9 — 2026-12-21
+
+### 中文
+
+- **三按钮重整**：完成与 Diorama 顶部“地图 / 路径点 / 设置”对齐——固定 64 GUI 像素宽、2px 间距、相同的右对齐 x 坐标，位于第二行 y=20。左为公民、中为小屋三态、右为装饰。
+- **公民**：保留开关与全屏地图 `minecolonies:citizen` 过滤；默认改为地表开、洞穴关，使用新的 `citizensSurface`/`citizensCave` 配置键；旧版地表关闭状态保留，洞穴默认关闭。
+- **小屋三态**：中间按钮循环 `关闭 → 主要 → 完全 → 关闭`，标签 `小屋：关闭/主要/完全`；完全=全小屋，主要=禁用所有子建筑，关闭=隐藏小屋与农田。默认地表完全、洞穴关闭，保存 `hutModeSurface`/`hutModeCave`，并从旧 `showHuts*`/`showChildren*` 迁移。
+- **装饰建筑**：右侧按钮“装饰：开/关”，默认关闭；开启后服务端扫描殖民地已加载区块的 `TileEntityDecorationController`，客户端以 `minecolonies:decorationcontroller` 方块物品为图标显示（最底层，仅显示），每 5 秒或在打开开关时刷新。新增 `remote_decorations_request` / `remote_decorations_response`（均校验 `ACCESS_HUTS`）。
+- **点击范围与主建筑子建筑**：菜单候选的指针半径从 16 降至 8 GUI 像素；若被点击的是主建筑，额外包含其全部直接/间接子建筑，不受 8px 限制（只受当前小屋三态与维度过滤）。
+- **菜单改造**：去掉“选择小屋”标题；最多显示 5 行，超过时出现可点击/拖动的滚动条，并支持鼠标滚轮；拖动滚动条时可滚动到全部条目。
+- **悬停高亮与临时显示**：鼠标移到条目时显示亮色外框+背景高亮；若该条目对应的图标因重叠被隐藏，会在全屏地图上临时显示该图标（悬停结束或关闭菜单后恢复隐藏），并且悬停时不再被地图 Tooltip 覆盖。
+- 探针已移除，无 `PROBE` 日志；0.0.7 的建筑选项、空格子、库存概要修复保持。
+
+### English
+
+- **Aligned buttons**: the second-row buttons now use the same 64 GUI px width, 2 px gap and right-aligned x coordinates as Diorama's Maps / Waypoints / Settings buttons (y=20). Left: citizens; middle: huts tri-state; right: decorations.
+- **Citizens**: same fullscreen-map `minecolonies:citizen` filter; defaults are now surface on and cave off, stored in `citizensSurface` / `citizensCave`. An explicit old surface off state is kept, but cave defaults to off.
+- **Huts tri-state**: the middle button cycles `Off → Main → Full → Off` with labels `Huts: Off/Main/Full`. Full shows all huts; Main disables all children; Off also hides farm fields. Defaults: surface Full, cave Off. Stored as `hutModeSurface`/`hutModeCave`, migrated from old `showHuts*`/`showChildren*`.
+- **Decorations**: right button `Decor: On/Off`, default off. When on, the server scans loaded colony chunks for `TileEntityDecorationController`; the client displays them with the `minecolonies:decorationcontroller` block item at the bottom layer, display-only. Refreshes about every 5 seconds and immediately when enabled. New `remote_decorations_request`/`remote_decorations_response` packets (both enforce `ACCESS_HUTS`).
+- **Picker radius and main-building children**: pointer radius reduced from 16 to 8 GUI pixels; when the clicked hut is a main building, all its direct/indirect children are included regardless of distance (still subject to dimension and hut-mode filters).
+- **Picker layout**: removed the title; at most five rows are shown, with a clickable/draggable scrollbar and mouse-wheel scrolling when there are more entries.
+- **Hover feedback**: hovering an entry draws a bright outline/background; if that icon is hidden by overlap it is temporarily shown on the fullscreen map while hovered and hides again afterwards. Map tooltips are suppressed beneath an open picker.
+- All `PROBE` logs remain removed; the 0.0.7 build-options, slot-count and inventory-summary fixes are untouched.
+
 ## 0.0.8 — 2026-12-21
 
 ### 中文

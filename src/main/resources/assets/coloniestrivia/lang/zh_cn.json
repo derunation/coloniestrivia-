@@ -12,11 +12,12 @@
   "coloniestrivia.tooltip.crop.empty": "未种植",
   "coloniestrivia.tooltip.crop.unknown": "未知",
   "coloniestrivia.tooltip.crop.separator": "、",
-  "coloniestrivia.map.hut_blocks.on": "小屋方块：开",
-  "coloniestrivia.map.hut_blocks.off": "小屋方块：关",
-  "coloniestrivia.map.children.on": "子建筑：开",
-  "coloniestrivia.map.children.off": "子建筑：关",
+  "coloniestrivia.map.huts.off": "小屋：关闭",
+  "coloniestrivia.map.huts.primary": "小屋：主要",
+  "coloniestrivia.map.huts.full": "小屋：完全",
   "coloniestrivia.map.citizens.on": "公民：开",
   "coloniestrivia.map.citizens.off": "公民：关",
+  "coloniestrivia.map.decorations.on": "装饰：开",
+  "coloniestrivia.map.decorations.off": "装饰：关",
   "coloniestrivia.picker.title": "选择小屋"
 }

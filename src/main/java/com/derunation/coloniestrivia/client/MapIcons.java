@@ -3,6 +3,7 @@ package com.derunation.coloniestrivia.client;
 import com.derunation.coloniestrivia.ColoniesTrivia;
 import com.derunation.coloniestrivia.TriviaConfig;
 import com.derunation.coloniestrivia.client.remote.RemoteBuildingData;
+import com.derunation.coloniestrivia.network.RemoteDecorationsRequestMessage;
 import com.ldtteam.blockui.views.BOWindow;
 import com.minecolonies.api.blocks.ModBlocks;
 import com.minecolonies.api.colony.IColonyManager;
@@ -26,6 +27,7 @@ import dev.diorama.Projection;
 import dev.diorama.render.MapViewport;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -40,11 +42,14 @@ import net.minecraft.world.item.ItemStack;
  */
 public final class MapIcons {
     private static final int REFRESH_TICKS = 20;
+    private static final int DECORATION_REFRESH_TICKS = 100;
     private static final float ITEM_RENDER_SIZE = 16.0F;
     private static final double FULL_ICON_ZOOM = 2.0D;
     private static final int TOP_BAR_HEIGHT = 16;
     private static final int BOTTOM_BAR_HEIGHT = 14;
     private static List<MapIcon> icons = List.of();
+    private static long lastDecorationRequestTick = Long.MIN_VALUE / 2;
+    private static boolean decorationsRefreshRequested;
 
     private MapIcons() {
     }
@@ -53,9 +58,18 @@ public final class MapIcons {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.level == null) {
             icons = List.of();
+            decorationsRefreshRequested = true;
             return;
         }
-        if (minecraft.level.getGameTime() % REFRESH_TICKS != 0L) {
+        long gameTime = minecraft.level.getGameTime();
+        if (MapIconFilters.anyDecorationsEnabled()
+            && (gameTime - lastDecorationRequestTick >= DECORATION_REFRESH_TICKS
+                || decorationsRefreshRequested)) {
+            decorationsRefreshRequested = false;
+            lastDecorationRequestTick = gameTime;
+            requestDecorations(minecraft);
+        }
+        if (gameTime % REFRESH_TICKS != 0L) {
             return;
         }
         try {
@@ -75,8 +89,44 @@ public final class MapIcons {
             collectBuildings(colony, result);
             collectFarmFields(colony, result);
             collectPlantationFields(colony, result);
+            collectDecorations(colony, result);
         }
         return List.copyOf(result);
+    }
+
+    public static void requestDecorationsRefresh() {
+        decorationsRefreshRequested = true;
+    }
+
+    private static void requestDecorations(Minecraft minecraft) {
+        for (IColonyView colony : IColonyManager.getInstance().getColonyViews(minecraft.level)) {
+            try {
+                new RemoteDecorationsRequestMessage(colony.getID()).sendToServer();
+            } catch (RuntimeException exception) {
+                ColoniesTrivia.LOGGER.warn(
+                    "Could not request decoration positions for colony {}", colony.getID(), exception
+                );
+            }
+        }
+    }
+
+    private static void collectDecorations(IColonyView colony, List<MapIcon> result) {
+        if (ModBlocks.blockDecorationPlaceholder == null) {
+            return;
+        }
+        List<BlockPos> positions = RemoteBuildingData.decorations(colony.getDimension(), colony.getID());
+        if (positions.isEmpty()) {
+            return;
+        }
+        ItemStack icon = new ItemStack(ModBlocks.blockDecorationPlaceholder.asItem());
+        if (icon.isEmpty()) {
+            return;
+        }
+        for (BlockPos pos : positions) {
+            result.add(new MapIcon(
+                colony.getDimension(), colony.getID(), pos, null, null, icon.copy(), MapIcon.Kind.DECORATION
+            ));
+        }
     }
 
     private static void collectBuildings(IColonyView colony, List<MapIcon> result) {
@@ -170,9 +220,9 @@ public final class MapIcons {
         }
         graphics.enableScissor(view.x(), clipTop, view.x() + view.width(), clipBottom);
         try {
-            // Fields are drawn below huts so huts stay readable when their icons touch.
+            // Decorations are drawn below fields and huts; fields stay below huts.
             for (MapIcon.Kind kind : new MapIcon.Kind[]{
-                MapIcon.Kind.FARM_FIELD, MapIcon.Kind.PLANTATION_FIELD, MapIcon.Kind.HUT}) {
+                MapIcon.Kind.DECORATION, MapIcon.Kind.FARM_FIELD, MapIcon.Kind.PLANTATION_FIELD, MapIcon.Kind.HUT}) {
                 for (Placed icon : placed) {
                     if (icon.marker().kind() != kind || !isVisible(icon, view)) {
                         continue;
@@ -241,6 +291,9 @@ public final class MapIcons {
         Placed hit = null;
         double bestDistance = Double.MAX_VALUE;
         for (Placed icon : placed) {
+            if (icon.marker().kind() == MapIcon.Kind.DECORATION) {
+                continue; // decoration controllers are display-only map markers
+            }
             if (mouseX < icon.x() - icon.half() || mouseX > icon.x() + icon.half()
                 || mouseY < icon.y() - icon.half() || mouseY > icon.y() + icon.half()) {
                 continue;
@@ -286,6 +339,9 @@ public final class MapIcons {
                 }
                 return openOwnerBuilding(marker);
             }
+            case DECORATION -> {
+                return false;
+            }
         }
         return false;
     }
@@ -317,10 +373,12 @@ public final class MapIcons {
     }
 
     private static List<Placed> layout(MapViewport.View view, String dimension) {
-        if (view.zoom() < TriviaConfig.minZoom() || !MapIconFilters.showIcons(view.layer())) {
+        if (view.zoom() < TriviaConfig.minZoom()) {
             return List.of();
         }
+        boolean hutsVisible = MapIconFilters.showIcons(view.layer());
         float half = iconSize(view) / 2.0F;
+        List<Placed> decorations = new ArrayList<>();
         List<Placed> fields = new ArrayList<>();
         List<Placed> huts = new ArrayList<>();
         for (MapIcon marker : icons) {
@@ -328,7 +386,13 @@ public final class MapIcons {
                 continue;
             }
             Placed placed = place(view, marker, half);
-            if (marker.kind() != MapIcon.Kind.HUT) {
+            if (marker.kind() == MapIcon.Kind.DECORATION) {
+                if (MapIconFilters.showDecorations(view.layer())) {
+                    decorations.add(placed);
+                }
+            } else if (!hutsVisible) {
+                continue;
+            } else if (marker.kind() != MapIcon.Kind.HUT) {
                 fields.add(placed);
             } else {
                 if (marker.parentPos() != null && !MapIconFilters.showChildren(view.layer())) {
@@ -360,8 +424,26 @@ public final class MapIcons {
         } else {
             acceptedHuts.addAll(huts);
         }
+        // Hovering a picker row temporarily reveals that hut on the map even when the overlap
+        // rule hid it. It is appended last so it is drawn above the other huts until hover ends.
+        MapIcon preview = HutPicker.hoveredMarker();
+        if (hutsVisible && preview != null && preview.kind() == MapIcon.Kind.HUT
+            && preview.dimension().location().toString().equals(dimension)
+            && (preview.parentPos() == null || MapIconFilters.showChildren(view.layer()))) {
+            boolean alreadyVisible = false;
+            for (Placed accepted : acceptedHuts) {
+                if (sameHut(accepted.marker(), preview)) {
+                    alreadyVisible = true;
+                    break;
+                }
+            }
+            if (!alreadyVisible) {
+                acceptedHuts.add(place(view, preview, half));
+            }
+        }
 
-        List<Placed> visible = new ArrayList<>(fields.size() + acceptedHuts.size());
+        List<Placed> visible = new ArrayList<>(decorations.size() + fields.size() + acceptedHuts.size());
+        visible.addAll(decorations);
         visible.addAll(fields);
         visible.addAll(acceptedHuts);
         return List.copyOf(visible);
@@ -379,8 +461,9 @@ public final class MapIcons {
 
     /**
      * Huts listed by the picker for a click at (mouseX, mouseY): the clicked visible hut, huts
-     * close to the pointer, and huts hidden because they overlap the clicked hut. Only icons that
-     * pass the current dimension/layer/children filters are included.
+     * whose centre is within {@code radius} pixels of the pointer, and huts hidden because they
+     * overlap the clicked hut. When the clicked hut is a main building, all of its descendants are
+     * included regardless of distance. Only icons allowed by the current filters are considered.
      */
     public static List<MapIcon> hutCandidatesNear(
         MapScreen screen, double mouseX, double mouseY, double radius, MapIcon clicked
@@ -392,6 +475,7 @@ public final class MapIcons {
         float half = iconSize(view) / 2.0F;
         String dimension = screen.dimension();
         List<Placed> allHuts = new ArrayList<>();
+        Map<BlockPos, BlockPos> parentByPosition = new HashMap<>();
         Placed clickedPlaced = null;
         for (MapIcon marker : icons) {
             if (marker.kind() != MapIcon.Kind.HUT || !marker.dimension().location().toString().equals(dimension)) {
@@ -402,6 +486,9 @@ public final class MapIcons {
             }
             Placed placed = place(view, marker, half);
             allHuts.add(placed);
+            if (marker.parentPos() != null) {
+                parentByPosition.put(marker.pos(), marker.parentPos());
+            }
             if (sameHut(marker, clicked)) {
                 clickedPlaced = placed;
             }
@@ -414,7 +501,9 @@ public final class MapIcons {
         for (Placed placed : allHuts) {
             boolean isClicked = sameHut(placed.marker(), clicked);
             double distance = Math.hypot(mouseX - placed.x(), mouseY - placed.y());
-            if (isClicked || distance <= radius || overlaps(placed, clickedPlaced, padding)) {
+            boolean descendant = clicked.parentPos() == null
+                && isDescendantOf(placed.marker(), clicked, parentByPosition);
+            if (isClicked || descendant || distance <= radius || overlaps(placed, clickedPlaced, padding)) {
                 candidates.add(new Candidate(placed.marker(), isClicked, distance));
             }
         }
@@ -431,6 +520,19 @@ public final class MapIcons {
             result.add(candidate.marker());
         }
         return List.copyOf(result);
+    }
+
+    private static boolean isDescendantOf(
+        MapIcon candidate, MapIcon root, Map<BlockPos, BlockPos> parentByPosition
+    ) {
+        BlockPos parent = candidate.parentPos();
+        for (int depth = 0; parent != null && depth < 64; depth++) {
+            if (parent.equals(root.pos())) {
+                return true;
+            }
+            parent = parentByPosition.get(parent);
+        }
+        return false;
     }
 
     private static boolean sameHut(MapIcon first, MapIcon second) {
