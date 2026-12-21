@@ -1,0 +1,138 @@
+package com.derunation.coloniestrivia.client.tooltip;
+
+import com.derunation.coloniestrivia.client.MapIcon;
+import com.minecolonies.api.colony.ICitizenDataView;
+import com.minecolonies.api.colony.IColonyView;
+import com.minecolonies.api.colony.buildings.modules.IAssignmentModuleView;
+import com.minecolonies.api.colony.buildings.views.IBuildingView;
+import com.minecolonies.api.colony.requestsystem.location.ILocation;
+import com.minecolonies.api.colony.requestsystem.manager.IRequestManager;
+import com.minecolonies.api.colony.requestsystem.request.IRequest;
+import com.minecolonies.api.colony.requestsystem.resolver.player.IPlayerRequestResolver;
+import com.minecolonies.api.colony.requestsystem.token.IToken;
+import com.minecolonies.api.entity.citizen.VisibleCitizenStatus;
+import com.minecolonies.core.colony.buildings.moduleviews.CombinedHiringLimitModuleView;
+import com.minecolonies.core.colony.buildings.views.LivingBuildingView;
+import com.minecolonies.core.colony.requestsystem.locations.StaticLocation;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+
+/**
+ * Second hut tooltip line: work state plus worker/resident occupancy.
+ *
+ * <p>MineColonies exposes "working" through VisibleCitizenStatus.WORKING while the worker AI is
+ * doing its job, and exposes requests that reached the player resolver as unmet needs. A building
+ * with no working assigned worker and no such request is reported as idle. Worker caps follow the
+ * client assignment module views; combined guard/miner hiring views share one cap, so their
+ * maximum is taken once instead of being summed.</p>
+ */
+public final class HutStateTooltip implements IconTooltipProvider {
+    @Override
+    public void append(MapIcon icon, List<Component> lines) {
+        if (icon.kind() != MapIcon.Kind.HUT) {
+            return;
+        }
+        IBuildingView building = IconLookup.building(icon);
+        if (building == null || building.getColony() == null) {
+            return;
+        }
+
+        Set<Integer> workerIds = new HashSet<>();
+        int combinedCapacity = 0;
+        int otherCapacity = 0;
+        boolean hasWorkerModule = false;
+        for (IAssignmentModuleView module : building.getModuleViews(IAssignmentModuleView.class)) {
+            int max = module.getMaxInhabitants();
+            List<Integer> assigned = module.getAssignedCitizens();
+            if (max <= 0 && assigned.isEmpty()) {
+                continue;
+            }
+            hasWorkerModule = true;
+            workerIds.addAll(assigned);
+            if (module instanceof CombinedHiringLimitModuleView) {
+                // Combined guard/miner views repeat the same shared hiring cap.
+                combinedCapacity = Math.max(combinedCapacity, max);
+            } else {
+                otherCapacity += max;
+            }
+        }
+        int workerCapacity = otherCapacity + combinedCapacity;
+        int residentCount = 0;
+        int residentCapacity = 0;
+        if (building instanceof LivingBuildingView home) {
+            residentCount = home.getResidents().size();
+            residentCapacity = home.getMax();
+        }
+
+        List<Component> parts = new ArrayList<>(3);
+        if (hasWorkerModule) {
+            parts.add(Component.translatable("coloniestrivia.tooltip.hut_status." + statusKey(building, workerIds)));
+        }
+        if (hasWorkerModule || workerCapacity > 0) {
+            parts.add(Component.translatable("coloniestrivia.tooltip.workers", workerIds.size(), workerCapacity));
+        }
+        if (residentCapacity > 0) {
+            parts.add(Component.translatable("coloniestrivia.tooltip.residents", residentCount, residentCapacity));
+        }
+        if (parts.isEmpty()) {
+            return;
+        }
+
+        MutableComponent line = Component.empty();
+        for (int i = 0; i < parts.size(); i++) {
+            if (i > 0) {
+                line.append(Component.translatable("coloniestrivia.tooltip.separator"));
+            }
+            line.append(parts.get(i));
+        }
+        lines.add(line);
+    }
+
+    private static String statusKey(IBuildingView building, Set<Integer> workerIds) {
+        if (hasPlayerResolvedRequests(building)) {
+            return "has_requests";
+        }
+        IColonyView colony = building.getColony();
+        for (int workerId : workerIds) {
+            ICitizenDataView citizen = colony.getCitizen(workerId);
+            if (citizen != null && citizen.getVisibleStatus() == VisibleCitizenStatus.WORKING) {
+                return "working";
+            }
+        }
+        return "idle";
+    }
+
+    /**
+     * Requests in the player resolver are the ones MineColonies itself marks as unmet needs on its
+     * colony map. Other open requests can still be handled by warehouses/crafters and are not a
+     * blocked state.
+     */
+    private static boolean hasPlayerResolvedRequests(IBuildingView building) {
+        try {
+            IRequestManager requestManager = building.getColony().getRequestManager();
+            if (requestManager == null) {
+                return false;
+            }
+            IPlayerRequestResolver resolver = requestManager.getPlayerResolver();
+            if (resolver == null) {
+                return false;
+            }
+            ILocation buildingLocation = new StaticLocation(
+                building.getPosition(), building.getColony().getDimension()
+            );
+            for (IToken<?> token : new HashSet<>(resolver.getAllAssignedRequests())) {
+                IRequest<?> request = requestManager.getRequestForToken(token);
+                if (request != null && request.getRequester().getLocation().equals(buildingLocation)) {
+                    return true;
+                }
+            }
+        } catch (RuntimeException exception) {
+            return false;
+        }
+        return false;
+    }
+}

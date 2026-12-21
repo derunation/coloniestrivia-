@@ -229,10 +229,6 @@ public final class RemoteBuildingService {
                 }
             }
         }
-        ColoniesTrivia.LOGGER.info(
-            "PROBE [slots server] building={} containers={} empty={} total={}",
-            building.getID(), containers.size(), emptySlots, totalSlots
-        );
         return new RemoteSlotsResponseMessage(building.getID(), true, emptySlots, totalSlots);
     }
 

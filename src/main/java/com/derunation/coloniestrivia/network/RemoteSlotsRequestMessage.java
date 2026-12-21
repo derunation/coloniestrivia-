@@ -49,10 +49,6 @@ public final class RemoteSlotsRequestMessage extends AbstractServerPlayMessage {
         }
         IColony colony = IColonyManager.getInstance().getColonyByWorld(this.colonyId, player.serverLevel());
         if (colony == null || !colony.getPermissions().hasPermission(player, Action.ACCESS_HUTS)) {
-            ColoniesTrivia.LOGGER.warn(
-                "PROBE [slots request] rejected player={} colony={} building={}",
-                player.getName().getString(), this.colonyId, this.buildingPos
-            );
             return;
         }
         IBuilding building = colony.getServerBuildingManager().getBuilding(this.buildingPos);

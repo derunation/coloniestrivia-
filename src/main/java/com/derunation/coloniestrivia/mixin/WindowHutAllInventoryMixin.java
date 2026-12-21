@@ -1,6 +1,5 @@
 package com.derunation.coloniestrivia.mixin;
 
-import com.derunation.coloniestrivia.ColoniesTrivia;
 import com.derunation.coloniestrivia.client.remote.RemoteBuildingData;
 import com.derunation.coloniestrivia.client.remote.RemoteInventoryReceiver;
 import com.minecolonies.api.colony.buildings.views.IBuildingView;
@@ -74,10 +73,6 @@ public abstract class WindowHutAllInventoryMixin implements RemoteInventoryRecei
         // Responses can arrive just after the once-per-second refresh has queued the next request.
         // Accepting the latest server snapshot for the currently visible window is safe; requiring
         // it to match only the newest request id would discard every response.
-        ColoniesTrivia.LOGGER.info(
-            "PROBE [inventory apply] building={} request={} ok={} items={}",
-            this.building.getID(), requestId, ok, stacks.size()
-        );
         if (!ok) {
             return;
         }

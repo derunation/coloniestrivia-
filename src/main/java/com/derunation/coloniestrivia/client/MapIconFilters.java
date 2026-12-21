@@ -16,6 +16,7 @@ import net.neoforged.fml.loading.FMLPaths;
 public final class MapIconFilters {
     private static final boolean[] SHOW_ICONS = {true, false};
     private static final boolean[] SHOW_CHILDREN = {true, true};
+    private static final boolean[] SHOW_CITIZENS = {true, true};
     private static final Path FILE = FMLPaths.CONFIGDIR.get().resolve("coloniestrivia-filters.properties");
 
     static {
@@ -37,6 +38,10 @@ public final class MapIconFilters {
         return SHOW_CHILDREN[mode(layer)];
     }
 
+    public static boolean showCitizens(int layer) {
+        return SHOW_CITIZENS[mode(layer)];
+    }
+
     public static void toggleIcons(int layer) {
         int mode = mode(layer);
         SHOW_ICONS[mode] = !SHOW_ICONS[mode];
@@ -46,6 +51,12 @@ public final class MapIconFilters {
     public static void toggleChildren(int layer) {
         int mode = mode(layer);
         SHOW_CHILDREN[mode] = !SHOW_CHILDREN[mode];
+        save();
+    }
+
+    public static void toggleCitizens(int layer) {
+        int mode = mode(layer);
+        SHOW_CITIZENS[mode] = !SHOW_CITIZENS[mode];
         save();
     }
 
@@ -60,6 +71,8 @@ public final class MapIconFilters {
             SHOW_ICONS[1] = Boolean.parseBoolean(properties.getProperty("showHutsCave", "false"));
             SHOW_CHILDREN[0] = Boolean.parseBoolean(properties.getProperty("showChildrenSurface", "true"));
             SHOW_CHILDREN[1] = Boolean.parseBoolean(properties.getProperty("showChildrenCave", "true"));
+            SHOW_CITIZENS[0] = Boolean.parseBoolean(properties.getProperty("showCitizensSurface", "true"));
+            SHOW_CITIZENS[1] = Boolean.parseBoolean(properties.getProperty("showCitizensCave", "true"));
         } catch (IOException exception) {
             ColoniesTrivia.LOGGER.warn("Could not read map icon filter settings from {}", FILE, exception);
         }
@@ -71,6 +84,8 @@ public final class MapIconFilters {
         properties.setProperty("showHutsCave", Boolean.toString(SHOW_ICONS[1]));
         properties.setProperty("showChildrenSurface", Boolean.toString(SHOW_CHILDREN[0]));
         properties.setProperty("showChildrenCave", Boolean.toString(SHOW_CHILDREN[1]));
+        properties.setProperty("showCitizensSurface", Boolean.toString(SHOW_CITIZENS[0]));
+        properties.setProperty("showCitizensCave", Boolean.toString(SHOW_CITIZENS[1]));
         try (OutputStream output = Files.newOutputStream(FILE)) {
             properties.store(output, "Colonies Trivia map icon filters");
         } catch (IOException exception) {

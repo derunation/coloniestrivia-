@@ -1,5 +1,11 @@
 {
   "coloniestrivia.tooltip.hut": "%s - Level %d",
+  "coloniestrivia.tooltip.hut_status.working": "Working",
+  "coloniestrivia.tooltip.hut_status.idle": "Idle",
+  "coloniestrivia.tooltip.hut_status.has_requests": "Needs attention",
+  "coloniestrivia.tooltip.workers": "Workers %d/%d",
+  "coloniestrivia.tooltip.residents": "Residents %d/%d",
+  "coloniestrivia.tooltip.separator": " · ",
   "coloniestrivia.tooltip.farm_field": "Farm Field",
   "coloniestrivia.tooltip.plantation_field": "Plantation Field",
   "coloniestrivia.tooltip.crop": "Crop: %s",
@@ -9,5 +15,8 @@
   "coloniestrivia.map.hut_blocks.on": "Hut Blocks: On",
   "coloniestrivia.map.hut_blocks.off": "Hut Blocks: Off",
   "coloniestrivia.map.children.on": "Sub-buildings: On",
-  "coloniestrivia.map.children.off": "Sub-buildings: Off"
+  "coloniestrivia.map.children.off": "Sub-buildings: Off",
+  "coloniestrivia.map.citizens.on": "Citizens: On",
+  "coloniestrivia.map.citizens.off": "Citizens: Off",
+  "coloniestrivia.picker.title": "Choose a building"
 }

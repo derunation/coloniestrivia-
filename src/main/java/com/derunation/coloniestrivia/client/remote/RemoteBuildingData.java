@@ -78,10 +78,6 @@ public final class RemoteBuildingData {
         }
         int secondaryRadius = secondary != null ? 2 : 0;
         try {
-            ColoniesTrivia.LOGGER.info(
-                "PROBE [client] icon click: kind={} colony={} pos={} secondary={}",
-                marker.kind(), marker.colonyId(), marker.pos(), secondary
-            );
             new RemoteChunkTicketMessage(
                 marker.colonyId(), marker.pos(), secondary, primaryRadius, secondaryRadius
             ).sendToServer();
@@ -113,10 +109,6 @@ public final class RemoteBuildingData {
     }
 
     public static void handleSlots(RemoteSlotsResponseMessage response) {
-        ColoniesTrivia.LOGGER.info(
-            "PROBE [slots response] building={} ok={} empty={} total={}",
-            response.buildingPos(), response.ok(), response.emptySlots(), response.totalSlots()
-        );
         if (!response.ok()) {
             return;
         }
@@ -127,38 +119,22 @@ public final class RemoteBuildingData {
     }
 
     public static void handleResponse(RemoteBuildingResponseMessage response) {
-        ColoniesTrivia.LOGGER.info(
-            "PROBE [remote response] type={} ok={} entries={} building={} request={}",
-            response.preview() ? "preview" : "inventory", response.ok(),
-            response.stacks().size(), response.buildingPos(), response.requestId()
-        );
         Object screen = Minecraft.getInstance().screen;
         // BlockUI keeps the actual window in BOScreen#getWindow(); Minecraft.screen is the
         // wrapper BOScreen, not the WindowHutAllInventory/WindowBuildBuilding instance carrying
         // our receiver interface. Checking the wrapper first made every response a no-op.
         Object window = screen instanceof BOScreen boScreen ? boScreen.getWindow() : screen;
-        boolean applied = false;
         if (response.preview()) {
             if (window instanceof RemotePreviewReceiver receiver
                 && receiver.coloniestrivia$buildingPos().equals(response.buildingPos())) {
                 receiver.coloniestrivia$applyRemotePreview(
                     response.requestId(), response.ok(), response.stacks(), response.counts()
                 );
-                applied = true;
             }
         } else if (window instanceof RemoteInventoryReceiver receiver
             && receiver.coloniestrivia$buildingPos().equals(response.buildingPos())) {
             receiver.coloniestrivia$applyRemoteInventory(
                 response.requestId(), response.ok(), response.stacks(), response.counts()
-            );
-            applied = true;
-        }
-        if (!applied) {
-            ColoniesTrivia.LOGGER.info(
-                "PROBE [remote response] not applied: screen={} window={} building={} request={}",
-                screen == null ? "null" : screen.getClass().getName(),
-                window == null ? "null" : window.getClass().getName(),
-                response.buildingPos(), response.requestId()
             );
         }
     }

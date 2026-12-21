@@ -1,6 +1,7 @@
 package com.derunation.coloniestrivia.client.tooltip;
 
 import com.derunation.coloniestrivia.ColoniesTrivia;
+import com.derunation.coloniestrivia.client.HutPicker;
 import com.derunation.coloniestrivia.client.MapIcon;
 import com.derunation.coloniestrivia.client.MapFilterButtons;
 import com.derunation.coloniestrivia.client.MapIcons;
@@ -19,6 +20,7 @@ public final class MapTooltips {
 
     static {
         register(new HutTitleTooltip());
+        register(new HutStateTooltip());
         register(new FieldTitleTooltip());
         register(new FieldCropTooltip());
     }
@@ -52,6 +54,9 @@ public final class MapTooltips {
      *         so Diorama can fall back to its normal coordinate tooltip.
      */
     public static List<FormattedCharSequence> tooltipAt(MapScreen screen, int mouseX, int mouseY) {
+        if (HutPicker.isOpen()) {
+            return List.of();
+        }
         if (MapFilterButtons.isOver(screen, mouseX, mouseY)) {
             // The buttons themselves show their state; suppress Diorama's generic map tooltip.
             return List.of();

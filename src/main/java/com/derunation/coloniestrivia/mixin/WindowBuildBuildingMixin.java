@@ -1,6 +1,5 @@
 package com.derunation.coloniestrivia.mixin;
 
-import com.derunation.coloniestrivia.ColoniesTrivia;
 import com.derunation.coloniestrivia.client.remote.RemoteBuildingData;
 import com.derunation.coloniestrivia.client.remote.RemotePreviewReceiver;
 import com.ldtteam.blockui.views.DropDownList;
@@ -101,10 +100,6 @@ public abstract class WindowBuildBuildingMixin implements RemotePreviewReceiver 
         if (requestId < 0) {
             return; // network unavailable: keep MineColonies' local fallback
         }
-        ColoniesTrivia.LOGGER.info(
-            "PROBE [preview request] building={} style={} targetLevel={} request={}",
-            pos, style, targetLevel, requestId
-        );
         this.coloniestrivia$requestedPreviewCombo = combo;
         this.coloniestrivia$pendingPreviewRequest = requestId;
         this.coloniestrivia$previewRequestedAt = System.currentTimeMillis();
@@ -123,10 +118,6 @@ public abstract class WindowBuildBuildingMixin implements RemotePreviewReceiver 
     public void coloniestrivia$applyRemotePreview(
         int requestId, boolean ok, List<ItemStack> stacks, int[] counts
     ) {
-        ColoniesTrivia.LOGGER.info(
-            "PROBE [preview apply] building={} request={} ok={} resources={}",
-            this.building.getID(), requestId, ok, stacks.size()
-        );
         if (requestId != this.coloniestrivia$pendingPreviewRequest) {
             return;
         }

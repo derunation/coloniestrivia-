@@ -1,6 +1,8 @@
 package com.derunation.coloniestrivia.mixin;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.derunation.coloniestrivia.client.HutPicker;
+import com.derunation.coloniestrivia.client.MapIconFilters;
 import com.derunation.coloniestrivia.client.MapIcons;
 import com.derunation.coloniestrivia.client.MapFilterButtons;
 import com.derunation.coloniestrivia.client.tooltip.MapTooltips;
@@ -9,10 +11,12 @@ import dev.diorama.render.MapViewport;
 import dev.diorama.render.Markers;
 import dev.diorama.render.Radar;
 import dev.diorama.waypoint.WaypointOverlay;
+import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.entity.EntityType;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -54,6 +58,15 @@ public abstract class MapScreenMixin {
         graphics.flush();
     }
 
+    @Inject(method = "render", at = @At("TAIL"), remap = false)
+    private void coloniestrivia$renderHutPicker(
+        GuiGraphics graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci
+    ) {
+        if (HutPicker.render((MapScreen) (Object) this, graphics, mouseX, mouseY)) {
+            coloniestrivia$resetGuiDepth();
+        }
+    }
+
     private static void coloniestrivia$resetGuiDepth() {
         RenderSystem.depthMask(true);
         RenderSystem.clearDepth(1.0D);
@@ -78,16 +91,61 @@ public abstract class MapScreenMixin {
         MapViewport.View view, List<Radar.Blip> blips, double mouseX, double mouseY
     ) {
         MapScreen self = (MapScreen) (Object) this;
-        if (MapFilterButtons.isOver(self, mouseX, mouseY)
+        if (HutPicker.isOpen()
+            || MapFilterButtons.isOver(self, mouseX, mouseY)
             || MapIcons.iconAt(self, (int) mouseX, (int) mouseY) != null) {
             return null;
         }
         return Radar.under(view, blips, mouseX, mouseY);
     }
 
+    /**
+     * The citizen filter button is a quick layer toggle for Diorama's MineColonies citizen blips.
+     * Filtering Radar.collect's result also removes them from hover/tooltip handling because
+     * MapScreen stores exactly this list in its blips field.
+     */
+    @Redirect(
+        method = "render",
+        at = @At(
+            value = "INVOKE",
+            target = "Ldev/diorama/render/Radar;collect(Ldev/diorama/render/MapViewport$View;FZ)Ljava/util/List;"
+        ),
+        remap = false
+    )
+    private List<Radar.Blip> coloniestrivia$filterCitizenBlips(
+        MapViewport.View view, float partialTick, boolean fullscreen
+    ) {
+        List<Radar.Blip> blips = Radar.collect(view, partialTick, fullscreen);
+        if (MapIconFilters.showCitizens(view.layer())) {
+            return blips;
+        }
+        List<Radar.Blip> filtered = new ArrayList<>(blips.size());
+        for (Radar.Blip blip : blips) {
+            if (!"minecolonies:citizen".equals(EntityType.getKey(blip.entity().getType()).toString())) {
+                filtered.add(blip);
+            }
+        }
+        return filtered;
+    }
+
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true, remap = false)
     private void coloniestrivia$clickFilterButtons(double x, double y, int button, CallbackInfoReturnable<Boolean> cir) {
-        if (MapFilterButtons.mouseClicked((MapScreen) (Object) this, x, y, button)) {
+        MapScreen self = (MapScreen) (Object) this;
+        if (HutPicker.mouseClicked(self, x, y, button)) {
+            cir.setReturnValue(true);
+            return;
+        }
+        if (MapFilterButtons.mouseClicked(self, x, y, button)) {
+            cir.setReturnValue(true);
+        }
+    }
+
+    @Inject(method = "keyPressed", at = @At("HEAD"), cancellable = true, remap = false)
+    private void coloniestrivia$closeHutPicker(
+        int key, int scanCode, int modifiers, CallbackInfoReturnable<Boolean> cir
+    ) {
+        if (key == 256 && HutPicker.isOpen()) {
+            HutPicker.close();
             cir.setReturnValue(true);
         }
     }

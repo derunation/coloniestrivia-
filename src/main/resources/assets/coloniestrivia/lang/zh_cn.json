@@ -1,5 +1,11 @@
 {
   "coloniestrivia.tooltip.hut": "%s %d级",
+  "coloniestrivia.tooltip.hut_status.working": "工作中",
+  "coloniestrivia.tooltip.hut_status.idle": "闲置中",
+  "coloniestrivia.tooltip.hut_status.has_requests": "有需求",
+  "coloniestrivia.tooltip.workers": "工人 %d/%d",
+  "coloniestrivia.tooltip.residents": "居民 %d/%d",
+  "coloniestrivia.tooltip.separator": " · ",
   "coloniestrivia.tooltip.farm_field": "农田",
   "coloniestrivia.tooltip.plantation_field": "种植园农田",
   "coloniestrivia.tooltip.crop": "作物：%s",
@@ -9,5 +15,8 @@
   "coloniestrivia.map.hut_blocks.on": "小屋方块：开",
   "coloniestrivia.map.hut_blocks.off": "小屋方块：关",
   "coloniestrivia.map.children.on": "子建筑：开",
-  "coloniestrivia.map.children.off": "子建筑：关"
+  "coloniestrivia.map.children.off": "子建筑：关",
+  "coloniestrivia.map.citizens.on": "公民：开",
+  "coloniestrivia.map.citizens.off": "公民：关",
+  "coloniestrivia.picker.title": "选择小屋"
 }

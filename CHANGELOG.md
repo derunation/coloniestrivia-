@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.0.8 — 2026-12-21
+
+### 中文
+
+- **全小屋重叠避让**：不再只检查子建筑；主建筑与子建筑都按“主建筑优先，其次 X/Z、Y 从高到低”的统一顺序去重，和任一已保留小屋在 `overlapPadding` 扩展矩形内相交就隐藏。修复同 X/Z、仅高度不同的炼金实验室/住宅、门房/卫兵塔等图标仍重叠的问题。
+- **小屋选择菜单**：第一次左键点击小屋图标改为在鼠标旁打开选择菜单（标题“选择小屋”，图标 + 名称 + 等级），列出被点击的小屋、指针 16px 内及因重叠隐藏的小屋；第二次点击条目才请求区块并打开建筑 GUI。点击外部/右键/Esc 关闭，农田仍直接打开。
+- **Tooltip 第二行**：新增 `HutStateTooltip`，显示 `工作中 / 闲置中 / 有需求` 与 `工人 X/Y` 或 `居民 X/Y`。`有需求` 对应进入玩家请求解析器的请求；`工作中` 对应至少一名已分配工人处于 `VisibleCitizenStatus.WORKING`；其余有工人模块的小屋为 `闲置中`。住宅显示居民数量，不判定工作状态。
+- **公民图层按钮**：右上角新增第三个筛选按钮“公民：开/关”，按地表/洞穴分别保存 `showCitizensSurface` / `showCitizensCave`（默认开），关闭时从全屏地图的 `Radar.collect` 结果过滤 `minecolonies:citizen`，同时移除其悬停/Tooltip；不影响小地图或 Diorama 自身设置。
+- **移除探针**：删除 0.0.5–0.0.7 的全部 `PROBE` 信息日志，保留失败告警。
+- 版本 0.0.7 的空格子统计（126/8019）、建筑选项与库存概要回包派发保持；0.0.7 已通过用户测试确认“物品栏检测通过”。
+
+### English
+
+- **All-hut overlap avoidance**: the rule now covers main huts as well as children. Huts are ordered main-first, then X/Z and Y descending; any hut intersecting the padded rectangle of an already kept hut is hidden. Fixes same-X/Z, different-height cases such as Alchemist's Lab/House and Gatehouse/Guard Tower.
+- **Hut picker**: the first left-click on a hut icon opens a map popup at the pointer titled "Choose a building" (icon + name + level). It lists the clicked hut, huts within 16 px of the pointer and huts hidden by overlap; a second click on an entry requests chunk loading and opens the building GUI. Outside click/right-click/Esc closes it; fields still open directly.
+- **Second tooltip line**: new `HutStateTooltip` shows `Working / Idle / Needs attention` plus `Workers X/Y` or `Residents X/Y`. Needs attention means requests assigned to the player resolver; Working means at least one assigned worker has `VisibleCitizenStatus.WORKING`; remaining worker buildings are Idle. Homes show residents only.
+- **Citizen layer button**: third filter button `Citizens: On/Off`, persisted separately for surface/cave as `showCitizensSurface` / `showCitizensCave` (default on). When off, `minecolonies:citizen` is filtered from the fullscreen map's `Radar.collect` result and its hover/tooltip is gone; the minimap and Diorama settings are untouched.
+- **Probe removal**: all `PROBE` info logs from 0.0.5–0.0.7 are removed; failure warnings remain.
+- Kept the 0.0.7 fixes for slot stats (126/8019), build options and BOScreen response dispatch. The user confirmed inventory testing passed on 0.0.7.
+
 ## 0.0.7 — 2026-12-21
 
 ### 中文

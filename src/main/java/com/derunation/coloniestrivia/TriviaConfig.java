@@ -27,13 +27,14 @@ public final class TriviaConfig {
             .defineInRange("iconSize", 16, 8, 32);
         SUPPRESS_CHILD_OVERLAP = builder
             .comment(
-                "Hide a child building's icon when it overlaps any already shown hut icon",
-                "(including its parent, unrelated main huts, and earlier child buildings)."
+                "Hide any hut icon when it overlaps an already shown hut icon.",
+                "Main huts, parents and children are all de-overlapped; hidden huts remain available in the click picker.",
+                "The key name is kept for compatibility with older config files."
             )
             .define("suppressChildOverlap", true);
         OVERLAP_PADDING = builder
-            .comment("Extra GUI pixels added to each icon side for the child-overlap test (default 4).",
-                "Increase this to hide child icons earlier; 0 only hides when icon rectangles overlap exactly.")
+            .comment("Extra GUI pixels added to each icon side for the hut-overlap test (default 4).",
+                "Increase this to hide icons earlier; 0 only hides when icon rectangles overlap exactly.")
             .defineInRange("overlapPadding", 4, 0, 32);
         builder.pop();
         SPEC = builder.build();
@@ -58,7 +59,7 @@ public final class TriviaConfig {
         }
     }
 
-    public static boolean suppressChildOverlap() {
+    public static boolean suppressOverlap() {
         try {
             return SUPPRESS_CHILD_OVERLAP.get();
         } catch (RuntimeException exception) {

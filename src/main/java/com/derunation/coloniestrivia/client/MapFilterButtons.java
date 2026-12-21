@@ -11,7 +11,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
 
 /**
- * Two small filter buttons in the map's top-right corner. They are drawn manually so they remain
+ * Three small filter buttons in the map's top-right corner. They are drawn manually so they remain
  * independent of Diorama's own widget list and always sit above our map icons.
  */
 public final class MapFilterButtons {
@@ -28,6 +28,7 @@ public final class MapFilterButtons {
         private final WeakReference<MapScreen> screen;
         private final Button huts;
         private final Button children;
+        private final Button citizens;
 
         private Buttons(MapScreen screen) {
             this.screen = new WeakReference<>(screen);
@@ -43,6 +44,14 @@ public final class MapFilterButtons {
                         MapScreen current = this.screen.get();
                         if (current != null) {
                             MapIconFilters.toggleChildren(layerOf(current));
+                        }
+                    })
+                    .size(80, BUTTON_HEIGHT)
+                    .build();
+            this.citizens = Button.builder(Component.empty(), button -> {
+                        MapScreen current = this.screen.get();
+                        if (current != null) {
+                            MapIconFilters.toggleCitizens(layerOf(current));
                         }
                     })
                     .size(80, BUTTON_HEIGHT)
@@ -71,23 +80,34 @@ public final class MapFilterButtons {
             : "coloniestrivia.map.children.off");
     }
 
+    private static Component citizensLabel(int layer) {
+        return Component.translatable(MapIconFilters.showCitizens(layer)
+            ? "coloniestrivia.map.citizens.on"
+            : "coloniestrivia.map.citizens.off");
+    }
+
     private static void layout(MapScreen screen, Buttons buttons) {
         int layer = layerOf(screen);
         Component hutLabel = hutsLabel(layer);
         Component childLabel = childrenLabel(layer);
+        Component citizenLabel = citizensLabel(layer);
         buttons.huts.setMessage(hutLabel);
         buttons.children.setMessage(childLabel);
+        buttons.citizens.setMessage(citizenLabel);
 
         Font font = Minecraft.getInstance().font;
-        int width = Math.max(font.width(hutLabel), font.width(childLabel));
+        int width = Math.max(font.width(hutLabel), Math.max(font.width(childLabel), font.width(citizenLabel)));
         width = Math.max(64, width + 12);
-        // Keep both buttons usable even on very narrow screens.
-        width = Math.min(width, Math.max(48, screen.width / 2 - 8));
+        // Keep all three buttons usable even on very narrow screens.
+        int available = (screen.width - 2 * RIGHT - 2 * BUTTON_GAP) / 3;
+        width = Math.min(width, Math.max(48, available));
         buttons.huts.setWidth(width);
         buttons.children.setWidth(width);
+        buttons.citizens.setWidth(width);
         int right = screen.width - RIGHT;
         buttons.children.setPosition(right - width, TOP);
         buttons.huts.setPosition(right - width - BUTTON_GAP - width, TOP);
+        buttons.citizens.setPosition(right - 3 * width - 2 * BUTTON_GAP, TOP);
     }
 
     public static void render(MapScreen screen, GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
@@ -95,6 +115,7 @@ public final class MapFilterButtons {
         layout(screen, buttons);
         buttons.huts.render(graphics, mouseX, mouseY, partialTick);
         buttons.children.render(graphics, mouseX, mouseY, partialTick);
+        buttons.citizens.render(graphics, mouseX, mouseY, partialTick);
     }
 
     /**
@@ -105,12 +126,15 @@ public final class MapFilterButtons {
         Buttons buttons = buttons(screen);
         layout(screen, buttons);
         return buttons.huts.mouseClicked(mouseX, mouseY, button)
-            || buttons.children.mouseClicked(mouseX, mouseY, button);
+            || buttons.children.mouseClicked(mouseX, mouseY, button)
+            || buttons.citizens.mouseClicked(mouseX, mouseY, button);
     }
 
     public static boolean isOver(MapScreen screen, double mouseX, double mouseY) {
         Buttons buttons = buttons(screen);
         layout(screen, buttons);
-        return buttons.huts.isMouseOver(mouseX, mouseY) || buttons.children.isMouseOver(mouseX, mouseY);
+        return buttons.huts.isMouseOver(mouseX, mouseY)
+            || buttons.children.isMouseOver(mouseX, mouseY)
+            || buttons.citizens.isMouseOver(mouseX, mouseY);
     }
 }

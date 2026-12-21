@@ -206,6 +206,17 @@ public final class MapIcons {
         if (marker == null) {
             return false;
         }
+        if (marker.kind() == MapIcon.Kind.HUT) {
+            // A first click only opens the hut picker; its entries are the second click that opens
+            // the building GUI. Fields keep their direct-click behavior.
+            HutPicker.open(screen, mouseX, mouseY, marker);
+            return true;
+        }
+        return select(marker);
+    }
+
+    /** Open the actual building/field GUI for a marker chosen from the picker or the map. */
+    public static boolean select(MapIcon marker) {
         RemoteBuildingData.requestChunkLoad(marker);
         return open(marker);
     }
@@ -311,8 +322,7 @@ public final class MapIcons {
         }
         float half = iconSize(view) / 2.0F;
         List<Placed> fields = new ArrayList<>();
-        List<Placed> mainHuts = new ArrayList<>();
-        List<Placed> childHuts = new ArrayList<>();
+        List<Placed> huts = new ArrayList<>();
         for (MapIcon marker : icons) {
             if (!marker.dimension().location().toString().equals(dimension)) {
                 continue;
@@ -320,46 +330,115 @@ public final class MapIcons {
             Placed placed = place(view, marker, half);
             if (marker.kind() != MapIcon.Kind.HUT) {
                 fields.add(placed);
-            } else if (marker.parentPos() != null) {
-                childHuts.add(placed);
             } else {
-                mainHuts.add(placed);
+                if (marker.parentPos() != null && !MapIconFilters.showChildren(view.layer())) {
+                    continue;
+                }
+                huts.add(placed);
             }
         }
 
-        if (!MapIconFilters.showChildren(view.layer())) {
-            childHuts.clear();
-        }
-
-        List<Placed> acceptedHuts = new ArrayList<>(mainHuts);
-        if (!childHuts.isEmpty() && TriviaConfig.suppressChildOverlap()) {
-            // Deterministic order: the surviving child icons are processed in screen-position
-            // order, and each one is compared against every already accepted hut icon.
-            childHuts.sort(Comparator
-                .comparingInt((Placed placed) -> placed.marker().pos().getX())
-                .thenComparingInt(placed -> placed.marker().pos().getZ())
-                .thenComparingInt(placed -> placed.marker().pos().getY()));
+        // Huts at the same X/Z but different heights (for example a laboratory above a house, or
+        // a gatehouse next to a guard tower) project to nearby screen points. Apply one rule to
+        // every hut, not only children/siblings, and keep a single representative for each cluster.
+        huts.sort(hutOrder());
+        List<Placed> acceptedHuts = new ArrayList<>();
+        if (TriviaConfig.suppressOverlap()) {
             float padding = TriviaConfig.overlapPadding();
-            for (Placed child : childHuts) {
+            for (Placed hut : huts) {
                 boolean overlap = false;
                 for (Placed accepted : acceptedHuts) {
-                    if (overlaps(child, accepted, padding)) {
+                    if (overlaps(hut, accepted, padding)) {
                         overlap = true;
                         break;
                     }
                 }
                 if (!overlap) {
-                    acceptedHuts.add(child);
+                    acceptedHuts.add(hut);
                 }
             }
         } else {
-            acceptedHuts.addAll(childHuts);
+            acceptedHuts.addAll(huts);
         }
 
         List<Placed> visible = new ArrayList<>(fields.size() + acceptedHuts.size());
         visible.addAll(fields);
         visible.addAll(acceptedHuts);
         return List.copyOf(visible);
+    }
+
+    private static Comparator<Placed> hutOrder() {
+        return Comparator
+            .comparingInt((Placed placed) -> placed.marker().parentPos() == null ? 0 : 1)
+            .thenComparingInt(placed -> placed.marker().pos().getX())
+            .thenComparingInt(placed -> placed.marker().pos().getZ())
+            .thenComparing(Comparator.comparingInt(
+                (Placed placed) -> placed.marker().pos().getY()
+            ).reversed());
+    }
+
+    /**
+     * Huts listed by the picker for a click at (mouseX, mouseY): the clicked visible hut, huts
+     * close to the pointer, and huts hidden because they overlap the clicked hut. Only icons that
+     * pass the current dimension/layer/children filters are included.
+     */
+    public static List<MapIcon> hutCandidatesNear(
+        MapScreen screen, double mouseX, double mouseY, double radius, MapIcon clicked
+    ) {
+        MapViewport.View view = screen.view();
+        if (view == null || view.zoom() < TriviaConfig.minZoom() || !MapIconFilters.showIcons(view.layer())) {
+            return List.of();
+        }
+        float half = iconSize(view) / 2.0F;
+        String dimension = screen.dimension();
+        List<Placed> allHuts = new ArrayList<>();
+        Placed clickedPlaced = null;
+        for (MapIcon marker : icons) {
+            if (marker.kind() != MapIcon.Kind.HUT || !marker.dimension().location().toString().equals(dimension)) {
+                continue;
+            }
+            if (marker.parentPos() != null && !MapIconFilters.showChildren(view.layer())) {
+                continue;
+            }
+            Placed placed = place(view, marker, half);
+            allHuts.add(placed);
+            if (sameHut(marker, clicked)) {
+                clickedPlaced = placed;
+            }
+        }
+        if (clickedPlaced == null) {
+            return List.of();
+        }
+        float padding = TriviaConfig.overlapPadding();
+        List<Candidate> candidates = new ArrayList<>();
+        for (Placed placed : allHuts) {
+            boolean isClicked = sameHut(placed.marker(), clicked);
+            double distance = Math.hypot(mouseX - placed.x(), mouseY - placed.y());
+            if (isClicked || distance <= radius || overlaps(placed, clickedPlaced, padding)) {
+                candidates.add(new Candidate(placed.marker(), isClicked, distance));
+            }
+        }
+        candidates.sort(Comparator
+            .comparingInt((Candidate candidate) -> candidate.clicked() ? 0 : 1)
+            .thenComparingDouble(Candidate::distance)
+            .thenComparingInt(candidate -> candidate.marker().pos().getX())
+            .thenComparingInt(candidate -> candidate.marker().pos().getZ())
+            .thenComparing(Comparator.comparingInt(
+                (Candidate candidate) -> candidate.marker().pos().getY()
+            ).reversed()));
+        List<MapIcon> result = new ArrayList<>(candidates.size());
+        for (Candidate candidate : candidates) {
+            result.add(candidate.marker());
+        }
+        return List.copyOf(result);
+    }
+
+    private static boolean sameHut(MapIcon first, MapIcon second) {
+        return first != null && second != null
+            && first.kind() == MapIcon.Kind.HUT && second.kind() == MapIcon.Kind.HUT
+            && first.colonyId() == second.colonyId()
+            && first.dimension().equals(second.dimension())
+            && first.pos().equals(second.pos());
     }
 
     private static float iconSize(MapViewport.View view) {
@@ -385,5 +464,8 @@ public final class MapIcons {
     }
 
     private record Placed(MapIcon marker, float x, float y, float half) {
+    }
+
+    private record Candidate(MapIcon marker, boolean clicked, double distance) {
     }
 }
