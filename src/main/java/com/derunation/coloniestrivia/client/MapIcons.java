@@ -5,6 +5,7 @@ import com.derunation.coloniestrivia.ColoniesTrivia;
 import com.derunation.coloniestrivia.TriviaConfig;
 import com.derunation.coloniestrivia.client.remote.RemoteBuildingData;
 import com.derunation.coloniestrivia.client.tooltip.IconLookup;
+import com.derunation.coloniestrivia.mixin.TileEntityScarecrowAccessor;
 import com.derunation.coloniestrivia.network.RemoteDecorationsRequestMessage;
 import com.ldtteam.blockui.views.BOWindow;
 import com.minecolonies.api.blocks.ModBlocks;
@@ -374,24 +375,10 @@ public final class MapIcons {
                     new WindowField(scarecrow).openAsLayer();
                     return true;
                 }
-                List<FarmField> farmFields = IconLookup.extensions(marker, FarmField.class);
-                if (!farmFields.isEmpty() && ModBlocks.blockScarecrow != null) {
-                    try {
-                        FarmField view = farmFields.get(0);
-                        TileEntityScarecrow placeholder = new TileEntityScarecrow(
-                            marker.pos(), ModBlocks.blockScarecrow.defaultBlockState()
-                        );
-                        for (Direction direction : Direction.Plane.HORIZONTAL) {
-                            placeholder.setFieldSize(direction, view.getRadius(direction));
-                        }
-                        placeholder.setLevel(minecraft.level);
-                        new WindowField(placeholder).openAsLayer();
-                        return true;
-                    } catch (Throwable throwable) {
-                        ColoniesTrivia.LOGGER.warn("Could not open remote farm field GUI at {}", marker.pos(), throwable);
-                    }
+                if (RemoteBuildingData.requestFarmField(marker)) {
+                    return true; // opens remotely (or falls back) on response
                 }
-                return openOwnerBuilding(marker);
+                return openFarmFieldFallback(marker);
             }
             case PLANTATION_FIELD -> {
                 if (!minecraft.level.dimension().equals(marker.dimension())) {
@@ -424,6 +411,43 @@ public final class MapIcons {
         }
         IBuildingView building = IColonyManager.getInstance().getBuildingView(marker.dimension(), marker.ownerBuildingPos());
         return building != null && openBuilding(building);
+    }
+
+    /**
+     * Fallback for a far-away farm field when the metadata request fails: use the local FarmField
+     * view's synced radii and a client-only placeholder (without a server biome), then fall back to
+     * the owning building if that GUI cannot be constructed either.
+     */
+    public static boolean openFarmFieldFallback(MapIcon marker) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player != null && minecraft.level != null
+            && minecraft.level.dimension().equals(marker.dimension())
+            && ModBlocks.blockScarecrow != null) {
+            List<FarmField> farmFields = IconLookup.extensions(marker, FarmField.class);
+            if (!farmFields.isEmpty()) {
+                try {
+                    FarmField view = farmFields.get(0);
+                    TileEntityScarecrow placeholder = new TileEntityScarecrow(
+                        marker.pos(), ModBlocks.blockScarecrow.defaultBlockState()
+                    );
+                    for (Direction direction : Direction.Plane.HORIZONTAL) {
+                        placeholder.setFieldSize(direction, view.getRadius(direction));
+                    }
+                    placeholder.setLevel(minecraft.level);
+                    IColonyView colonyView = IColonyManager.getInstance().getColonyView(
+                        marker.colonyId(), marker.dimension()
+                    );
+                    if (colonyView != null) {
+                        ((TileEntityScarecrowAccessor) placeholder).coloniestrivia$setCurrentColony(colonyView);
+                    }
+                    new WindowField(placeholder).openAsLayer();
+                    return true;
+                } catch (Throwable throwable) {
+                    ColoniesTrivia.LOGGER.warn("Could not open fallback remote farm field GUI at {}", marker.pos(), throwable);
+                }
+            }
+        }
+        return openOwnerBuilding(marker);
     }
 
     private static boolean openBuilding(IBuildingView building) {

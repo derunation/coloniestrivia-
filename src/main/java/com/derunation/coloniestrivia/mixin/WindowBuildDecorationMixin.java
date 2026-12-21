@@ -6,6 +6,8 @@ import com.ldtteam.common.network.AbstractServerPlayMessage;
 import com.ldtteam.blockui.controls.Button;
 import com.ldtteam.structurize.api.RotationMirror;
 import com.minecolonies.api.crafting.ItemStorage;
+import com.minecolonies.api.colony.IColony;
+import com.minecolonies.api.colony.IColonyManager;
 import com.minecolonies.core.client.gui.WindowBuildDecoration;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +21,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.Redirect;
 
 /**
  * WindowBuildDecoration normally compares its blueprint with the client level. Far-away chunks
@@ -98,6 +101,32 @@ public abstract class WindowBuildDecorationMixin implements RemotePreviewReceive
         this.resources.clear();
         self.updateResourceList();
         ci.cancel();
+    }
+
+    /**
+     * updateBuilders() uses IColonyManager.getIColony, which on the client reads the owning
+     * colony from the chunk at the decoration position. A far-away chunk is an empty client chunk
+     * with no owning-colony capability, so MineColonies prints the misleading "outside of the
+     * colony" chat message and closes the window even when the decoration is inside the colony.
+     * MineColonies' own getClosestColonyView first uses chunk ownership when available and then
+     * falls back to the nearest synced colony view; use it when the direct lookup returns null.
+     */
+    @Redirect(
+        method = "updateBuilders",
+        at = @At(
+            value = "INVOKE",
+            target = "Lcom/minecolonies/api/colony/IColonyManager;getIColony(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;)Lcom/minecolonies/api/colony/IColony;"
+        ),
+        remap = false
+    )
+    private IColony coloniestrivia$findColonyForFarDecoration(
+        IColonyManager manager, net.minecraft.world.level.Level level, BlockPos pos
+    ) {
+        IColony colony = manager.getIColony(level, pos);
+        if (colony == null) {
+            colony = manager.getClosestColonyView(level, pos);
+        }
+        return colony;
     }
 
     @Override

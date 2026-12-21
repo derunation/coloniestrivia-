@@ -6,7 +6,7 @@
 |---|---|
 | 模组名 | Colonies Trivia |
 | modId | `coloniestrivia` |
-| 版本 | 0.1.1 |
+| 版本 | 0.1.2 |
 | 目标 | Minecraft 1.21.1 / NeoForge 21.1.178+ |
 | 运行侧 | 客户端模组；单人游戏中远程操作由集成服务器生效 |
 | 构建/签名检查目标 | MineColonies `1.1.1448-1.21.1`、Diorama `0.15.1` |
@@ -71,7 +71,7 @@
   - 支持种植园农田 `PlantationField`（`blockhutplantationfield`）：图标为 `minecolonies:blockhutplantationfield` 物品，点击打开 `WindowPlantationField`；
   - 种植园农田按方块坐标聚合：同一位置有多个作物类型时只画一个图标；
   - 种植园建筑自身位置上的“字段类型描述”不会额外绘制图标，避免叠在种植园小屋上；
-  - 农田与种植园农田的点击也先打开图标选择菜单；选择条目后，普通农田在远处用客户端已同步的 `FarmField` 半径构造占位 `TileEntityScarecrow` 打开 `WindowField`；种植园农田向服务端请求最小元数据后构造占位 `TileEntityPlantationField` 打开 `WindowPlantationField`；只有元数据请求失败或 GUI 构造失败时才回退打开其所属农场/种植园建筑界面。
+  - 农田与种植园农田的点击也先打开图标选择菜单；选择条目后，普通农田在远处向服务端请求最小元数据（四向半径 + 真实生物群系 ID）并构造占位 `TileEntityScarecrow` 打开 `WindowField`；种植园农田向服务端请求最小元数据后构造占位 `TileEntityPlantationField` 打开 `WindowPlantationField`；远端占位方块实体通过访问器设置为客户端已同步的 `IColonyView`，使作物/农夫/种子/按钮状态和范围调整可用；只有元数据请求失败或 GUI 构造失败时才回退打开其所属农场/种植园建筑界面。
 - 所有小屋图标（主建筑与子建筑）使用统一的重叠避让：与已保留的小屋图标在扩展 `overlapPadding` 后的矩形相交就隐藏；被隐藏的小屋可在点击后的选择菜单中找到，并可通过悬停菜单项临时显示；“小屋：主要/关闭”时，子建筑相应隐藏。
 
 ## 配置
@@ -260,7 +260,7 @@ Diorama 的点击逻辑在 `MapScreen#released` 中处理，而该重写方法�
 - 菜单条目：主建筑正常缩进；子建筑（`parentPos != null`）的图标与文字向右缩进 **4 GUI 像素**并显示在所属主建筑下方。悬停时条目只绘制 `HOVER_BACKGROUND` 背景（范围截止到滚动条前的 `contentRight`），不画条目边框；亮色 `HOVER_BORDER` 外框 + `HOVER_BACKGROUND` 背景绘制在对应的小屋/装饰/农田地图图标上。悬停的隐藏小屋会由 `MapIcons#layout` 临时追加到可见列表并在最后绘制；悬停结束后恢复隐藏。滚动条轨道 x 坐标相对 0.1.0 右移 1px，悬停背景的右侧保持在其左侧。
 - “装饰：开”时 `MapIcons` 追加 `MapIcon.Kind.DECORATION`：元数据来自服务端扫描殖民地已加载区块中 `TileEntityDecorationController` 的结果（每 5 秒刷新），图标固定为 `minecolonies:decorationcontroller` 物品，画在最底层；`DecorationTooltip` 显示装饰名称，点击打开与 huts 相同的无标题、可滚动选择菜单，选择条目后打开 `WindowDecorationController`。远端装饰 GUI 通过 `DecorationControllerWindowMixin` 用服务端同步的 pack/path/schematicName/rotation 构造仅在客户端存在的占位 `TileEntityDecorationController`（真实服务端方块实体不变）；装饰图标仍不参与小屋重叠避让。装饰候选现为被点击项及指针 8px 内的装饰图标。
 - 装饰 `WindowBuildDecoration`（按钮“建造/维修”后打开）在 0.1.1 改走服务端材料预览：`WindowBuildDecorationMixin` 在 `updateResources` HEAD 请求 `RemoteDecorationPreviewRequestMessage`，服务端用 `RemoteBuildingService.sendDecorationPreview` 读取蓝图、按交付的 RotationMirror 旋转，并在服务端世界执行普通 `StructurePlacer` 的 `GET_RES_REQUIREMENTS`（装饰不套用建筑的 DONT_TOUCH 规则）；客户端成功回填资源并显示 build 按钮；请求/服务端计算失败时回退原客户端预览。`WindowDecorationController` 构造时自身对当前/下一等级蓝图的探查仍由 MineColonies/Structurize 执行。
-- 农田窗口：`WindowField` 需要的 `TileEntityScarecrow.getFieldSize()` 可直接取自客户端 `FarmField` 扩展视图的 `getRadius(direction)`，因此用占位 `TileEntityScarecrow` 打开远端 `WindowField`；`WindowPlantationField` 需要的字段类型 tags、pack/path/schematicName/rotation 通过 `RemotePlantationFieldRequestMessage` / `RemotePlantationFieldResponseMessage` 获取，客户端用其填充占位 `TileEntityPlantationField`（`setPositionedTags` 让 GUI 生成植物列表）。请求失败、响应失败或窗口构造异常时回退 `openOwnerBuilding` 打开农场/种植园建筑界面。
+- 农田窗口（0.1.2 修正）：仅构造占位方块实体并不足以让 `WindowField` 显示作物和操作——它的 `updateFarmField/updateOwner/updateElementStates/setSeed` 都依赖 `TileEntityScarecrow.getCurrentColony()`，而该方法在客户端走 `IColonyManager.getIColony → getColonyView(w,pos)`；远处未加载区块是空客户端区块，没有 owning-colony 数据，因此返回 null，导致农夫/种子/按钮缺失。`TileEntityScarecrowAccessor` 将已同步的 `IColonyView` 写入占位实体的 `currentColony`；`TileEntityPlantationFieldAccessor` 对种植园占位做同样处理。`RemoteFarmFieldRequestMessage` / `RemoteFarmFieldResponseMessage` 发送真实 `TileEntityScarecrow.getFieldSize()` 与 `serverLevel.getBiome(pos)` 的注册名；`WindowFieldMixin` 用缓存的群系构造 `Holder<Biome>`，使生物群系、气候和选种过滤在远处也使用真实数据。`WindowPlantationField` 需要的字段类型 tags、pack/path/schematicName/rotation 通过 `RemotePlantationFieldRequestMessage` / `RemotePlantationFieldResponseMessage` 获取。请求失败、响应失败或窗口构造异常时回退 `openOwnerBuilding` 打开农场/种植园建筑界面。
 
 ### 8. Tooltip 模块
 
@@ -298,7 +298,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 构建产物：
 
 ```text
-build/libs/coloniestrivia-0.1.1-mc1.21.1.jar
+build/libs/coloniestrivia-0.1.2-mc1.21.1.jar
 ```
 
 构建过程会：
@@ -315,9 +315,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Deploy
 
 默认实例路径为 `F:\MC\Instances\Rome1.21.1`，可用 `-Mods`、`-McHome`、`-Jdk` 覆盖。
 
-## 游戏内验证步骤（0.1.1）
+## 游戏内验证步骤（0.1.2）
 
-1. 确保游戏完全退出后启动实例，在模组列表中确认 `Colonies Trivia 0.1.1` 已启用。
+1. 确保游戏完全退出后启动实例，在模组列表中确认 `Colonies Trivia 0.1.2` 已启用。
 2. 检查 `config/coloniestrivia-client.toml` 的 `minZoom` 是否为 `0.5`（从 0.0.1 升级时手动改）。
 3. 打开 Diorama 全屏地图，确认第二行三个按钮（公民 / 小屋 / 装饰）分别与上方 Diorama“地图 / 路径点 / 设置”三按钮等宽（64 GUI 像素）、同列右对齐。默认标签为“公民：开”“小屋：完全”“装饰：关”。
 4. 地表连续点击中间按钮：应循环 `小屋：完全 → 小屋：关闭 → 小屋：主要 → 小屋：完全`。`关闭`时小屋与农田全部消失；`主要`时只显示主建筑与农田、子建筑全部隐藏；`完全`时全部小屋恢复。切到洞穴层：默认“公民：关”“小屋：关闭”“装饰：关”；三态分别保存。
@@ -335,7 +335,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Deploy
 15. 找到同 X/Z、只有高度差的两个主建筑（例如截图中的炼金实验室/住宅、门房/卫兵塔），或紧密的父/子建筑：缩放时不应再有两个图标互相压叠；只保留排序靠前的一个（主建筑优先，其次 X/Z、Y 从上到下）。点击该位置，选择菜单应同时列出被隐藏的小屋。
 16. 找到普通农田（Scarecrow）与种植园农田（`blockhutplantationfield`），鼠标悬停看 Diorama 原生 Tooltip，中文/英文资源包下应显示建筑名+等级或农田+当前作物。
 17. 检查日志：应出现
-    `Colonies Trivia 0.1.1 loaded: MineColonies huts and fields will be drawn on Diorama's map.`
+    `Colonies Trivia 0.1.2 loaded: MineColonies huts and fields will be drawn on Diorama's map.`
     不应出现 Mixin 注入失败、`coloniestrivia` 异常或崩溃；日志中仍不应有 `PROBE` 行。
 18. 悬停一个工人建筑 Tooltip：第二行应显示 `工作中 · 工人 X/Y`、`闲置中 · 工人 X/Y` 或 `有需求 · 工人 X/Y`；住宅应显示 `居民 X/Y`（不作工人状态判断）。有需求的建筑可结合“全部库存/建筑选项”和请求状态一起验证。
 19. 按“公民：开/关”按钮：关掉后全屏地图上 `minecolonies:citizen` 雷达图标应消失，其它生物/物品雷达不受影响，再按恢复；切到洞穴层状态独立（默认关）；Diorama 小地图和 Diorama 自己的设置不改变。
@@ -343,9 +343,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Deploy
 20a. 鼠标移到菜单某一项上：**菜单行只显示背景高亮，没有边框，且背景不覆盖右侧滚动条**；亮色外框 + 同样背景应出现在地图上对应的小屋图标上；若该图标因重叠隐藏，应在地图上临时显示并高亮，移出后恢复隐藏。悬停期间 Tooltip 不应盖住菜单。
 20b. 打开“装饰：开”：全屏地图上应出现殖民地已加载区块内所有 `minecolonies:decorationcontroller` 的图标（`minecolonies:decorationcontroller` 物品），画在农田/小屋下层；默认关闭，重新开启后最多约 5 秒刷新。悬停装饰图标应显示“装饰：名称”Tooltip；点击后先打开同款无标题选择菜单（无子建筑缩进；悬停仍有菜单行背景与地图图标高亮），再次点击条目才打开装饰控制器 GUI。远离装饰时 GUI 使用服务端同步的元数据占位，界面应按正常装饰窗口显示。
 20c. 多个子建筑（如主建筑带塔楼、附属屋）点击主建筑：菜单中每个主建筑后紧跟其子建筑，子建筑缩进 4px；若某子建筑因距离/重叠被加入，其主建筑也应在列表中位于它上方。滚动条出现后，确认滚动条比 0.1.0 向右 1px，条目背景、文字和图标仍不越入滚动条区域。
-20d. 点击远处普通农田（Scarecrow）：第一次点击应打开无标题选择菜单（条目显示农田标题/作物，可含附近其他农田）；第二次点击条目应打开 **WindowField 农田窗口**（显示四向范围、种子、农民等），而不是直接跳到所属农场界面。若先故意让农田扩展数据缺失（或服务器不响应元数据），应回退打开所属农场主界面。
-20e. 点击远处种植园农田：同样先菜单后条目；选择后应打开 **WindowPlantationField**（植物列表可见，修复按钮可用）；元数据请求失败时回退所属种植园建筑界面。
-20f. 在远处点击装饰 → 建造/维修按钮进入 `WindowBuildDecoration`：材料列表应来自服务端真实世界（不再把整栋装饰算成全部缺失）；蓝图不存在或服务端预览失败时回退原客户端计算。若该装饰的蓝图覆盖到**殖民地声明范围外**的区块，下单仍会被 MineColonies 拒绝并显示“离你的殖民地太远了…”，这是 MineColonies 的殖民地边界规则，详见已知限制。
+20d. 点击远处普通农田（Scarecrow）：第一次点击应打开无标题选择菜单（条目显示农田标题/作物，可含附近其他农田）；第二次点击条目应打开 **WindowField 农田窗口**，应显示正确的**农夫、已选种子、四向半径、生物群系/气候**，并能点击选择种子和四向 +/- 调整范围。若元数据请求/构造失败，应回退打开所属农场主界面。
+20e. 点击远处种植园农田：同样先菜单后条目；选择后应打开 **WindowPlantationField**（植物列表可见，修复按钮可用，作物/修复操作正常）；元数据请求失败时回退所属种植园建筑界面。远端 `WindowField`/`WindowPlantationField` 的殖民地、农场/种植园分配信息来自已同步的 `IColonyView`，不再因 `getCurrentColony()` 返回 null 而隐藏。
+20f. 在远处点击殖民地内的装饰 → 建造/维修按钮进入 `WindowBuildDecoration`：不应再弹出“离你的殖民地太远了…”并关闭；材料列表应来自服务端真实世界（不再把整栋装饰算成全部缺失）；蓝图不存在或服务端预览失败时回退原客户端计算。若装饰的**整个蓝图占地**不都在殖民地声明内，服务端 `WorkManager` 边界检查才可能真正拒绝下单。
+20g. 确认 0.1.2 的远端 `WindowField` 与正常近处窗口显示一致（尤其农夫、种子、四向半径、生物群系）；若选择种子或调整范围仍失败，请记录窗口截图与 `latest.log`。
 
 ## 已知限制
 
@@ -360,10 +361,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Deploy
 - 小屋第二行状态只分 `工作中/闲置中/有需求`：`有需求` 以进入玩家请求解析器的请求为准；工人暂时吃饭、睡觉、患病或等待可自动配送的请求时，没有 `WORKING` 标记会显示 `闲置中`。住宅不判定工作状态。工人上限对普通模块求和、共享的组合雇用上限取一次；特殊建筑可能和单个 MineColonies 界面显示的口径略有差异。
 - 点击小屋后的选择菜单只列当前维度、当前小屋三态允许的小屋，候选为被点击项、指针中心 8 像素内、被点击项的重叠隐藏项，以及被点击主建筑的全部子建筑；在“小屋：主要/关闭”时子建筑被禁用，不会进入此菜单。
 - “装饰”图标的位置与 pack/path/schematicName/rotation 元数据来自服务端扫描**殖民地已加载区块**中的 `TileEntityDecorationController`，尚未加载的区块不会出现在结果中。开启“装饰”期间每 5 秒左右会重新扫描一次，可能存在很短暂的服务端开销。远处装饰 GUI 使用客户端占位方块实体显示与发送按钮请求，真实服务端方块实体不会被替换。装饰的建造/维修材料预览已改为服务端计算（0.1.1）；但 MineColonies 的 `WindowDecorationController` 构造器仍会在客户端探查当前/下一等级蓝图，若所选装饰结构包缺少对应蓝图，Structurize 会记录 `NoSuchFileException`/`Error loading blueprint` 这类日志（与玩家距离和区块加载无关）。
-- **装饰下单的“离你的殖民地太远”是 MineColonies 的殖民地边界规则**：`DecorationBuildRequestMessage` 自身没有玩家距离检查；`WorkManager.addWorkOrder → isWorkOrderWithinColony` 会加载蓝图并检查其占地范围经过的每一个区块是否都属于该殖民地。只要有任一区块不在殖民地声明内（常见于殖民地边缘的外墙装饰），即使在旁边下单也同样拒绝；`0.1.1` 没有绕过这个边界检查。需要建造这类边缘装饰时请先扩大殖民地声明或把装饰移入声明范围内。
+- **装饰下单的“离你的殖民地太远”有两处来源，0.1.1 之前的归因不完整**：`WindowBuildDecoration.updateBuilders()` 在客户端用 `IColonyManager.getIColony(level, structurePos)` 查找殖民地；该方法在客户端走 `getColonyView(w,pos)`，需要该位置的客户端区块有 owning-colony 数据。超过约 220 格的装饰客户端区块未加载，查找返回 null，窗口便发送 `workorder.outofcolony`（其参数是 path、x、z，与日志中“x: walls/...blueprint, z: 1536 … 911”的错位格式吻合）并关闭。**这正是本次远距离装饰被拒绝的原因，不是玩家距离限制。** 0.1.2 在 `WindowBuildDecorationMixin.updateBuilders` 重定向该查找：原查找为 null 时改用 MineColonies 自己的 `getClosestColonyView`（先尝试区块归属、再回退到最近的已同步殖民地视图），因此殖民地内约 220 格以上的装饰不再误报并可持续下单。
+- 另一处 `WorkManager.addWorkOrder → isWorkOrderWithinColony` 是真正的**服务端殖民地声明边界检查**：它会加载蓝图并检查其占地经过的每一个区块是否属于该殖民地。若蓝图真的跨越殖民地声明范围（不只是控制器的单个方块在范围内），即使在旁边下单也会被拒绝；0.1.2 不绕过这一保护规则。若确认整个蓝图占地都在殖民地内但仍出现同一提示，请把坐标、蓝图名和日志发我区分是客户端查找还是服务端边界检查。
 - 地图保留覆盖 MineColonies 的 BlockUI 窗口和原版容器界面；如果某个第三方界面直接使用 `setScreen` 而非这两类界面，它仍可能替换地图。
 - 工具提示优先级高于实体/雷达提示，但 Diorama 的控件提示、路径点提示和列车提示仍优先。
-- 0.1.1 在单人/集成服务器中总是使用服务端预览，所以蓝图范围内方块和实体的可见性不再依赖客户端区块或实体跟踪距离；在未安装本模组服务端的专用服务器上，客户端仍回退到原始本地预览。
+- 0.1.2 在单人/集成服务器中总是使用服务端预览，所以蓝图范围内方块和实体的可见性不再依赖客户端区块或实体跟踪距离；在未安装本模组服务端的专用服务器上，客户端仍回退到原始本地预览。
 - 点击图标时服务端会立即加载中心区块并挂上临时票据（约 10 分钟）；农田另按半径 1、所属建筑按半径 2 加载。重复点击/建筑操作会刷新或增加票据，过期后由服务端正常卸载；没有为未点击图标常驻加载区块。
 - 服务端统计会在打开对应窗口时同步加载该建筑所需的未加载区块并计算蓝图，可能有一次性延迟；非常大的建筑在服务端计算期间可能造成短暂卡顿。
 - 远端统计需要集成服务器/专用服务器能够执行本模组的服务端 Mixin 与数据包处理；当前构建为客户端模组，距离放宽与统计在单人游戏（集成服务器）中生效，专用服务器尚未实测。

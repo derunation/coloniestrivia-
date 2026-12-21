@@ -16,8 +16,11 @@
     "DecorationControllerWindowMixin",
     "MapScreenMixin",
     "MinecraftSetScreenMixin",
+    "TileEntityPlantationFieldAccessor",
+    "TileEntityScarecrowAccessor",
     "WindowBuildBuildingMixin",
     "WindowBuildDecorationMixin",
+    "WindowFieldMixin",
     "WindowHutAllInventoryMixin"
   ],
   "injectors": {

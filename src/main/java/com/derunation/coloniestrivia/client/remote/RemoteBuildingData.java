@@ -3,6 +3,8 @@ package com.derunation.coloniestrivia.client.remote;
 import com.derunation.coloniestrivia.ColoniesTrivia;
 import com.derunation.coloniestrivia.client.MapIcon;
 import com.derunation.coloniestrivia.client.MapIcons;
+import com.derunation.coloniestrivia.mixin.TileEntityPlantationFieldAccessor;
+import com.derunation.coloniestrivia.mixin.TileEntityScarecrowAccessor;
 import com.derunation.coloniestrivia.network.RemoteBuildingRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteBuildingResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteChunkTicketMessage;
@@ -10,14 +12,20 @@ import com.derunation.coloniestrivia.network.RemoteDecorationsResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteDecorationPreviewRequestMessage;
 import com.derunation.coloniestrivia.network.RemotePlantationFieldRequestMessage;
 import com.derunation.coloniestrivia.network.RemotePlantationFieldResponseMessage;
+import com.derunation.coloniestrivia.network.RemoteFarmFieldRequestMessage;
+import com.derunation.coloniestrivia.network.RemoteFarmFieldResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteSlotsRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteSlotsResponseMessage;
 import com.ldtteam.blockui.BOScreen;
 import com.ldtteam.structurize.api.RotationMirror;
 import com.minecolonies.api.blocks.ModBlocks;
+import com.minecolonies.api.colony.IColonyManager;
+import com.minecolonies.api.colony.IColonyView;
 import com.minecolonies.api.colony.buildings.views.IBuildingView;
 import com.minecolonies.core.client.gui.WindowPlantationField;
+import com.minecolonies.core.client.gui.containers.WindowField;
 import com.minecolonies.core.tileentities.TileEntityPlantationField;
+import com.minecolonies.core.tileentities.TileEntityScarecrow;
 import dev.diorama.MapScreen;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +33,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 
@@ -38,6 +47,9 @@ public final class RemoteBuildingData {
         new ConcurrentHashMap<>();
     private static int pendingPlantationFieldRequest = -1;
     private static MapIcon pendingPlantationFieldMarker;
+    private static int pendingFarmFieldRequest = -1;
+    private static MapIcon pendingFarmFieldMarker;
+    private static final Map<FieldKey, String> FARM_FIELD_BIOMES = new ConcurrentHashMap<>();
 
     private RemoteBuildingData() {
     }
@@ -185,6 +197,65 @@ public final class RemoteBuildingData {
     private record DecorationKey(ResourceKey<Level> dimension, int colonyId) {
     }
 
+    private record FieldKey(ResourceKey<Level> dimension, BlockPos pos) {
+    }
+
+    public static String farmFieldBiome(ResourceKey<Level> dimension, BlockPos pos) {
+        return FARM_FIELD_BIOMES.get(new FieldKey(dimension, pos));
+    }
+
+    public static boolean requestFarmField(MapIcon marker) {
+        int requestId = NEXT_REQUEST.incrementAndGet();
+        try {
+            new RemoteFarmFieldRequestMessage(requestId, marker.colonyId(), marker.pos()).sendToServer();
+            pendingFarmFieldRequest = requestId;
+            pendingFarmFieldMarker = marker;
+            return true;
+        } catch (RuntimeException exception) {
+            ColoniesTrivia.LOGGER.warn("Could not request farm field metadata at {}", marker.pos(), exception);
+            return false;
+        }
+    }
+
+    public static void handleFarmField(RemoteFarmFieldResponseMessage response) {
+        if (response.requestId() != pendingFarmFieldRequest || pendingFarmFieldMarker == null) {
+            return;
+        }
+        MapIcon marker = pendingFarmFieldMarker;
+        pendingFarmFieldRequest = -1;
+        pendingFarmFieldMarker = null;
+        if (!response.ok() || !(Minecraft.getInstance().screen instanceof MapScreen)
+            || Minecraft.getInstance().level == null
+            || !Minecraft.getInstance().level.dimension().equals(marker.dimension())) {
+            MapIcons.openFarmFieldFallback(marker);
+            return;
+        }
+        try {
+            TileEntityScarecrow placeholder = new TileEntityScarecrow(
+                marker.pos(), ModBlocks.blockScarecrow.defaultBlockState()
+            );
+            int[] sizes = response.fieldSizes();
+            for (Direction direction : Direction.Plane.HORIZONTAL) {
+                int index = direction.get2DDataValue();
+                if (index >= 0 && index < sizes.length) {
+                    placeholder.setFieldSize(direction, sizes[index]);
+                }
+            }
+            placeholder.setLevel(Minecraft.getInstance().level);
+            IColonyView colonyView = IColonyManager.getInstance().getColonyView(marker.colonyId(), marker.dimension());
+            if (colonyView != null) {
+                ((TileEntityScarecrowAccessor) placeholder).coloniestrivia$setCurrentColony(colonyView);
+            }
+            if (response.biomeId() != null && !response.biomeId().isEmpty()) {
+                FARM_FIELD_BIOMES.put(new FieldKey(marker.dimension(), marker.pos()), response.biomeId());
+            }
+            new WindowField(placeholder).openAsLayer();
+        } catch (Throwable throwable) {
+            ColoniesTrivia.LOGGER.warn("Could not open remote farm field GUI at {}", marker.pos(), throwable);
+            MapIcons.openFarmFieldFallback(marker);
+        }
+    }
+
     public static boolean requestPlantationField(MapIcon marker) {
         int requestId = NEXT_REQUEST.incrementAndGet();
         try {
@@ -222,6 +293,10 @@ public final class RemoteBuildingData {
             placeholder.rotateAndMirror(mirrors[Math.max(0, Math.min(mirrors.length - 1, response.rotationMirrorOrdinal()))]);
             placeholder.setPositionedTags(Map.of(BlockPos.ZERO, response.fieldTags()));
             placeholder.setLevel(Minecraft.getInstance().level);
+            IColonyView colonyView = IColonyManager.getInstance().getColonyView(marker.colonyId(), marker.dimension());
+            if (colonyView != null) {
+                ((TileEntityPlantationFieldAccessor) placeholder).coloniestrivia$setCurrentColony(colonyView);
+            }
             new WindowPlantationField(placeholder).openAsLayer();
         } catch (Throwable throwable) {
             ColoniesTrivia.LOGGER.warn("Could not open remote plantation field GUI at {}", marker.pos(), throwable);

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.2 — 2026-12-22
+
+### 中文
+
+- **农田远端 GUI 修复**：仅用占位 `TileEntityScarecrow` 不足以让 `WindowField` 加载 `FarmField` 视图，因为 `getCurrentColony()` 走客户端 `getIColony → getColonyView(w,pos)`，未加载区块返回 null，导致农夫/种子/按钮缺失。新增 `TileEntityScarecrowAccessor` / `TileEntityPlantationFieldAccessor`，把已同步的 `IColonyView` 写入占位实体的 `currentColony`，使农夫、种子、四向半径、选种和 +/- 范围调整可用。
+- **远端农田真实生物群系**：新增 `RemoteFarmFieldRequestMessage` / `RemoteFarmFieldResponseMessage`，服务端发送 `TileEntityScarecrow.getFieldSize()` 与 `serverLevel.getBiome(pos)` 的 ID；`WindowFieldMixin` 重定向构造与 `selectSeed` 的 `ClientLevel.getBiome(BlockPos)`，优先从缓存返回真实 `Holder<Biome>`，使生物群系、气候和可种种子过滤与近处一致。失败时先尝试本地 `FarmField` 半径占位，再回退所属农场建筑界面。
+- **纠正远处装饰“离殖民地太远”的原因**：日志参数/格式证明本次提示来自客户端 `WindowBuildDecoration.updateBuilders()` 的 `IColonyManager.getIColony(level,pos)`；未加载区块导致 `getColonyView` 返回 null，窗口误报并关闭。`WindowBuildDecorationMixin` 现重定向该调用，在原查找为 null 时用 MineColonies 自带的 `getClosestColonyView` 回退。殖民地内、超过约 220 格的装饰不再误报。
+- 保留说明：真正的 `WorkManager.addWorkOrder → isWorkOrderWithinColony` 仍会检查蓝图整个占地是否都属于殖民地；仅当蓝图跨出殖民地声明时才由服务端拒绝。上一版把本次提示全部归因于该检查是不正确的。
+
+### English
+
+- **Remote field GUI fix**: a placeholder `TileEntityScarecrow` alone does not make `WindowField` load its `FarmField` view because `getCurrentColony()` uses client `getIColony → getColonyView(w,pos)`, which returns null for an unloaded chunk. Added `TileEntityScarecrowAccessor` / `TileEntityPlantationFieldAccessor` to set the placeholder's `currentColony` to the synced `IColonyView`, restoring farmer, seed, radii, seed selection and +/- resize controls.
+- **Real far-field biome**: added `RemoteFarmFieldRequestMessage` / `RemoteFarmFieldResponseMessage`; the server sends `TileEntityScarecrow.getFieldSize()` and `serverLevel.getBiome(pos)` ID. `WindowFieldMixin` redirects `ClientLevel.getBiome(BlockPos)` in the constructor and `selectSeed`, returning the cached real `Holder<Biome>` so biome, climate and seed filtering match a nearby field. On failure the local `FarmField` radii placeholder is tried before the owner-building fallback.
+- **Corrected the cause of the far decoration "outside colony" message**: argument layout proves the observed message came from the client `WindowBuildDecoration.updateBuilders()` calling `IColonyManager.getIColony(level,pos)`. The unloaded client chunk made `getColonyView` return null, so the window closed. `WindowBuildDecorationMixin` now redirects that lookup and falls back to MineColonies' `getClosestColonyView` when it returns null. Decorations inside the colony at 220+ blocks no longer get this false rejection.
+- Still documented: the server `WorkManager.addWorkOrder → isWorkOrderWithinColony` genuinely checks whether every chunk of the blueprint footprint belongs to the colony; only a footprint that actually crosses the colony claim is rejected there. Attributing the whole message to that check in the previous version was incorrect.
+
 ## 0.1.1 — 2026-12-22
 
 ### 中文
