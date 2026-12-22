@@ -310,7 +310,7 @@ public final class RemoteBuildingService {
                     if (style == null || style.isEmpty()) {
                         continue;
                     }
-                    targets.add(new RepairTarget(pos.immutable(), style, name, building.getRotationMirror()));
+                    targets.add(new RepairTarget(pos.immutable(), style, name, building.getRotationMirror(), false));
                     continue;
                 }
                 // Plantation fields and decorations do not have an IBuilding server entry; compare
@@ -322,14 +322,14 @@ public final class RemoteBuildingService {
                     String path = field.getBlueprintPath();
                     if (pack != null && !pack.isEmpty() && path != null && !path.isEmpty()) {
                         targets.add(new RepairTarget(pos.immutable(), pack, path,
-                            field.getRotationMirror() == null ? RotationMirror.NONE : field.getRotationMirror()));
+                            field.getRotationMirror() == null ? RotationMirror.NONE : field.getRotationMirror(), true));
                     }
                 } else if (blockEntity instanceof TileEntityDecorationController decoration) {
                     String pack = decoration.getPackName();
                     String path = decoration.getBlueprintPath();
                     if (pack != null && !pack.isEmpty() && path != null && !path.isEmpty()) {
                         targets.add(new RepairTarget(pos.immutable(), pack, path,
-                            decoration.getRotationMirror() == null ? RotationMirror.NONE : decoration.getRotationMirror()));
+                            decoration.getRotationMirror() == null ? RotationMirror.NONE : decoration.getRotationMirror(), false));
                     }
                 }
             } catch (Throwable throwable) {
@@ -342,6 +342,8 @@ public final class RemoteBuildingService {
         }
 
         List<BlockPos> needingRepair = java.util.Collections.synchronizedList(new ArrayList<>());
+        List<RemoteRepairStatusResponseMessage.PlantationFieldInfo> fieldInfos =
+            java.util.Collections.synchronizedList(new ArrayList<>());
         AtomicInteger remaining = new AtomicInteger(targets.size());
         for (RepairTarget target : targets) {
             try {
@@ -353,25 +355,36 @@ public final class RemoteBuildingService {
                         if (error == null && blueprint != null
                             && computeRepairNeeded(world, target.pos(), target.rotation(), blueprint)) {
                             needingRepair.add(target.pos());
+                            if (target.plantationField()) {
+                                fieldInfos.add(new RemoteRepairStatusResponseMessage.PlantationFieldInfo(
+                                    target.pos(), target.style(), target.name(), target.rotation().ordinal()
+                                ));
+                            }
                         }
                     } catch (Throwable throwable) {
                         ColoniesTrivia.LOGGER.warn("Could not compare repair blueprint for building at {}", target.pos(), throwable);
                     } finally {
                         if (remaining.decrementAndGet() == 0 && !player.isRemoved()) {
-                            new RemoteRepairStatusResponseMessage(requestId, List.copyOf(needingRepair)).sendToPlayer(player);
+                            new RemoteRepairStatusResponseMessage(
+                                requestId, List.copyOf(needingRepair), List.copyOf(fieldInfos)
+                            ).sendToPlayer(player);
                         }
                     }
                 }, world.getServer());
             } catch (Throwable throwable) {
                 ColoniesTrivia.LOGGER.warn("Could not load repair blueprint for building at {}", target.pos(), throwable);
                 if (remaining.decrementAndGet() == 0 && !player.isRemoved()) {
-                    new RemoteRepairStatusResponseMessage(requestId, List.copyOf(needingRepair)).sendToPlayer(player);
+                    new RemoteRepairStatusResponseMessage(
+                        requestId, List.copyOf(needingRepair), List.copyOf(fieldInfos)
+                    ).sendToPlayer(player);
                 }
             }
         }
     }
 
-    private record RepairTarget(BlockPos pos, String style, String name, RotationMirror rotation) {
+    private record RepairTarget(
+        BlockPos pos, String style, String name, RotationMirror rotation, boolean plantationField
+    ) {
     }
 
     private static boolean computeRepairNeeded(

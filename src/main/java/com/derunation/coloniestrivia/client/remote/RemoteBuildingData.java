@@ -56,6 +56,8 @@ public final class RemoteBuildingData {
     private static MapIcon pendingFarmFieldMarker;
     private static final Map<FieldKey, String> FARM_FIELD_BIOMES = new ConcurrentHashMap<>();
     private static final Map<RepairKey, Boolean> REPAIR_NEEDED = new ConcurrentHashMap<>();
+    private static final Map<RepairKey, RemoteRepairStatusResponseMessage.PlantationFieldInfo> PLANTATION_FIELD_META =
+        new ConcurrentHashMap<>();
     private static int pendingRepairRequest = -1;
     private static ResourceKey<Level> pendingRepairDimension;
     private static List<BlockPos> pendingRepairPositions = List.of();
@@ -217,8 +219,15 @@ public final class RemoteBuildingData {
         return Boolean.TRUE.equals(REPAIR_NEEDED.get(new RepairKey(dimension, pos)));
     }
 
+    public static RemoteRepairStatusResponseMessage.PlantationFieldInfo plantationFieldMeta(
+        ResourceKey<Level> dimension, BlockPos pos
+    ) {
+        return PLANTATION_FIELD_META.get(new RepairKey(dimension, pos));
+    }
+
     public static void requestRepairStatus(ResourceKey<Level> dimension, List<BlockPos> positions) {
         REPAIR_NEEDED.clear();
+        PLANTATION_FIELD_META.clear();
         pendingRepairRequest = -1;
         pendingRepairPositions = List.of();
         pendingRepairDimension = dimension;
@@ -250,6 +259,9 @@ public final class RemoteBuildingData {
         Set<BlockPos> needing = new HashSet<>(response.needingRepair());
         for (BlockPos pos : requested) {
             REPAIR_NEEDED.put(new RepairKey(dimension, pos), needing.contains(pos));
+        }
+        for (RemoteRepairStatusResponseMessage.PlantationFieldInfo field : response.plantationFields()) {
+            PLANTATION_FIELD_META.put(new RepairKey(dimension, field.pos()), field);
         }
     }
 

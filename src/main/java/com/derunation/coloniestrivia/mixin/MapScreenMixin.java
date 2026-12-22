@@ -325,6 +325,12 @@ public abstract class MapScreenMixin {
     @Inject(method = "placeControls", at = @At("TAIL"), remap = false)
     private void coloniestrivia$hideRightControlsInPlanner(CallbackInfo ci) {
         if (!BuildPlanner.isActive()) {
+            // Diorama's placeControls sets export/day-night/facing/slice visibility every frame,
+            // but does not reset these four widgets after they have been hidden once.
+            this.zoomIn.visible = true;
+            this.zoomOut.visible = true;
+            this.recenter.visible = true;
+            this.drawButton.visible = true;
             return;
         }
         for (Button button : List.of(

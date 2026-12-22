@@ -13,23 +13,23 @@ import net.neoforged.fml.loading.FMLPaths;
 /**
  * Per-map-mode visibility toggles for Colonies Trivia's map icons.
  * Mode 0 is the surface layer (Diorama layer == Integer.MIN_VALUE); mode 1 is a cave slice.
+ *
+ * <p>0.2.4 replaces the old hut three-state toggle with the global "Icons: Filtered / All"
+ * switch. Filtered hides icons explicitly hidden by the planner's visibility button; All shows
+ * them again. Old hutMode* keys are deliberately ignored so existing installs start in the new
+ * default (Filtered).</p>
  */
 public final class MapIconFilters {
-    public enum HutMode {
-        OFF,
-        PRIMARY,
+    public enum IconMode {
+        FILTER,
         FULL;
 
-        public HutMode next() {
-            return switch (this) {
-                case OFF -> PRIMARY;
-                case PRIMARY -> FULL;
-                case FULL -> OFF;
-            };
+        public IconMode next() {
+            return this == FILTER ? FULL : FILTER;
         }
     }
 
-    private static final HutMode[] HUT_MODES = {HutMode.FULL, HutMode.OFF};
+    private static final IconMode[] ICON_MODES = {IconMode.FILTER, IconMode.FILTER};
     private static final boolean[] SHOW_CITIZENS = {true, false};
     private static final boolean[] SHOW_DECORATIONS = {false, false};
     private static final Path FILE = FMLPaths.CONFIGDIR.get().resolve("coloniestrivia-filters.properties");
@@ -45,18 +45,24 @@ public final class MapIconFilters {
         return layer == Integer.MIN_VALUE ? 0 : 1;
     }
 
-    public static HutMode hutMode(int layer) {
-        return HUT_MODES[mode(layer)];
+    public static IconMode iconMode(int layer) {
+        return ICON_MODES[mode(layer)];
     }
 
-    /** True when the hut layer is not OFF. Fields follow this master switch as well. */
-    public static boolean showIcons(int layer) {
-        return HUT_MODES[mode(layer)] != HutMode.OFF;
+    /** True in Filtered: icons explicitly hidden via the planner's visibility button are skipped. */
+    public static boolean hidesMarkers(int layer) {
+        return ICON_MODES[mode(layer)] == IconMode.FILTER;
     }
 
-    /** Children are shown in FULL mode only; PRIMARY keeps main huts. */
-    public static boolean showChildren(int layer) {
-        return HUT_MODES[mode(layer)] == HutMode.FULL;
+    /** Convenience for both normal and planner layouts. */
+    public static boolean isMarkerShownByIconMode(MapIcon marker, int layer) {
+        return !hidesMarkers(layer) || !HiddenIcons.isHidden(marker);
+    }
+
+    public static void toggleIconMode(int layer) {
+        int mode = mode(layer);
+        ICON_MODES[mode] = ICON_MODES[mode].next();
+        save();
     }
 
     public static boolean showCitizens(int layer) {
@@ -69,12 +75,6 @@ public final class MapIconFilters {
 
     public static boolean anyDecorationsEnabled() {
         return SHOW_DECORATIONS[0] || SHOW_DECORATIONS[1];
-    }
-
-    public static void cycleHutMode(int layer) {
-        int mode = mode(layer);
-        HUT_MODES[mode] = HUT_MODES[mode].next();
-        save();
     }
 
     public static void toggleCitizens(int layer) {
@@ -96,8 +96,8 @@ public final class MapIconFilters {
         Properties properties = new Properties();
         try (InputStream input = Files.newInputStream(FILE)) {
             properties.load(input);
-            HUT_MODES[0] = readHutMode(properties, "hutModeSurface", "showHutsSurface", "showChildrenSurface", HutMode.FULL);
-            HUT_MODES[1] = readHutMode(properties, "hutModeCave", "showHutsCave", "showChildrenCave", HutMode.OFF);
+            ICON_MODES[0] = readIconMode(properties, "iconModeSurface", IconMode.FILTER);
+            ICON_MODES[1] = readIconMode(properties, "iconModeCave", IconMode.FILTER);
             // 0.0.8 and earlier saved showCitizensSurface/showCitizensCave. Respect an explicit
             // surface off state, but use the new cave default (off) unless the new key exists.
             SHOW_CITIZENS[0] = readBoolean(properties, "citizensSurface",
@@ -110,26 +110,16 @@ public final class MapIconFilters {
         }
     }
 
-    private static HutMode readHutMode(
-        Properties properties, String key, String legacyVisibleKey, String legacyChildrenKey, HutMode fallback
-    ) {
+    private static IconMode readIconMode(Properties properties, String key, IconMode fallback) {
         String value = properties.getProperty(key);
-        if (value != null) {
-            try {
-                return HutMode.valueOf(value.trim().toUpperCase(Locale.ROOT));
-            } catch (IllegalArgumentException exception) {
-                return fallback;
-            }
-        }
-        if (!properties.containsKey(legacyVisibleKey)) {
+        if (value == null) {
             return fallback;
         }
-        boolean visible = readBoolean(properties, legacyVisibleKey, false);
-        boolean children = readBoolean(properties, legacyChildrenKey, true);
-        if (!visible) {
-            return HutMode.OFF;
+        try {
+            return IconMode.valueOf(value.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException exception) {
+            return fallback;
         }
-        return children ? HutMode.FULL : HutMode.PRIMARY;
     }
 
     private static boolean readBoolean(Properties properties, String key, boolean fallback) {
@@ -139,8 +129,8 @@ public final class MapIconFilters {
 
     private static void save() {
         Properties properties = new Properties();
-        properties.setProperty("hutModeSurface", HUT_MODES[0].name());
-        properties.setProperty("hutModeCave", HUT_MODES[1].name());
+        properties.setProperty("iconModeSurface", ICON_MODES[0].name());
+        properties.setProperty("iconModeCave", ICON_MODES[1].name());
         properties.setProperty("citizensSurface", Boolean.toString(SHOW_CITIZENS[0]));
         properties.setProperty("citizensCave", Boolean.toString(SHOW_CITIZENS[1]));
         properties.setProperty("decorationsSurface", Boolean.toString(SHOW_DECORATIONS[0]));

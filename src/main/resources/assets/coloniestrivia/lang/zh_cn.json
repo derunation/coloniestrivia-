@@ -24,6 +24,8 @@
   "coloniestrivia.picker.title": "选择小屋",
   "coloniestrivia.map.build": "建造",
   "coloniestrivia.map.plan": "规划",
+  "coloniestrivia.map.icons.filter": "图标：过滤",
+  "coloniestrivia.map.icons.full": "图标：完全",
   "coloniestrivia.map.deploy": "部署",
   "coloniestrivia.planner.upgrade": "升级",
   "coloniestrivia.planner.repair": "维修",
@@ -31,9 +33,17 @@
   "coloniestrivia.planner.remove": "移除",
   "coloniestrivia.planner.hire": "雇佣",
   "coloniestrivia.planner.housing": "住房",
+  "coloniestrivia.planner.exit": "退出",
+  "coloniestrivia.planner.assign": "分配",
+  "coloniestrivia.planner.builders": "建筑工",
+  "coloniestrivia.planner.builders.empty": "没有建筑工",
   "coloniestrivia.hiring.default": "默认",
   "coloniestrivia.hiring.auto": "自动",
   "coloniestrivia.hiring.manual": "手动",
   "coloniestrivia.hiring.locked": "锁定",
   "coloniestrivia.planner.help": "左键拖动平移·滚轮缩放·右键拖动选择目标·ESC退出"
+  ,
+  "coloniestrivia.planner.tooltip.details": "详情",
+  "coloniestrivia.planner.tooltip.visibility": "显示/隐藏",
+  "coloniestrivia.planner.tooltip.delete": "删除"
 }

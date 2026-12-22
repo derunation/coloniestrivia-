@@ -6,6 +6,7 @@ import com.derunation.coloniestrivia.client.tooltip.IconLookup;
 import com.derunation.coloniestrivia.client.tooltip.MapTooltips;
 import com.derunation.coloniestrivia.mixin.MapScreenAccessor;
 import com.ldtteam.structurize.blueprints.v1.Blueprint;
+import com.ldtteam.structurize.api.RotationMirror;
 import com.ldtteam.structurize.storage.StructurePacks;
 import com.minecolonies.api.blocks.ModBlocks;
 import com.minecolonies.api.colony.ICitizenDataView;
@@ -20,21 +21,30 @@ import com.minecolonies.api.colony.permissions.Action;
 import com.minecolonies.api.colony.jobs.IJobView;
 import com.minecolonies.api.colony.jobs.ModJobs;
 import com.minecolonies.api.colony.workorders.IWorkOrderView;
+import com.minecolonies.api.colony.workorders.WorkOrderType;
 import com.minecolonies.api.util.Utils;
 import com.minecolonies.api.util.MessageUtils;
 import com.minecolonies.core.client.gui.WindowAssignCitizen;
 import com.minecolonies.core.client.gui.WindowBuildBuilding;
 import com.minecolonies.core.client.gui.WindowHireWorker;
+import com.minecolonies.core.network.messages.server.DecorationBuildRequestMessage;
+import com.minecolonies.core.network.messages.server.PlantationFieldBuildRequestMessage;
+import com.minecolonies.core.network.messages.server.colony.building.BuildRequestMessage;
 import com.minecolonies.core.colony.buildings.moduleviews.CombinedHiringLimitModuleView;
 import com.minecolonies.core.colony.buildings.moduleviews.SettingsModuleView;
 import com.minecolonies.core.colony.buildings.views.LivingBuildingView;
 import com.minecolonies.core.colony.buildingextensions.PlantationField;
 import com.derunation.coloniestrivia.network.RemoteDecorationsResponseMessage;
+import com.derunation.coloniestrivia.network.RemoteRepairStatusResponseMessage;
 import dev.diorama.MapScreen;
+import dev.diorama.drawing.Drawing;
+import dev.diorama.drawing.DrawingOverlay;
 import dev.diorama.render.MapViewport;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -85,6 +95,11 @@ public final class BuildPlanner {
     private static final int SCROLLBAR_GAP = 3;
     private static final int DELETE_SIZE = 12;
     private static final int ARROW_SIZE = 12;
+    private static final int VISIBILITY_SIZE = 12;
+    private static final int ASSIGN_WIDTH = 42;
+    private static final int SLIDER_VALUE_WIDTH = 14;
+    private static final int BUILDER_ROW_HEIGHT = 18;
+    private static final int BUILDER_TITLE_HEIGHT = 14;
     private static final int BACKGROUND = 0xF0181825;
     private static final int BORDER = 0xFFB2B2D0;
     private static final int TAB_BACKGROUND = 0xFF303044;
@@ -112,8 +127,16 @@ public final class BuildPlanner {
     private static int hoveredRow = -1;
     private static boolean hoveredDelete;
     private static boolean hoveredArrow;
+    private static boolean hoveredVisibility;
     private static MapIcon hoveredMarker;
     private static final WeakHashMap<MapScreen, PlannerButtons> BUTTONS = new WeakHashMap<>();
+    private static BuilderChoice selectedBuilder;
+    private static int hoveredBuilder = -1;
+    private static int upgradeTarget = 1;
+    private static boolean draggingUpgradeSlider;
+    private static final List<PendingUpgrade> PENDING_UPGRADES = new ArrayList<>();
+    private static final Map<MarkerKey, Long> RECENT_ASSIGNMENTS = new HashMap<>();
+    private static final DrawingOverlay DRAWING_OVERLAY = new DrawingOverlay();
     private static final Map<DecorationKey, Boolean> DECORATION_ELIGIBLE = new ConcurrentHashMap<>();
     private static final Set<DecorationKey> DECORATION_ELIGIBLE_PENDING = ConcurrentHashMap.newKeySet();
     private static Set<BlockPos> lastRepairDecorationPositions = Set.of();
@@ -133,6 +156,32 @@ public final class BuildPlanner {
     ) {
     }
 
+    private record BuilderChoice(int colonyId, int citizenId, BlockPos hutPos, Component name) {
+    }
+
+    private record BuilderLayout(int x, int y, int width, int height, int rowsTop, int visibleRows) {
+    }
+
+    private static final class PendingUpgrade {
+        private final ResourceKey<Level> dimension;
+        private final BlockPos buildingPos;
+        private final int targetLevel;
+        private final BlockPos builderPos;
+        private int lastLevel;
+        private boolean sawWorkOrder;
+        private long lastSentTick;
+
+        private PendingUpgrade(ResourceKey<Level> dimension, BlockPos buildingPos, int targetLevel,
+                               BlockPos builderPos, int lastLevel, long now) {
+            this.dimension = dimension;
+            this.buildingPos = buildingPos;
+            this.targetLevel = targetLevel;
+            this.builderPos = builderPos;
+            this.lastLevel = lastLevel;
+            this.lastSentTick = now;
+        }
+    }
+
     private static MarkerKey keyOf(MapIcon marker) {
         return new MarkerKey(marker.kind(), marker.pos());
     }
@@ -140,6 +189,7 @@ public final class BuildPlanner {
     private static final class PlannerButtons {
         private final WeakReference<MapScreen> screen;
         private final Button planning;
+        private final Button exit;
         private final Button upgrade;
         private final Button repair;
         private final Button deploy;
@@ -149,6 +199,8 @@ public final class BuildPlanner {
         private PlannerButtons(MapScreen screen) {
             this.screen = new WeakReference<>(screen);
             this.planning = Button.builder(Component.translatable("coloniestrivia.map.plan"), button -> {
+            }).size(32, 16).build();
+            this.exit = Button.builder(Component.translatable("coloniestrivia.planner.exit"), button -> {
             }).size(32, 16).build();
             this.upgrade = Button.builder(Component.translatable("coloniestrivia.planner.upgrade"), button -> {
             }).size(32, 16).build();
@@ -185,12 +237,12 @@ public final class BuildPlanner {
         buttons.planning.setHeight(16);
         Font font = Minecraft.getInstance().font;
         int maxLabel = 0;
-        for (Button button : List.of(buttons.upgrade, buttons.repair, buttons.deploy, buttons.hire, buttons.housing)) {
+        for (Button button : List.of(buttons.exit, buttons.upgrade, buttons.repair, buttons.deploy, buttons.hire, buttons.housing)) {
             maxLabel = Math.max(maxLabel, font.width(button.getMessage()));
         }
         int modeWidth = Math.max(32, maxLabel + 10);
         int x = startX;
-        for (Button button : List.of(buttons.upgrade, buttons.repair, buttons.deploy, buttons.hire, buttons.housing)) {
+        for (Button button : List.of(buttons.exit, buttons.upgrade, buttons.repair, buttons.deploy, buttons.hire, buttons.housing)) {
             button.setPosition(x, 20);
             button.setWidth(modeWidth);
             button.setHeight(16);
@@ -204,7 +256,8 @@ public final class BuildPlanner {
         if (!isActive()) {
             return buttons.planning.isMouseOver(mouseX, mouseY);
         }
-        return buttons.upgrade.isMouseOver(mouseX, mouseY)
+        return buttons.exit.isMouseOver(mouseX, mouseY)
+            || buttons.upgrade.isMouseOver(mouseX, mouseY)
             || buttons.repair.isMouseOver(mouseX, mouseY)
             || buttons.deploy.isMouseOver(mouseX, mouseY)
             || buttons.hire.isMouseOver(mouseX, mouseY)
@@ -221,7 +274,13 @@ public final class BuildPlanner {
         }
         pruneSelection();
         MenuLayout layout = menuLayout(screen, currentEntries());
-        return inside(layout, mouseX, mouseY);
+        if (inside(layout, mouseX, mouseY)) {
+            return true;
+        }
+        if (mode == Mode.UPGRADE || mode == Mode.REPAIR) {
+            return insideBuilder(builderLayout(screen, builderChoices()), mouseX, mouseY);
+        }
+        return false;
     }
 
     public static boolean isActive() {
@@ -507,6 +566,10 @@ public final class BuildPlanner {
         clearSelection();
         draggingScrollbar = false;
         draggingSelection = false;
+        draggingUpgradeSlider = false;
+        selectedBuilder = null;
+        hoveredBuilder = -1;
+        upgradeTarget = 1;
         capturedPress = false;
         HutPicker.close();
         // Build pages must not depend on the ordinary decoration on/off filter for metadata.
@@ -522,12 +585,16 @@ public final class BuildPlanner {
         clearSelection();
         draggingScrollbar = false;
         draggingSelection = false;
+        draggingUpgradeSlider = false;
         capturedPress = false;
         if (newMode == Mode.UPGRADE || newMode == Mode.REPAIR) {
             MapIcons.requestDecorationsRefresh();
         }
         if (newMode == Mode.REPAIR) {
             requestRepairScan();
+        }
+        if (newMode == Mode.UPGRADE) {
+            resetUpgradeTarget();
         }
     }
 
@@ -537,11 +604,17 @@ public final class BuildPlanner {
         clearSelection();
         draggingScrollbar = false;
         draggingSelection = false;
+        draggingUpgradeSlider = false;
         capturedPress = false;
+        selectedBuilder = null;
+        hoveredBuilder = -1;
+        upgradeTarget = 1;
         hoveredMarker = null;
         hoveredRow = -1;
         hoveredDelete = false;
         hoveredArrow = false;
+        hoveredVisibility = false;
+        hoveredBuilder = -1;
     }
 
     private static void clearSelection() {
@@ -552,6 +625,8 @@ public final class BuildPlanner {
         hoveredRow = -1;
         hoveredDelete = false;
         hoveredArrow = false;
+        hoveredVisibility = false;
+        hoveredBuilder = -1;
     }
 
     /** Called when the map screen is removed/replaced. */
@@ -570,18 +645,171 @@ public final class BuildPlanner {
             focused = null;
         }
         clampScroll();
+        resetUpgradeTarget();
+    }
+
+    private static void toggleIconHidden(MapIcon marker) {
+        boolean nowHidden = HiddenIcons.toggle(marker);
+        if (nowHidden) {
+            selected.remove(keyOf(marker));
+            if (keyOf(marker).equals(focused)) {
+                focused = null;
+            }
+            clampScroll();
+            resetUpgradeTarget();
+        }
     }
 
     private static void pruneSelection() {
+        int before = selected.size();
         selected.values().removeIf(marker -> !isMarkerVisible(marker));
         if (focused != null && !selected.containsKey(focused)) {
             focused = null;
         }
         clampScroll();
+        if (selected.size() != before) {
+            resetUpgradeTarget();
+        }
     }
 
     private static List<MapIcon> currentEntries() {
         return List.copyOf(selected.values());
+    }
+
+    private static void resetUpgradeTarget() {
+        if (mode != Mode.UPGRADE) {
+            return;
+        }
+        int minimumLevel = Integer.MAX_VALUE;
+        for (MapIcon marker : selected.values()) {
+            if (marker.kind() == MapIcon.Kind.HUT) {
+                IBuildingView building = IconLookup.building(marker);
+                if (building != null) {
+                    minimumLevel = Math.min(minimumLevel, building.getBuildingLevel());
+                }
+            } else if (marker.kind() == MapIcon.Kind.DECORATION) {
+                RemoteDecorationsResponseMessage.DecorationData decoration =
+                    RemoteBuildingData.decoration(marker.dimension(), marker.pos());
+                if (decoration != null) {
+                    int level = Utils.getBlueprintLevel(decoration.blueprintPath());
+                    if (level >= 0) {
+                        minimumLevel = Math.min(minimumLevel, level);
+                    }
+                }
+            }
+        }
+        upgradeTarget = minimumLevel == Integer.MAX_VALUE
+            ? 1
+            : Math.max(1, Math.min(5, minimumLevel + 1));
+    }
+
+    private static List<BuilderChoice> builderChoices() {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level == null) {
+            return List.of();
+        }
+        List<BuilderChoice> result = new ArrayList<>();
+        for (IColonyView colony : IColonyManager.getInstance().getColonyViews(minecraft.level)) {
+            if (colony.getCitizens() == null) {
+                continue;
+            }
+            for (ICitizenDataView citizen : colony.getCitizens().values()) {
+                IJobView job = citizen.getJobView();
+                if (job == null || job.getEntry() == null
+                    || !ModJobs.BUILDER_ID.equals(job.getEntry().getKey())) {
+                    continue;
+                }
+                result.add(new BuilderChoice(
+                    colony.getID(), citizen.getId(), citizen.getWorkBuilding(), Component.literal(citizen.getName())
+                ));
+            }
+        }
+        return result;
+    }
+
+    private static BuilderLayout builderLayout(MapScreen screen, List<BuilderChoice> builders) {
+        Font font = Minecraft.getInstance().font;
+        int titleWidth = font.width(Component.translatable("coloniestrivia.planner.builders"));
+        int width = Math.max(108, titleWidth + PADDING * 2);
+        for (BuilderChoice builder : builders) {
+            width = Math.max(width, Math.min(220, font.width(builder.name()) + PADDING * 2 + 6));
+        }
+        int available = screen.height - PANEL_TOP - 16 - PADDING * 2 - BUILDER_TITLE_HEIGHT;
+        int maxRows = Math.max(1, available / BUILDER_ROW_HEIGHT);
+        int visibleRows = Math.max(1, Math.min(maxRows, builders.size()));
+        int height = PADDING * 2 + BUILDER_TITLE_HEIGHT + visibleRows * BUILDER_ROW_HEIGHT;
+        int rowsTop = PANEL_TOP + PADDING + BUILDER_TITLE_HEIGHT;
+        return new BuilderLayout(4, PANEL_TOP, width, height, rowsTop, visibleRows);
+    }
+
+    private static boolean insideBuilder(BuilderLayout layout, double mouseX, double mouseY) {
+        return mouseX >= layout.x() && mouseX < layout.x() + layout.width()
+            && mouseY >= layout.y() && mouseY < layout.y() + layout.height();
+    }
+
+    private static int builderRowAt(BuilderLayout layout, List<BuilderChoice> builders, double mouseX, double mouseY) {
+        if (builders.isEmpty() || mouseX < layout.x() + PADDING || mouseX >= layout.x() + layout.width() - PADDING) {
+            return -1;
+        }
+        int relativeY = (int) mouseY - layout.rowsTop();
+        if (relativeY < 0) {
+            return -1;
+        }
+        int row = relativeY / BUILDER_ROW_HEIGHT;
+        return row < layout.visibleRows() && row < builders.size() ? row : -1;
+    }
+
+    private static boolean sameBuilder(BuilderChoice first, BuilderChoice second) {
+        return first != null && second != null
+            && first.colonyId() == second.colonyId() && first.citizenId() == second.citizenId();
+    }
+
+    private static void syncSelectedBuilder(List<BuilderChoice> builders) {
+        if (selectedBuilder != null && builders.stream().noneMatch(builder -> sameBuilder(builder, selectedBuilder))) {
+            selectedBuilder = null;
+        }
+    }
+
+    private static void renderBuilderMenu(MapScreen screen, GuiGraphics graphics, int mouseX, int mouseY) {
+        if (mode != Mode.UPGRADE && mode != Mode.REPAIR) {
+            return;
+        }
+        List<BuilderChoice> builders = builderChoices();
+        syncSelectedBuilder(builders);
+        BuilderLayout layout = builderLayout(screen, builders);
+        Font font = Minecraft.getInstance().font;
+        int x = layout.x();
+        int y = layout.y();
+        int w = layout.width();
+        int h = layout.height();
+        graphics.fill(x, y, x + w, y + h, BACKGROUND);
+        graphics.fill(x, y, x + w, y + 1, BORDER);
+        graphics.fill(x, y + h - 1, x + w, y + h, BORDER);
+        graphics.fill(x, y, x + 1, y + h, BORDER);
+        graphics.fill(x + w - 1, y, x + w, y + h, BORDER);
+        graphics.drawString(font, Component.translatable("coloniestrivia.planner.builders"), x + PADDING, y + PADDING, TEXT_HOVER, false);
+        graphics.fill(x + PADDING, layout.rowsTop() - 2, x + w - PADDING, layout.rowsTop() - 1, TAB_BORDER);
+        if (builders.isEmpty()) {
+            graphics.drawString(font, Component.translatable("coloniestrivia.planner.builders.empty"),
+                x + PADDING, layout.rowsTop() + 5, HINT, false);
+            return;
+        }
+        for (int row = 0; row < layout.visibleRows() && row < builders.size(); row++) {
+            BuilderChoice builder = builders.get(row);
+            int rowY = layout.rowsTop() + row * BUILDER_ROW_HEIGHT;
+            boolean selectedRow = sameBuilder(builder, selectedBuilder);
+            boolean hoveredRow = row == hoveredBuilder;
+            if (selectedRow) {
+                graphics.fill(x + 1, rowY, x + w - 1, rowY + BUILDER_ROW_HEIGHT, 0x6633CC66);
+            } else if (hoveredRow) {
+                graphics.fill(x + 1, rowY, x + w - 1, rowY + BUILDER_ROW_HEIGHT, HutPicker.HOVER_BACKGROUND);
+            }
+            if (selectedRow) {
+                graphics.fill(x + 1, rowY, x + 3, rowY + BUILDER_ROW_HEIGHT, 0xFF35D06A);
+            }
+            String name = font.plainSubstrByWidth(builder.name().getString(), w - PADDING * 2 - 5);
+            graphics.drawString(font, name, x + PADDING + 3, rowY + 5, selectedRow || hoveredRow ? TEXT_HOVER : TEXT, false);
+        }
     }
 
     private static Component labelFor(MapIcon marker) {
@@ -620,7 +848,8 @@ public final class BuildPlanner {
             maxLabelWidth = Math.max(maxLabelWidth, font.width(labelFor(marker)));
         }
         List<HiringMode> topModes = topModes();
-        int topHeight = topModes.isEmpty() ? 0 : TOP_BUTTON_HEIGHT + TOP_BUTTON_GAP;
+        boolean hasTaskBar = !topModes.isEmpty() || mode == Mode.UPGRADE || mode == Mode.REPAIR;
+        int topHeight = hasTaskBar ? TOP_BUTTON_HEIGHT + TOP_BUTTON_GAP : 0;
         int available = screen.height - PANEL_TOP - 16 - PADDING * 2 - topHeight;
         int maxRows = Math.max(1, Math.min(MAX_VISIBLE_ROWS, available / ROW_HEIGHT));
         int visibleRows = Math.min(maxRows, entries.size());
@@ -628,7 +857,7 @@ public final class BuildPlanner {
         boolean scrollable = entries.size() > maxRows;
         int scrollbarSpace = scrollable ? SCROLLBAR_GAP + SCROLLBAR_WIDTH + 2 : 0;
         int desired = maxLabelWidth + PADDING * 2 + ICON_SIZE + ICON_GAP
-            + DELETE_SIZE + ARROW_SIZE + 6 + scrollbarSpace;
+            + DELETE_SIZE + VISIBILITY_SIZE + ARROW_SIZE + 8 + scrollbarSpace;
         if (!topModes.isEmpty()) {
             int maxTopLabel = 0;
             for (HiringMode hiringMode : topModes) {
@@ -637,6 +866,9 @@ public final class BuildPlanner {
             desired = Math.max(desired, PADDING * 2
                 + topModes.size() * (maxTopLabel + 6)
                 + (topModes.size() - 1) * TOP_BUTTON_GAP);
+        }
+        if (mode == Mode.UPGRADE || mode == Mode.REPAIR) {
+            desired = Math.max(desired, 178);
         }
         int maxWidth = Math.max(100, screen.width - 8);
         int width = Math.min(Math.min(MAX_PANEL_WIDTH, maxWidth), Math.max(MIN_PANEL_WIDTH, desired));
@@ -682,7 +914,11 @@ public final class BuildPlanner {
     }
 
     private static int arrowX(MenuLayout layout) {
-        return deleteX(layout) - ARROW_SIZE - 2;
+        return visibilityX(layout) - ARROW_SIZE - 2;
+    }
+
+    private static int visibilityX(MenuLayout layout) {
+        return deleteX(layout) - VISIBILITY_SIZE - 2;
     }
 
     private static boolean overArrow(MenuLayout layout, int index, double mouseX, double mouseY) {
@@ -693,6 +929,16 @@ public final class BuildPlanner {
         int x = arrowX(layout);
         int y = layout.rowsTop + row * ROW_HEIGHT + (ROW_HEIGHT - ARROW_SIZE) / 2;
         return mouseX >= x && mouseX < x + ARROW_SIZE && mouseY >= y && mouseY < y + ARROW_SIZE;
+    }
+
+    private static boolean overVisibility(MenuLayout layout, int index, double mouseX, double mouseY) {
+        if (index < scrollOffset || index >= scrollOffset + layout.visibleRows) {
+            return false;
+        }
+        int row = index - scrollOffset;
+        int x = visibilityX(layout);
+        int y = layout.rowsTop + row * ROW_HEIGHT + (ROW_HEIGHT - VISIBILITY_SIZE) / 2;
+        return mouseX >= x && mouseX < x + VISIBILITY_SIZE && mouseY >= y && mouseY < y + VISIBILITY_SIZE;
     }
 
     private static List<HiringMode> topModes() {
@@ -729,6 +975,85 @@ public final class BuildPlanner {
             }
         }
         return -1;
+    }
+
+    private static int assignX(MenuLayout layout) {
+        return mode == Mode.REPAIR ? layout.x + PADDING : layout.x + layout.width - PADDING - ASSIGN_WIDTH;
+    }
+
+    private static int assignWidth(MenuLayout layout) {
+        return mode == Mode.REPAIR ? layout.width - PADDING * 2 : ASSIGN_WIDTH;
+    }
+
+    private static boolean overAssign(MenuLayout layout, double mouseX, double mouseY) {
+        int x = assignX(layout);
+        int y = layout.y + PADDING;
+        return mouseX >= x && mouseX < x + assignWidth(layout)
+            && mouseY >= y && mouseY < y + TOP_BUTTON_HEIGHT;
+    }
+
+    private static int sliderLeft(MenuLayout layout) {
+        return layout.x + PADDING;
+    }
+
+    private static int sliderRight(MenuLayout layout) {
+        return assignX(layout) - 4 - SLIDER_VALUE_WIDTH;
+    }
+
+    private static int sliderValueX(MenuLayout layout) {
+        return sliderRight(layout) + 3;
+    }
+
+    private static boolean overSlider(MenuLayout layout, double mouseX, double mouseY) {
+        if (mode != Mode.UPGRADE) {
+            return false;
+        }
+        int y = layout.y + PADDING;
+        return mouseY >= y && mouseY < y + TOP_BUTTON_HEIGHT
+            && mouseX >= sliderLeft(layout) - 2 && mouseX < sliderValueX(layout) + SLIDER_VALUE_WIDTH;
+    }
+
+    private static void setUpgradeTargetFromMouse(MenuLayout layout, double mouseX) {
+        int left = sliderLeft(layout);
+        int right = sliderRight(layout);
+        if (right <= left) {
+            return;
+        }
+        double t = (mouseX - left) / (double) (right - left);
+        int value = (int) Math.round(1.0D + Math.max(0.0D, Math.min(1.0D, t)) * 4.0D);
+        upgradeTarget = Math.max(1, Math.min(5, value));
+    }
+
+    private static void renderAssignControls(GuiGraphics graphics, MenuLayout layout, Font font, int mouseX, int mouseY) {
+        int x = assignX(layout);
+        int y = layout.y + PADDING;
+        boolean hovered = overAssign(layout, mouseX, mouseY);
+        graphics.fill(x, y, x + assignWidth(layout), y + TOP_BUTTON_HEIGHT,
+            hovered ? 0xFF327C99 : 0xFF245A70);
+        graphics.fill(x, y, x + assignWidth(layout), y + 1, HutPicker.HOVER_BORDER);
+        graphics.fill(x, y + TOP_BUTTON_HEIGHT - 1, x + assignWidth(layout), y + TOP_BUTTON_HEIGHT,
+            HutPicker.HOVER_BORDER);
+        graphics.fill(x, y, x + 1, y + TOP_BUTTON_HEIGHT, HutPicker.HOVER_BORDER);
+        graphics.fill(x + assignWidth(layout) - 1, y, x + assignWidth(layout), y + TOP_BUTTON_HEIGHT,
+            HutPicker.HOVER_BORDER);
+        String assignLabel = Component.translatable("coloniestrivia.planner.assign").getString();
+        graphics.drawString(font, font.plainSubstrByWidth(assignLabel, Math.max(8, assignWidth(layout) - 4)),
+            x + (assignWidth(layout) - font.width(assignLabel)) / 2, y + 4, TEXT_HOVER, false);
+        if (mode != Mode.UPGRADE) {
+            return;
+        }
+        int left = sliderLeft(layout);
+        int right = sliderRight(layout);
+        int trackY = y + (TOP_BUTTON_HEIGHT - 4) / 2;
+        graphics.fill(left, trackY, right + 1, trackY + 4, 0xFF303044);
+        int thumbX = left + (int) Math.round((upgradeTarget - 1) / 4.0D * Math.max(0, right - left));
+        graphics.fill(left, trackY, thumbX + 1, trackY + 4, 0xFF5C8CFF);
+        int thumbHovered = overSlider(layout, mouseX, mouseY) ? 0xFFFFFFFF : 0xFFDDE6FF;
+        graphics.fill(thumbX - 1, trackY - 4, thumbX + 3, trackY + 8, thumbHovered);
+        String value = String.valueOf(upgradeTarget);
+        int valueX = sliderValueX(layout);
+        graphics.drawString(font, value,
+            valueX + (SLIDER_VALUE_WIDTH - font.width(value)) / 2, y + 4, TEXT_HOVER, false);
     }
 
     private static boolean overDelete(MenuLayout layout, int index, double mouseX, double mouseY) {
@@ -802,14 +1127,32 @@ public final class BuildPlanner {
             hoveredRow = -1;
             hoveredDelete = false;
             hoveredArrow = false;
+            hoveredVisibility = false;
+            hoveredBuilder = -1;
             return;
         }
+        hoveredBuilder = -1;
         pruneSelection();
         List<MapIcon> entries = currentEntries();
         MenuLayout layout = menuLayout(screen, entries);
+        if (mode == Mode.UPGRADE || mode == Mode.REPAIR) {
+            List<BuilderChoice> builders = builderChoices();
+            syncSelectedBuilder(builders);
+            BuilderLayout builderLayout = builderLayout(screen, builders);
+            if (insideBuilder(builderLayout, mouseX, mouseY)) {
+                hoveredBuilder = builderRowAt(builderLayout, builders, mouseX, mouseY);
+                hoveredRow = -1;
+                hoveredDelete = false;
+                hoveredArrow = false;
+                hoveredVisibility = false;
+                hoveredMarker = null;
+                return;
+            }
+        }
         hoveredRow = entryAt(layout, entries, mouseX, mouseY);
         hoveredDelete = hoveredRow >= 0 && overDelete(layout, hoveredRow, mouseX, mouseY);
         hoveredArrow = hoveredRow >= 0 && overArrow(layout, hoveredRow, mouseX, mouseY);
+        hoveredVisibility = hoveredRow >= 0 && overVisibility(layout, hoveredRow, mouseX, mouseY);
         if (hoveredRow >= 0) {
             hoveredMarker = entries.get(hoveredRow);
             return;
@@ -843,6 +1186,11 @@ public final class BuildPlanner {
                     return true;
                 }
             } else {
+                if (buttons.exit.isMouseOver(mouseX, mouseY)) {
+                    exit();
+                    capturedPress = false;
+                    return true;
+                }
                 Button[] modeButtons = new Button[]{
                     buttons.upgrade, buttons.repair, buttons.deploy, buttons.hire, buttons.housing
                 };
@@ -865,8 +1213,32 @@ public final class BuildPlanner {
         pruneSelection();
         List<MapIcon> entries = currentEntries();
         MenuLayout layout = menuLayout(screen, entries);
+        if (mode == Mode.UPGRADE || mode == Mode.REPAIR) {
+            List<BuilderChoice> builders = builderChoices();
+            BuilderLayout builderLayout = builderLayout(screen, builders);
+            if (insideBuilder(builderLayout, mouseX, mouseY)) {
+                if (button == 0) {
+                    int builderIndex = builderRowAt(builderLayout, builders, mouseX, mouseY);
+                    if (builderIndex >= 0) {
+                        selectedBuilder = builders.get(builderIndex);
+                    }
+                }
+                return true;
+            }
+        }
         if (inside(layout, mouseX, mouseY)) {
             if (button == 0) {
+                if (mode == Mode.UPGRADE || mode == Mode.REPAIR) {
+                    if (overAssign(layout, mouseX, mouseY)) {
+                        assignSelected(screen);
+                        return true;
+                    }
+                    if (mode == Mode.UPGRADE && overSlider(layout, mouseX, mouseY)) {
+                        draggingUpgradeSlider = true;
+                        setUpgradeTargetFromMouse(layout, mouseX);
+                        return true;
+                    }
+                }
                 List<HiringMode> topModes = topModes();
                 if (!topModes.isEmpty() && mouseY < layout.rowsTop) {
                     int topIndex = topButtonIndex(layout, topModes.size(), mouseX, mouseY);
@@ -889,6 +1261,9 @@ public final class BuildPlanner {
                             focused = null;
                         }
                         clampScroll();
+                        resetUpgradeTarget();
+                    } else if (overVisibility(layout, index, mouseX, mouseY)) {
+                        toggleIconHidden(entries.get(index));
                     } else if (overArrow(layout, index, mouseX, mouseY)) {
                         capturedPress = false;
                         activateArrow(entries.get(index));
@@ -899,7 +1274,11 @@ public final class BuildPlanner {
             }
             return true;
         }
-        if (overButtons(screen, mouseX, mouseY) || MapFilterButtons.isOver(screen, mouseX, mouseY)) {
+        if (MapFilterButtons.isOver(screen, mouseX, mouseY)) {
+            capturedPress = false;
+            return false; // allow our citizen / decoration / icon-mode buttons while planning
+        }
+        if (overButtons(screen, mouseX, mouseY)) {
             return true;
         }
         if (((MapScreenAccessor) (Object) screen).coloniestrivia$overControls(mouseX, mouseY)) {
@@ -941,6 +1320,10 @@ public final class BuildPlanner {
             scrollFromMouse(layout, entries, mouseY);
             return true;
         }
+        if (draggingUpgradeSlider && button == 0) {
+            setUpgradeTargetFromMouse(menuLayout(screen, currentEntries()), mouseX);
+            return true;
+        }
         if (draggingSelection && button == 1) {
             dragCurrentX = mouseX;
             dragCurrentY = mouseY;
@@ -955,6 +1338,11 @@ public final class BuildPlanner {
         }
         if (draggingScrollbar && button == 0) {
             draggingScrollbar = false;
+            return true;
+        }
+        if (draggingUpgradeSlider && button == 0) {
+            setUpgradeTargetFromMouse(menuLayout(screen, currentEntries()), mouseX);
+            draggingUpgradeSlider = false;
             return true;
         }
         if (draggingSelection && button == 1) {
@@ -990,6 +1378,7 @@ public final class BuildPlanner {
             List<MapIcon> entries = currentEntries();
             MenuLayout layout = menuLayout(screen, entries);
             scrollOffset = maxScroll(entries, layout);
+            resetUpgradeTarget();
         }
     }
 
@@ -1000,6 +1389,10 @@ public final class BuildPlanner {
         List<MapIcon> entries = currentEntries();
         MenuLayout layout = menuLayout(screen, entries);
         if (inside(layout, mouseX, mouseY)) {
+            if (mode == Mode.UPGRADE && overSlider(layout, mouseX, mouseY) && scrollY != 0.0D) {
+                upgradeTarget = Math.max(1, Math.min(5, upgradeTarget + (scrollY > 0.0D ? 1 : -1)));
+                return true;
+            }
             if (scrollY != 0.0D && scrollable(entries, layout)) {
                 scrollOffset = Math.max(0, Math.min(maxScroll(entries, layout),
                     scrollOffset + (scrollY > 0.0D ? -1 : 1)));
@@ -1015,6 +1408,173 @@ public final class BuildPlanner {
             return true;
         }
         return false;
+    }
+
+    private static RotationMirror rotationMirror(int ordinal) {
+        RotationMirror[] values = RotationMirror.values();
+        return values[Math.max(0, Math.min(values.length - 1, ordinal))];
+    }
+
+    private static PendingUpgrade pendingUpgrade(ResourceKey<Level> dimension, BlockPos pos) {
+        for (PendingUpgrade pending : PENDING_UPGRADES) {
+            if (pending.dimension.equals(dimension) && pending.buildingPos.equals(pos)) {
+                return pending;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Sends the normal MineColonies request for each selected target. Chosen builder hut position
+     * (or BlockPos.ZERO for automatic assignment) is passed exactly as WindowBuildBuilding does.
+     */
+    private static void assignSelected(MapScreen screen) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player == null || minecraft.level == null) {
+            return;
+        }
+        if (mode != Mode.UPGRADE && mode != Mode.REPAIR) {
+            return;
+        }
+        List<MapIcon> entries = currentEntries();
+        if (entries.isEmpty()) {
+            return;
+        }
+        ResourceKey<Level> dimension = minecraft.level.dimension();
+        long now = minecraft.level.getGameTime();
+        BlockPos builderPos = selectedBuilder != null && selectedBuilder.hutPos() != null
+            ? selectedBuilder.hutPos() : BlockPos.ZERO;
+        for (MapIcon marker : entries) {
+            MarkerKey key = keyOf(marker);
+            if (RECENT_ASSIGNMENTS.containsKey(key) && now - RECENT_ASSIGNMENTS.get(key) < 100L) {
+                continue;
+            }
+            try {
+                if (marker.kind() == MapIcon.Kind.HUT) {
+                    IBuildingView building = IconLookup.building(marker);
+                    if (building == null || building.hasWorkOrder()) {
+                        continue;
+                    }
+                    if (mode == Mode.UPGRADE) {
+                        int target = Math.min(upgradeTarget, building.getBuildingMaxLevel());
+                        if (building.getBuildingLevel() >= target || pendingUpgrade(dimension, marker.pos()) != null) {
+                            continue;
+                        }
+                        new BuildRequestMessage(building, BuildRequestMessage.Mode.BUILD, builderPos).sendToServer();
+                        RECENT_ASSIGNMENTS.put(key, now);
+                        if (target > building.getBuildingLevel() + 1) {
+                            PENDING_UPGRADES.add(new PendingUpgrade(
+                                dimension, marker.pos().immutable(), target, builderPos.immutable(),
+                                building.getBuildingLevel(), now
+                            ));
+                        }
+                    } else {
+                        new BuildRequestMessage(building, BuildRequestMessage.Mode.REPAIR, builderPos).sendToServer();
+                        RECENT_ASSIGNMENTS.put(key, now);
+                    }
+                } else if (marker.kind() == MapIcon.Kind.DECORATION) {
+                    RemoteDecorationsResponseMessage.DecorationData data =
+                        RemoteBuildingData.decoration(marker.dimension(), marker.pos());
+                    if (data == null) {
+                        continue;
+                    }
+                    RotationMirror rotation = rotationMirror(data.rotationMirrorOrdinal());
+                    if (mode == Mode.UPGRADE) {
+                        int level = Utils.getBlueprintLevel(data.blueprintPath());
+                        if (level < 0 || upgradeTarget <= level) {
+                            continue;
+                        }
+                        String nextPath = data.blueprintPath().replace(
+                            level + ".blueprint", (level + 1) + ".blueprint"
+                        );
+                        new DecorationBuildRequestMessage(
+                            WorkOrderType.BUILD, marker.pos(), data.packName(), nextPath,
+                            marker.dimension(), rotation, builderPos
+                        ).sendToServer();
+                    } else {
+                        new DecorationBuildRequestMessage(
+                            WorkOrderType.REPAIR, marker.pos(), data.packName(), data.blueprintPath(),
+                            marker.dimension(), rotation, builderPos
+                        ).sendToServer();
+                    }
+                    RECENT_ASSIGNMENTS.put(key, now);
+                } else if (marker.kind() == MapIcon.Kind.PLANTATION_FIELD && mode == Mode.REPAIR) {
+                    RemoteRepairStatusResponseMessage.PlantationFieldInfo info =
+                        RemoteBuildingData.plantationFieldMeta(marker.dimension(), marker.pos());
+                    if (info == null) {
+                        continue;
+                    }
+                    new PlantationFieldBuildRequestMessage(
+                        WorkOrderType.REPAIR, marker.pos(), info.packName(), info.blueprintPath(),
+                        marker.dimension(), rotationMirror(info.rotationMirrorOrdinal()), builderPos
+                    ).sendToServer();
+                    RECENT_ASSIGNMENTS.put(key, now);
+                }
+            } catch (Throwable throwable) {
+                com.derunation.coloniestrivia.ColoniesTrivia.LOGGER.warn(
+                    "Could not send planner assignment for {} at {}", marker.kind(), marker.pos(), throwable
+                );
+            }
+        }
+    }
+
+    /** Runs every client tick: advances chained upgrades after each completed work order. */
+    public static void tick() {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level == null) {
+            return;
+        }
+        long now = minecraft.level.getGameTime();
+        RECENT_ASSIGNMENTS.entrySet().removeIf(entry -> now - entry.getValue() > 300L);
+        if (PENDING_UPGRADES.isEmpty()) {
+            return;
+        }
+        Iterator<PendingUpgrade> iterator = PENDING_UPGRADES.iterator();
+        while (iterator.hasNext()) {
+            PendingUpgrade pending = iterator.next();
+            IBuildingView building = IColonyManager.getInstance().getBuildingView(
+                pending.dimension, pending.buildingPos
+            );
+            if (building == null) {
+                if (now - pending.lastSentTick > 6000L) {
+                    iterator.remove();
+                }
+                continue;
+            }
+            int level = building.getBuildingLevel();
+            if (pending.sawWorkOrder) {
+                if (building.hasWorkOrder()) {
+                    pending.lastLevel = level;
+                    continue;
+                }
+                if (level > pending.lastLevel) {
+                    pending.lastLevel = level;
+                    if (level < pending.targetLevel && level < building.getBuildingMaxLevel()) {
+                        pending.sawWorkOrder = false;
+                        pending.lastSentTick = now;
+                        new BuildRequestMessage(building, BuildRequestMessage.Mode.BUILD, pending.builderPos).sendToServer();
+                    } else {
+                        iterator.remove();
+                    }
+                } else {
+                    // Work order vanished without a level change: cancelled/rejected, stop the chain.
+                    iterator.remove();
+                }
+            } else if (building.hasWorkOrder()) {
+                pending.sawWorkOrder = true;
+                pending.lastLevel = level;
+            } else if (level > pending.lastLevel) {
+                pending.lastLevel = level;
+                if (level < pending.targetLevel && level < building.getBuildingMaxLevel()) {
+                    pending.lastSentTick = now;
+                    new BuildRequestMessage(building, BuildRequestMessage.Mode.BUILD, pending.builderPos).sendToServer();
+                } else {
+                    iterator.remove();
+                }
+            } else if (now - pending.lastSentTick > 600L) {
+                iterator.remove();
+            }
+        }
     }
 
     /**
@@ -1156,7 +1716,77 @@ public final class BuildPlanner {
             graphics.fill(x0, y0, x0 + 1, y1, SELECTED_BLUE);
             graphics.fill(x1 - 1, y0, x1, y1, SELECTED_BLUE);
         }
+        renderBuilderGuide(screen, graphics);
         return true;
+    }
+
+    private static void renderBuilderGuide(MapScreen screen, GuiGraphics graphics) {
+        if ((mode != Mode.UPGRADE && mode != Mode.REPAIR) || selectedBuilder == null
+            || selectedBuilder.hutPos() == null) {
+            return;
+        }
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level == null) {
+            return;
+        }
+        syncSelectedBuilder(builderChoices());
+        if (selectedBuilder == null) {
+            return;
+        }
+        MapIcon hut = MapIcons.findMarker(minecraft.level.dimension(), selectedBuilder.hutPos(), MapIcon.Kind.HUT);
+        if (hut == null) {
+            return;
+        }
+        MapIcons.renderBuilderHut(graphics, screen, hut);
+        List<MapIcon> entries = currentEntries();
+        if (entries.isEmpty()) {
+            return;
+        }
+        MapViewport.View view = screen.view();
+        double[] start = MapIcons.screenPoint(screen, hut);
+        if (view == null || start == null) {
+            return;
+        }
+        // Group target icon centres by 16x16 GUI-pixel cells and aim at each cell's centre.
+        Map<Long, double[]> groups = new LinkedHashMap<>();
+        for (MapIcon marker : entries) {
+            double[] point = MapIcons.screenPoint(screen, marker);
+            if (point == null) {
+                continue;
+            }
+            long cellX = (long) Math.floor(point[0] / 16.0D);
+            long cellZ = (long) Math.floor(point[1] / 16.0D);
+            long key = (cellX << 32) ^ (cellZ & 0xFFFFFFFFL);
+            double[] group = groups.computeIfAbsent(key, ignored -> new double[]{0.0D, 0.0D, 0.0D});
+            group[0] += point[0];
+            group[1] += point[1];
+            group[2] += 1.0D;
+        }
+        if (groups.isEmpty()) {
+            return;
+        }
+        List<Drawing> lines = new ArrayList<>();
+        for (double[] group : groups.values()) {
+            double targetX = group[0] / group[2];
+            double targetY = group[1] / group[2];
+            lines.add(new Drawing(
+                Drawing.Kind.STROKE, screen.dimension(), 0xFF33DD66,
+                new double[]{
+                    mapU(view, start[0]), mapV(view, start[1]),
+                    mapU(view, targetX), mapV(view, targetY)
+                },
+                ""
+            ));
+        }
+        DRAWING_OVERLAY.draw(graphics, minecraft.font, view, lines, null, null, false);
+    }
+
+    private static double mapU(MapViewport.View view, double screenX) {
+        return view.centerU() + (screenX - view.x() - view.width() / 2.0D) / view.zoom();
+    }
+
+    private static double mapV(MapViewport.View view, double screenY) {
+        return view.centerV() + (screenY - view.y() - view.height() / 2.0D) / view.zoom();
     }
 
     /** Called at MapScreen render TAIL: the two persistent buttons and, when active, the panel. */
@@ -1168,7 +1798,7 @@ public final class BuildPlanner {
         } else {
             Button active = modeButton(buttons, mode);
             for (Button button : List.of(
-                buttons.upgrade, buttons.repair, buttons.deploy, buttons.hire, buttons.housing
+                buttons.exit, buttons.upgrade, buttons.repair, buttons.deploy, buttons.hire, buttons.housing
             )) {
                 button.render(graphics, mouseX, mouseY, partialTick);
             }
@@ -1180,6 +1810,22 @@ public final class BuildPlanner {
             } else {
                 updateHover(screen, mouseX, mouseY);
                 renderMenu(screen, graphics, mouseX, mouseY);
+                renderBuilderMenu(screen, graphics, mouseX, mouseY);
+                if (hoveredRow >= 0) {
+                    if (hoveredDelete) {
+                        screen.setTooltipForNextRenderPass(
+                            Component.translatable("coloniestrivia.planner.tooltip.delete")
+                        );
+                    } else if (hoveredVisibility) {
+                        screen.setTooltipForNextRenderPass(
+                            Component.translatable("coloniestrivia.planner.tooltip.visibility")
+                        );
+                    } else if (hoveredArrow) {
+                        screen.setTooltipForNextRenderPass(
+                            Component.translatable("coloniestrivia.planner.tooltip.details")
+                        );
+                    }
+                }
                 Font font = Minecraft.getInstance().font;
                 String help = Component.translatable("coloniestrivia.planner.help").getString();
                 // Cover Diorama's normal bottom-left help while the planner owns map drag/wheel.
@@ -1240,6 +1886,9 @@ public final class BuildPlanner {
                 );
             }
         }
+        if (mode == Mode.UPGRADE || mode == Mode.REPAIR) {
+            renderAssignControls(graphics, layout, font, mouseX, mouseY);
+        }
 
         if (entries.isEmpty()) {
             Component hint = Component.translatable("coloniestrivia.planner.empty");
@@ -1278,6 +1927,17 @@ public final class BuildPlanner {
                     graphics.drawString(font, arrow,
                         arrowX + (ARROW_SIZE - font.width(arrow)) / 2,
                         arrowY + (ARROW_SIZE - 8) / 2,
+                        TEXT_HOVER, false);
+                    int visibilityX = visibilityX(layout);
+                    int visibilityY = rowY + (ROW_HEIGHT - VISIBILITY_SIZE) / 2;
+                    boolean hiddenIcon = HiddenIcons.isHidden(marker);
+                    graphics.fill(visibilityX, visibilityY,
+                        visibilityX + VISIBILITY_SIZE, visibilityY + VISIBILITY_SIZE,
+                        hiddenIcon ? 0xFFD8A31A : 0xFF2468C8);
+                    String visibilityText = hiddenIcon ? "隐" : "显";
+                    graphics.drawString(font, visibilityText,
+                        visibilityX + (VISIBILITY_SIZE - font.width(visibilityText)) / 2,
+                        visibilityY + (VISIBILITY_SIZE - 8) / 2,
                         TEXT_HOVER, false);
                     int deleteX = deleteX(layout);
                     int deleteY = rowY + (ROW_HEIGHT - DELETE_SIZE) / 2;

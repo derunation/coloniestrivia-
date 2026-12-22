@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.2.4 — 2026-12-23
+
+### 中文
+
+- 规划状态按钮行新增最左侧 **退出** 按钮（紧挨“升级”），退出规划同 Esc；修复退出后 Diorama 部分右侧控件永久不可见的问题：`zoomIn` / `zoomOut` / `recenter` / `drawButton` 在 Diorama `placeControls` 中不会自动重置 visible，现由我们的 TAIL 钩子在非规划状态恢复为可见，其余导出/朝向/昼夜/切片仍由 Diorama 每帧自行恢复。
+- 规划模式中允许点击右上角三个按钮：公民/装饰开关即时生效（装饰开关现也控制规划中的装饰图标）；鼠标经过它们不再被当作地图框选/普通点击。
+- 旧“小屋：关闭/主要/完全”三态替换为 **图标：过滤/完全**，地表/洞穴默认均为过滤，配置键 `iconModeSurface` / `iconModeCave`；旧 `hutMode*` 键忽略。过滤模式隐藏通过菜单显隐按钮标记的图标；完全模式显示它们。普通地图不再使用旧小屋/子建筑模式总开关，所有主/子小屋、农田默认参与显示（仍按普通重叠规则）。
+- 右侧条目在绿色 `→` 与红色 `×` 之间新增显隐按钮：可见状态蓝底“显”，隐藏状态黄底“隐”；点击到隐藏立即移出右侧列表，过滤模式下同时从地图隐藏，切到完全模式后重新出现（可再加入列表并取消隐藏）。隐藏状态在本次客户端会话内、退出规划后仍保留。
+- 为三个条目按钮安排原版 Tooltip：`→`=“详情”，显隐=“显示/隐藏”，`×`=“删除”。使用 `Screen#setTooltipForNextRenderPass` 在规划 TAIL 绘制阶段设置，以覆盖 Diorama 已安排的空提示。
+- 维修差异比较已支持装饰与种植园农田（0.2.2 基础；0.2.4 补齐装饰元数据到达后自动重扫、并将装饰开关/图标过滤接入规划布局）。
+- 升级/维修模式左侧新增建筑工单选菜单（所有 `ModJobs.BUILDER_ID` 在职建筑工姓名）；选中行及对应小屋绿色高亮（强制显示该小屋图标），右侧有目标时通过 Diorama `DrawingOverlay` 以临时 `Drawing` 从建筑工小屋向每个目标画绿色直线；相同 16×16 GUI 像素格内的目标合并到中心平均点；退出规划后清除，切换升级/维修保留。
+- 升级模式右侧菜单上方新增 1–5 目标等级滑块（点击/拖动/滚轮）与“分配”按钮；默认目标为当前已选建筑/装饰最低等级+1（clamp 1–5）；维修模式只有“分配”。分配按原生消息下单：小屋 `BuildRequestMessage`，装饰 `DecorationBuildRequestMessage`，种植园农田维修 `PlantationFieldBuildRequestMessage`，使用选中的建筑工小屋或 `BlockPos.ZERO` 自动分配。
+- 升级的小屋在后台按目标等级连续下单：`PendingUpgrade` 每个客户端 tick 检查工单，完成且等级提升后自动发下一级，直到目标等级或建筑最大等级；取消/超时移除。任务不随退出规划清除。装饰单步升级，种植园农田仅维修；维修扫描响应扩展了农田元数据供分配使用。
+
+### English
+
+- Added an **Exit** button at the far left of the planning mode row (next to Upgrade); exiting works like Esc. Fixed incomplete Diorama control restoration after exit: Diorama's `placeControls` never resets `zoomIn`/`zoomOut`/`recenter`/`drawButton` visible after we hid them; our TAIL hook now restores them when planning is inactive. Export/facing/day-night/slice remain restored by Diorama every frame.
+- The three top-right filter buttons are now clickable during planning: citizen/decor toggles apply immediately (decor now also gates decoration icons in planning), and clicks on them no longer get intercepted as map/selection clicks.
+- Replaced the old hut three-state button with **Icons: Filter / All**; both layers default to Filter, config keys `iconModeSurface`/`iconModeCave`; old `hutMode*` keys are ignored. Filter hides icons marked hidden by the menu visibility button; All shows them. Normal map no longer uses the old hut/child mode master switches; all main/child huts and fields are included by default (normal overlap rules still apply).
+- Added a visibility button between green `→` and red `×`: blue “显” when visible, yellow “隐” when hidden. Clicking to hidden immediately removes the entry from the right list and (in Filter mode) hides it from the map; switch to All to see hidden icons again, then re-add to the list and click the yellow “隐” button to unhide. Hidden state persists for the client session across planner exits.
+- Added vanilla tooltips for the three row buttons: `→` = Details, visibility = Show/Hide, `×` = Delete, via `Screen#setTooltipForNextRenderPass` at the planner TAIL render stage to override Diorama's empty queued tooltip.
+- Repair blueprint-difference comparison covers decorations and plantation fields (introduced in 0.2.2; 0.2.4 adds automatic re-scan when decoration metadata arrives and wires the decor toggle / icon filter into planner layout).
+- Upgrade/Repair mode now has a left-hand single-select builder menu listing all `ModJobs.BUILDER_ID` citizens. The selected row and their hut are highlighted green (the hut icon is forced visible); when targets are selected, a temporary Diorama `DrawingOverlay` line runs from the builder's hut to each target, grouping icons whose centres fall in the same 16x16 GUI-pixel cell to that cell's average centre. Lines clear on planner exit and persist across Upgrade/Repair switches.
+- Upgrade mode now places a 1–5 target-level slider (click/drag/wheel) and **Assign** button above the right menu; Repair has only **Assign**. The default target is the minimum selected building/decoration level + 1 clamped to 1–5. Assign sends native MineColonies messages: `BuildRequestMessage` for huts, `DecorationBuildRequestMessage` for decorations and `PlantationFieldBuildRequestMessage` for plantation-field repairs, with the chosen builder hut position or `BlockPos.ZERO` for automatic assignment.
+- Chained hut upgrades run in a client `PendingUpgrade` queue: every client tick watches the work order, and after completion with a level increase sends the next `BUILD` until the target or building max level (cancellation/timeout removes the task). The queue survives leaving the planner. Decorations are single-step upgrades; plantation fields only participate in repair assignment; the repair scan response now carries field metadata for assignment.
+
 ## 0.2.3 — 2026-12-23
 
 ### 中文

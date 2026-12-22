@@ -24,6 +24,8 @@
   "coloniestrivia.picker.title": "Choose a building",
   "coloniestrivia.map.build": "Build",
   "coloniestrivia.map.plan": "Plan",
+  "coloniestrivia.map.icons.filter": "Icons: Filter",
+  "coloniestrivia.map.icons.full": "Icons: Full",
   "coloniestrivia.map.deploy": "Deploy",
   "coloniestrivia.planner.upgrade": "Upgrade",
   "coloniestrivia.planner.repair": "Repair",
@@ -31,9 +33,17 @@
   "coloniestrivia.planner.remove": "Remove",
   "coloniestrivia.planner.hire": "Hire",
   "coloniestrivia.planner.housing": "Housing",
+  "coloniestrivia.planner.exit": "Exit",
+  "coloniestrivia.planner.assign": "Assign",
+  "coloniestrivia.planner.builders": "Builders",
+  "coloniestrivia.planner.builders.empty": "No builders",
   "coloniestrivia.hiring.default": "Default",
   "coloniestrivia.hiring.auto": "Auto",
   "coloniestrivia.hiring.manual": "Manual",
   "coloniestrivia.hiring.locked": "Locked",
   "coloniestrivia.planner.help": "LMB drag: pan · Wheel: zoom · RMB drag: select targets · ESC to exit"
+  ,
+  "coloniestrivia.planner.tooltip.details": "Details",
+  "coloniestrivia.planner.tooltip.visibility": "Show/Hide",
+  "coloniestrivia.planner.tooltip.delete": "Delete"
 }

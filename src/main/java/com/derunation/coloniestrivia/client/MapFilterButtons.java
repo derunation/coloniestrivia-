@@ -43,7 +43,7 @@ public final class MapFilterButtons {
             this.huts = Button.builder(Component.empty(), button -> {
                         MapScreen current = this.screen.get();
                         if (current != null) {
-                            MapIconFilters.cycleHutMode(layerOf(current));
+                            MapIconFilters.toggleIconMode(layerOf(current));
                         }
                     })
                     .size(BUTTON_WIDTH, BUTTON_HEIGHT)
@@ -78,12 +78,12 @@ public final class MapFilterButtons {
             : "coloniestrivia.map.citizens.off");
     }
 
-    private static Component hutsLabel(int layer) {
-        return switch (MapIconFilters.hutMode(layer)) {
-            case OFF -> Component.translatable("coloniestrivia.map.huts.off");
-            case PRIMARY -> Component.translatable("coloniestrivia.map.huts.primary");
-            case FULL -> Component.translatable("coloniestrivia.map.huts.full");
-        };
+    private static Component iconModeLabel(int layer) {
+        return Component.translatable(
+            MapIconFilters.iconMode(layer) == MapIconFilters.IconMode.FULL
+                ? "coloniestrivia.map.icons.full"
+                : "coloniestrivia.map.icons.filter"
+        );
     }
 
     private static Component decorationsLabel(int layer) {
@@ -95,7 +95,7 @@ public final class MapFilterButtons {
     private static void layout(MapScreen screen, Buttons buttons) {
         int layer = layerOf(screen);
         buttons.citizens.setMessage(citizensLabel(layer));
-        buttons.huts.setMessage(hutsLabel(layer));
+        buttons.huts.setMessage(iconModeLabel(layer));
         buttons.decorations.setMessage(decorationsLabel(layer));
 
         // Diorama builds its top row right-to-left at width 64 with a 2 px gap:
