@@ -6,7 +6,7 @@
 |---|---|
 | 模组名 | Colonies Trivia |
 | modId | `coloniestrivia` |
-| 版本 | 0.2.2 |
+| 版本 | 0.2.3 |
 | 目标 | Minecraft 1.21.1 / NeoForge 21.1.178+ |
 | 运行侧 | 客户端模组；单人游戏中远程操作由集成服务器生效 |
 | 构建/签名检查目标 | MineColonies `1.1.1448-1.21.1`、Diorama `0.15.1` |
@@ -29,10 +29,10 @@
   - 右：**装饰：开/关**：显示/隐藏 MineColonies 装饰控制器（`minecolonies:decorationcontroller`）地图图标，使用该方块物品作为图标；默认地表/洞穴均关闭。装饰图标画在农田与小屋下方；悬停显示装饰 Tooltip，点击打开装饰选择菜单，选择条目后打开 `WindowDecorationController`。
   - 状态保存在 `config/coloniestrivia-filters.properties`，重开游戏仍会保留；删除该文件即可恢复默认。
   - 按钮在鼠标悬停时高亮，点击时不会穿透到地图图标或地图本身。
-- **规划模式（0.2.2）**：
+- **规划模式（0.2.3）**：
   - 地图主界面只显示一个 **规划** 按钮（位于左上角“地表 / 洞穴”下方）；点击进入规划状态，默认 **升级**，按 Esc 退出并清空选择。规划状态中该行改为五个同级按钮：**升级 / 维修 / 部署 / 雇佣 / 住房**；点击当前已选模式不退出，点击其它模式会切换并清空列表。
   - 激活规划状态：地图内容区（顶部栏与底部栏之间）覆盖 `0x99000000` 黑色半透明蒙版；Diorama 地图的雷达/路径点/列车/坐标 Tooltip 被抑制，己方图标保留原 Tooltip。Diorama 顶部页签仍可使用；右上角三个筛选按钮被拦截且不改变状态；右侧控制按钮（`export`、缩放、回到玩家、朝向、昼夜、切片、绘制）隐藏并移出点击区。
-  - **鼠标操作**：Diorama 原生 **左键拖动平移** 与 **鼠标滚轮缩放** 保留；框选为 **右键按下并拖动**，松开蓝色矩形后把**图标中心落在矩形内**的当前可见图标追加到列表并去重。**左键单击**任一可见己方图标切换其加入/移出列表。底栏在规划模式中用不透明全宽背景覆盖 Diorama 原生提示并显示 `左键拖动平移·滚轮缩放·右键拖动选择目标·ESC退出`。
+  - **鼠标操作**：Diorama 原生 **左键拖动平移** 与 **鼠标滚轮缩放** 保留；框选为 **右键按下并拖动**（MC Screen 按钮编号 1；0=左键，2=中键），松开蓝色矩形后把**图标中心落在矩形内**的当前可见图标追加到列表并去重。**左键单击**任一可见己方图标切换其加入/移出列表。底栏在规划模式中用完全不透明黑色全宽背景覆盖 Diorama 原生提示并显示 `左键拖动平移·滚轮缩放·右键拖动选择目标·ESC退出`。
   - 右侧渲染选择面板，**紧贴屏幕右边缘**（`x = width - panelWidth`，顶部 `y = 44`）；无标题，样式沿用选择菜单：半透明深色背景、浅色 1px 边框、可拖滚动条与滚轮。悬停条目时其右侧先显示绿色 `→` 按钮、再显示红色 `×` 删除按钮；点击 `×` 只移除该条目，点击条目本身只设置焦点高亮。`→` 动作随模式不同：升级/维修打开该建筑的 `WindowBuildBuilding`（装饰打开装饰控制器、种植园农田打开对应窗口），部署打开该建筑的 `SettingsModuleView` 设置页（无设置模块时回退主界面），雇佣打开 `WindowHireWorker` 管理工人页，住房打开 `WindowAssignCitizen` 管理住房页。已选图标绘制蓝色方框于悬停金色方框**内侧**（金色框大小不变），焦点图标使用更粗、更亮的蓝框。
   - **升级**：忽略普通地图小屋三态、农田/装饰开关、公民开关、层筛选和重叠避让。显示满足 `WindowBuildBuilding#canBeUpgraded`（含父建筑等级规则与等级 0 初始建造）、无进行中工作订单、未拆除的小屋；以及下一等级蓝图存在、无工作订单、主方块为装饰占位块的装饰。普通农田与种植园农田无升级操作，不显示。
   - **维修**：同样忽略普通筛选。小屋需等级 > 0、无工作订单、未拆除；种植园农田需无该位置工作订单；装饰需满足原生维修条件（当前蓝图主方块为装饰占位块且无工作订单）。这三类都必须由服务端对比当前等级/当前蓝图与真实世界并确有差异后显示（Tweaks 市政厅“维修建筑”算法：`LoadOnlyStructureHandler` + `StructurePlacer GET_RES_REQUIREMENTS`，迭代谓词恒 false、不做 DONT_TOUCH 排除；同 `RemoteRepairStatusRequest/ResponseMessage`）。无差异或加载失败时不显示；进入/重新切换维修模式时重新扫描。普通农田没有维修操作，不显示。
@@ -310,7 +310,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 构建产物：
 
 ```text
-build/libs/coloniestrivia-0.2.2-mc1.21.1.jar
+build/libs/coloniestrivia-0.2.3-mc1.21.1.jar
 ```
 
 构建过程会：
@@ -327,9 +327,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Deploy
 
 默认实例路径为 `F:\MC\Instances\Rome1.21.1`，可用 `-Mods`、`-McHome`、`-Jdk` 覆盖。
 
-## 游戏内验证步骤（0.2.2）
+## 游戏内验证步骤（0.2.3）
 
-1. 确保游戏完全退出后启动实例，在模组列表中确认 `Colonies Trivia 0.2.2` 已启用。
+1. 确保游戏完全退出后启动实例，在模组列表中确认 `Colonies Trivia 0.2.3` 已启用。
 2. 检查 `config/coloniestrivia-client.toml` 的 `minZoom` 是否为 `0.5`（从 0.0.1 升级时手动改）。
 3. 打开 Diorama 全屏地图，确认第二行三个按钮（公民 / 小屋 / 装饰）分别与上方 Diorama“地图 / 路径点 / 设置”三按钮等宽（64 GUI 像素）、同列右对齐。默认标签为“公民：开”“小屋：完全”“装饰：关”。
 4. 地表连续点击中间按钮：应循环 `小屋：完全 → 小屋：关闭 → 小屋：主要 → 小屋：完全`。`关闭`时小屋与农田全部消失；`主要`时只显示主建筑与农田、子建筑全部隐藏；`完全`时全部小屋恢复。切到洞穴层：默认“公民：关”“小屋：关闭”“装饰：关”；三态分别保存。
@@ -347,7 +347,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Deploy
 15. 找到同 X/Z、只有高度差的两个主建筑（例如截图中的炼金实验室/住宅、门房/卫兵塔），或紧密的父/子建筑：缩放时不应再有两个图标互相压叠；只保留排序靠前的一个（主建筑优先，其次 X/Z、Y 从上到下）。点击该位置，选择菜单应同时列出被隐藏的小屋。
 16. 找到普通农田（Scarecrow）与种植园农田（`blockhutplantationfield`），鼠标悬停看 Diorama 原生 Tooltip，中文/英文资源包下应显示建筑名+等级或农田+当前作物。
 17. 检查日志：应出现
-    `Colonies Trivia 0.2.2 loaded: MineColonies huts and fields will be drawn on Diorama's map.`
+    `Colonies Trivia 0.2.3 loaded: MineColonies huts and fields will be drawn on Diorama's map.`
     不应出现 Mixin 注入失败、`coloniestrivia` 异常或崩溃；日志中仍不应有 `PROBE` 行。
 18. 悬停一个工人建筑 Tooltip：第二行应显示 `工作中 · 工人 X/Y`、`闲置中 · 工人 X/Y` 或 `有需求 · 工人 X/Y`；住宅应显示 `居民 X/Y`（不作工人状态判断）。有需求的建筑可结合“全部库存/建筑选项”和请求状态一起验证。
 19. 按“公民：开/关”按钮：关掉后全屏地图上 `minecolonies:citizen` 雷达图标应消失，其它生物/物品雷达不受影响，再按恢复；切到洞穴层状态独立（默认关）；Diorama 小地图和 Diorama 自己的设置不改变。

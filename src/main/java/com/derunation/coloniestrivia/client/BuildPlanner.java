@@ -917,7 +917,8 @@ public final class BuildPlanner {
             capturedPress = false;
             return false;
         }
-        if (button == 2) {
+        // Minecraft's Screen mouse API uses GLFW numbering: 0 = left, 1 = right, 2 = middle.
+        if (button == 1) {
             draggingSelection = true;
             capturedPress = true;
             dragStartX = mouseX;
@@ -940,7 +941,7 @@ public final class BuildPlanner {
             scrollFromMouse(layout, entries, mouseY);
             return true;
         }
-        if (draggingSelection && button == 2) {
+        if (draggingSelection && button == 1) {
             dragCurrentX = mouseX;
             dragCurrentY = mouseY;
             return true;
@@ -956,7 +957,7 @@ public final class BuildPlanner {
             draggingScrollbar = false;
             return true;
         }
-        if (draggingSelection && button == 2) {
+        if (draggingSelection && button == 1) {
             dragCurrentX = mouseX;
             dragCurrentY = mouseY;
             draggingSelection = false;
@@ -1182,7 +1183,8 @@ public final class BuildPlanner {
                 Font font = Minecraft.getInstance().font;
                 String help = Component.translatable("coloniestrivia.planner.help").getString();
                 // Cover Diorama's normal bottom-left help while the planner owns map drag/wheel.
-                graphics.fill(0, screen.height - 14, screen.width, screen.height, 0x90000000);
+                // Fully opaque so Diorama's native bottom help cannot show through underneath.
+                graphics.fill(0, screen.height - 14, screen.width, screen.height, 0xFF000000);
                 graphics.drawString(font, help, 6, screen.height - 11, -3616550, false);
             }
         }

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.3 — 2026-12-23
+
+### 中文
+
+- 修复规划模式底栏仍透出 Diorama 原生操作提示：底栏全宽背景由半透明 `0x90000000` 改为完全不透明黑色 `0xFF000000`，覆盖原来的“拖动平移 · 滚轮缩放 · 右键查看选项”等文字。
+- 修复右键拖动框选无反应：Minecraft `Screen#mouseClicked` 的按钮编号使用 GLFW 约定，**右键为 1**（0=左键，2=中键）；0.2.2 误用了 `button == 2`（中键）。0.2.3 将框选开始、右键拖动和右键松开全部改为 button 1。
+- 说明：Minecraft 支持右键拖动事件；`Screen#mouseDragged` / `mouseReleased` 会收到被按住的右键。此前失败是我们的按钮编号错误，不是 MC 不支持。
+
+### English
+
+- Fixed Diorama's native bottom help showing through the planner bar: the full-width background changed from translucent `0x90000000` to fully opaque black `0xFF000000`, covering the original “drag to pan · wheel to zoom · right-click for options” text.
+- Fixed right-drag rectangle selection doing nothing. Minecraft `Screen#mouseClicked` uses GLFW button numbering: right is **1** (0 = left, 2 = middle); 0.2.2 wrongly tested `button == 2`. 0.2.3 uses button 1 for starting, dragging and releasing the selection rectangle.
+- Minecraft does support right-button drag events (`Screen#mouseDragged` / `mouseReleased` receive the held button); the previous failure was our wrong button number, not an MC limitation.
+
 ## 0.2.2 — 2026-12-23
 
 ### 中文
