@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -268,6 +269,131 @@ public final class RemoteBuildingService {
             stacks.add(stack);
             counts.add(resource.getAmount());
         }
+    }
+
+    /**
+     * Batch repair check for the planner's 维修 page.
+     *
+     * <p>This intentionally mirrors MineColonies Tweaks' town-hall "Repair buildings" scan:
+     * load the building's current-level blueprint, rotate it, run a plain
+     * {@code GET_RES_REQUIREMENTS} pass with an always-false iterator predicate (no DONT_TOUCH
+     * exclusions) against the server world, and report the building only when at least one
+     * required item is returned. The vanilla client repair screen and the Tweaks window remain
+     * the source of the blueprint path/level and rotation.</p>
+     */
+    public static void sendRepairStatus(ServerPlayer player, int requestId, List<BlockPos> positions) {
+        ServerLevel world = player.serverLevel();
+        List<RepairTarget> targets = new ArrayList<>();
+        for (BlockPos pos : positions) {
+            try {
+                var colony = com.minecolonies.api.colony.IColonyManager.getInstance().getColonyByPosFromWorld(world, pos);
+                if (colony == null || !colony.getPermissions().hasPermission(player, com.minecolonies.api.colony.permissions.Action.ACCESS_HUTS)) {
+                    continue;
+                }
+                IBuilding building = colony.getServerBuildingManager().getBuilding(pos);
+                if (building == null || building.getBuildingLevel() <= 0) {
+                    continue;
+                }
+                String path = building.getBlueprintPath();
+                if (path == null || path.isEmpty()) {
+                    continue;
+                }
+                String stripped = path.replace(".blueprint", "");
+                if (stripped.isEmpty()) {
+                    continue;
+                }
+                String name = stripped.substring(0, stripped.length() - 1) + building.getBuildingLevel() + ".blueprint";
+                String style = building.getStructurePack();
+                if (style == null || style.isEmpty()) {
+                    continue;
+                }
+                targets.add(new RepairTarget(pos.immutable(), building, style, name));
+            } catch (Throwable throwable) {
+                ColoniesTrivia.LOGGER.warn("Could not prepare repair check for building at {}", pos, throwable);
+            }
+        }
+        if (targets.isEmpty()) {
+            new RemoteRepairStatusResponseMessage(requestId, List.of()).sendToPlayer(player);
+            return;
+        }
+
+        List<BlockPos> needingRepair = java.util.Collections.synchronizedList(new ArrayList<>());
+        AtomicInteger remaining = new AtomicInteger(targets.size());
+        for (RepairTarget target : targets) {
+            try {
+                CompletableFuture<Blueprint> future = StructurePacks.getBlueprintFuture(
+                    target.style(), target.name(), world.registryAccess()
+                );
+                future.whenCompleteAsync((blueprint, error) -> {
+                    try {
+                        if (error == null && blueprint != null
+                            && computeRepairNeeded(world, target.building(), blueprint)) {
+                            needingRepair.add(target.pos());
+                        }
+                    } catch (Throwable throwable) {
+                        ColoniesTrivia.LOGGER.warn("Could not compare repair blueprint for building at {}", target.pos(), throwable);
+                    } finally {
+                        if (remaining.decrementAndGet() == 0 && !player.isRemoved()) {
+                            new RemoteRepairStatusResponseMessage(requestId, List.copyOf(needingRepair)).sendToPlayer(player);
+                        }
+                    }
+                }, world.getServer());
+            } catch (Throwable throwable) {
+                ColoniesTrivia.LOGGER.warn("Could not load repair blueprint for building at {}", target.pos(), throwable);
+                if (remaining.decrementAndGet() == 0 && !player.isRemoved()) {
+                    new RemoteRepairStatusResponseMessage(requestId, List.copyOf(needingRepair)).sendToPlayer(player);
+                }
+            }
+        }
+    }
+
+    private record RepairTarget(BlockPos pos, IBuilding building, String style, String name) {
+    }
+
+    private static boolean computeRepairNeeded(ServerLevel world, IBuilding building, Blueprint blueprint) {
+        BlockPos center = building.getID();
+        ensureChunk(world, center);
+        blueprint.setRotationMirror(building.getRotationMirror(), world);
+        int extentX = 0;
+        int extentZ = 0;
+        for (BlockPos offset : blueprint.getBlockInfoAsMap().keySet()) {
+            extentX = Math.max(extentX, Math.abs(offset.getX()));
+            extentZ = Math.max(extentZ, Math.abs(offset.getZ()));
+        }
+        int minChunkX = (center.getX() - extentX) >> 4;
+        int maxChunkX = (center.getX() + extentX) >> 4;
+        int minChunkZ = (center.getZ() - extentZ) >> 4;
+        int maxChunkZ = (center.getZ() + extentZ) >> 4;
+        for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+            for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+                if (!world.hasChunk(chunkX, chunkZ)) {
+                    world.getChunk(chunkX, chunkZ);
+                }
+            }
+        }
+
+        LoadOnlyStructureHandler handler = new LoadOnlyStructureHandler(world, center, blueprint, RotationMirror.NONE);
+        StructurePlacer placer = new StructurePlacer(handler);
+        BlockPos progressPos = AbstractBlueprintIterator.NULL_POS;
+        StructurePhasePlacementResult result;
+        do {
+            // Tweaks' batch-repair pass uses an always-false increment predicate: no DONT_TOUCH
+            // exclusions, so every blueprint position is compared with the actual building.
+            result = placer.executeStructureStep(
+                world, null, progressPos, StructurePlacer.Operation.GET_RES_REQUIREMENTS,
+                () -> placer.getIterator().increment((info, pos, structureHandler) -> false), true
+            );
+            if (result == null) {
+                break;
+            }
+            progressPos = result.getIteratorPos();
+            for (ItemStack required : result.getBlockResult().getRequiredItems()) {
+                if (required != null && !required.isEmpty() && required.getCount() > 0) {
+                    return true;
+                }
+            }
+        } while (result.getBlockResult().getResult() != BlockPlacementResult.Result.FINISHED);
+        return false;
     }
 
     private static void addResource(Map<String, ItemStorage> resources, ItemStack stack, int amount) {

@@ -27,5 +27,6 @@
   "coloniestrivia.planner.upgrade": "升级",
   "coloniestrivia.planner.repair": "维修",
   "coloniestrivia.planner.empty": "未选择建筑",
-  "coloniestrivia.planner.remove": "移除"
+  "coloniestrivia.planner.remove": "移除",
+  "coloniestrivia.planner.help": "左键拖动平移·滚轮缩放·右键拖动选择目标"
 }

@@ -69,7 +69,7 @@ public final class MapIcons {
             return;
         }
         long gameTime = minecraft.level.getGameTime();
-        if (MapIconFilters.anyDecorationsEnabled()
+        if ((MapIconFilters.anyDecorationsEnabled() || BuildPlanner.isActive())
             && (gameTime - lastDecorationRequestTick >= DECORATION_REFRESH_TICKS
                 || decorationsRefreshRequested)) {
             decorationsRefreshRequested = false;
@@ -367,7 +367,7 @@ public final class MapIcons {
         graphics.fill(right - thickness, top, right, bottom, color);
     }
 
-    /** Huts whose icon centres lie inside the dragged screen rectangle. */
+    /** Visible planner markers whose icon centres lie inside the dragged screen rectangle. */
     public static List<MapIcon> plannerBuildingsInRect(
         MapScreen screen, double x0, double y0, double x1, double y1
     ) {
@@ -378,7 +378,7 @@ public final class MapIcons {
         List<MapIcon> result = new ArrayList<>();
         for (Placed icon : layout(view, screen.dimension())) {
             MapIcon marker = icon.marker();
-            if (marker.kind() != MapIcon.Kind.HUT || !BuildPlanner.isMarkerVisible(marker)) {
+            if (!BuildPlanner.isMarkerVisible(marker)) {
                 continue;
             }
             if (icon.x() >= x0 && icon.x() <= x1 && icon.y() >= y0 && icon.y() <= y1) {
@@ -572,16 +572,17 @@ public final class MapIcons {
         }
         if (BuildPlanner.isActive()) {
             float half = iconSize(view) / 2.0F;
-            List<Placed> plannerHuts = new ArrayList<>();
+            List<Placed> plannerMarkers = new ArrayList<>();
             for (MapIcon marker : icons) {
-                if (marker.kind() == MapIcon.Kind.HUT
-                    && marker.dimension().location().toString().equals(dimension)
+                if (marker.dimension().location().toString().equals(dimension)
                     && BuildPlanner.isMarkerVisible(marker)) {
-                    plannerHuts.add(place(view, marker, half));
+                    plannerMarkers.add(place(view, marker, half));
                 }
             }
-            plannerHuts.sort(hutOrder());
-            return List.copyOf(plannerHuts);
+            plannerMarkers.sort(Comparator
+                .comparingInt((Placed placed) -> plannerKindOrder(placed.marker().kind()))
+                .thenComparing(hutOrder()));
+            return List.copyOf(plannerMarkers);
         }
         boolean hutsVisible = MapIconFilters.showIcons(view.layer());
         float half = iconSize(view) / 2.0F;
@@ -664,6 +665,15 @@ public final class MapIcons {
             .thenComparing(Comparator.comparingInt(
                 (Placed placed) -> placed.marker().pos().getY()
             ).reversed());
+    }
+
+    private static int plannerKindOrder(MapIcon.Kind kind) {
+        return switch (kind) {
+            case DECORATION -> 0;
+            case FARM_FIELD -> 1;
+            case PLANTATION_FIELD -> 2;
+            case HUT -> 3;
+        };
     }
 
     /**

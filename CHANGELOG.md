@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.0 — 2026-12-23
+
+### 中文
+
+- 右侧选择面板紧贴屏幕右边缘（不再为 Diorama 右侧控件留出 80px 边距）；规划模式期间隐藏 Diorama 右下角的缩放、回到玩家、朝向、昼夜、切片、绘制/导出等按钮，并将它们移出可点击区域（包括直接按坐标绘制的图标）。
+- 恢复 Diorama 原生左键拖动平移和滚轮缩放；框选改为右键按下并拖动。滚轮在右侧面板内滚动列表，在其他区域缩放地图。底栏操作提示改为 `左键拖动平移·滚轮缩放·右键拖动选择目标`。
+- 建造模式改为按页签资格显示全部适用图标：小屋按原升级/父等级规则或维修差异判定；装饰按原生当前/下一等级蓝图主方块与无工单资格；种植园农田在维修页且无工单时显示；普通农田无升级/维修操作，不显示。忽略普通小屋三态、装饰开关、层筛选及重叠避让。
+- 维修页中的小屋资格新增服务端蓝图差异比较：新增 `RemoteRepairStatusRequestMessage` / `RemoteRepairStatusResponseMessage`，按 MineColonies Tweaks 市政厅“维修建筑”的算法对当前等级蓝图与真实服务端世界执行 `GET_RES_REQUIREMENTS`（`StructurePlacer`、无 DONT_TOUCH 排除）；无差异或加载失败的蓝图不显示该小屋。切换到维修页触发批量扫描并清空旧状态。
+- 部署模式改为只显示有卫兵相关工作分配的建筑（检查已分配市民的职业：`ranger`、`knight`、`marksman`、`huscarl`、`cavalry`、`druid`、`archertraining`、`combattraining`）；农田与装饰不显示，仍不提交部署动作。
+- 装饰资格蓝图探测在客户端异步读取（包路径按玩家 UUID 清理），结果按 pack/path 缓存；Build 模式会主动刷新装饰元数据，不受普通“装饰：开/关”限制。
+
+### English
+
+- Docked the right selection panel to the screen's right edge (no 80px right-side margin for Diorama controls). While planning, Diorama's right-bottom zoom/recenter/facing/day-night/slice/draw/export buttons are hidden and moved out of hit-testing, including icons Diorama draws directly from button positions.
+- Restored Diorama's normal left-drag panning and wheel zooming. Rectangle selection is now right-button drag. The wheel scrolls the right-hand list when over the panel and zooms the map elsewhere. Planner bottom help now reads "LMB drag: pan · Wheel: zoom · RMB drag: select targets".
+- Build mode now shows every eligible marker by page: huts via upgrade eligibility/blueprint repair differences; decorations via native current/next blueprint primary-block checks without active work orders; plantation fields on Repair when no work order exists; ordinary farm fields have no upgrade/repair action and stay hidden. Ordinary hut modes, decoration toggles, layer filtering and overlap hiding are ignored.
+- Repair eligibility for huts now uses a server-side blueprint-vs-world comparison. New `RemoteRepairStatusRequestMessage` / `ResponseMessage` mirror MineColonies Tweaks' town-hall Repair buildings scan: current-level blueprint, `LoadOnlyStructureHandler` + `StructurePlacer GET_RES_REQUIREMENTS`, increment predicate always false (no DONT_TOUCH exclusions); only buildings with positive required items are shown. Entering Repair triggers a batch scan and clears stale status.
+- Deploy mode now only shows buildings with assigned guard-related jobs (`ranger`, `knight`, `marksman`, `huscarl`, `cavalry`, `druid`, `archertraining`, `combattraining`). Farm fields and decorations stay hidden; no deployment action is sent.
+- Decoration eligibility probes blueprints asynchronously on the client (UUID-stripped pack path) and caches by pack/path; Build mode forces decoration metadata refresh regardless of the normal Decor toggle.
+
 ## 0.2.0 — 2026-12-23
 
 ### 中文

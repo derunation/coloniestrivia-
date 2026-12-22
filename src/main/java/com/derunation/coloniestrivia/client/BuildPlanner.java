@@ -1,22 +1,42 @@
 package com.derunation.coloniestrivia.client;
 
+import com.derunation.coloniestrivia.client.remote.RemoteBuildingData;
+import com.derunation.coloniestrivia.client.tooltip.DecorationTooltip;
 import com.derunation.coloniestrivia.client.tooltip.IconLookup;
+import com.derunation.coloniestrivia.client.tooltip.MapTooltips;
 import com.derunation.coloniestrivia.mixin.MapScreenAccessor;
+import com.ldtteam.structurize.blueprints.v1.Blueprint;
+import com.ldtteam.structurize.storage.StructurePacks;
+import com.minecolonies.api.blocks.ModBlocks;
+import com.minecolonies.api.colony.ICitizenDataView;
+import com.minecolonies.api.colony.IColonyManager;
+import com.minecolonies.api.colony.IColonyView;
 import com.minecolonies.api.colony.buildings.views.IBuildingView;
+import com.minecolonies.api.colony.jobs.IJobView;
+import com.minecolonies.api.colony.jobs.ModJobs;
+import com.minecolonies.api.colony.workorders.IWorkOrderView;
+import com.minecolonies.api.util.Utils;
+import com.derunation.coloniestrivia.network.RemoteDecorationsResponseMessage;
 import dev.diorama.MapScreen;
 import dev.diorama.render.MapViewport;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.Level;
 
 /**
  * The map's 建造 / 部署 planner overlay.
@@ -45,7 +65,6 @@ public final class BuildPlanner {
     private static final int MIN_PANEL_WIDTH = 132;
     private static final int MAX_PANEL_WIDTH = 232;
     private static final int PANEL_TOP = 44;
-    private static final int PANEL_RIGHT_MARGIN = 80;
     private static final int TAB_HEIGHT = 16;
     private static final int TAB_GAP = 3;
     private static final int SCROLLBAR_WIDTH = 4;
@@ -66,8 +85,8 @@ public final class BuildPlanner {
     private static Mode mode;
     private static Page page = Page.UPGRADE;
     private static MapScreen owner;
-    private static final Map<BlockPos, MapIcon> selected = new LinkedHashMap<>();
-    private static BlockPos focused;
+    private static final Map<MarkerKey, MapIcon> selected = new LinkedHashMap<>();
+    private static MarkerKey focused;
     private static int scrollOffset;
     private static boolean draggingScrollbar;
     private static boolean draggingSelection;
@@ -80,8 +99,26 @@ public final class BuildPlanner {
     private static boolean hoveredDelete;
     private static MapIcon hoveredMarker;
     private static final WeakHashMap<MapScreen, PlannerButtons> BUTTONS = new WeakHashMap<>();
+    private static final Map<DecorationKey, Boolean> DECORATION_ELIGIBLE = new ConcurrentHashMap<>();
+    private static final Set<DecorationKey> DECORATION_ELIGIBLE_PENDING = ConcurrentHashMap.newKeySet();
+    private static final Set<ResourceLocation> GUARD_JOBS = Set.of(
+        ModJobs.ARCHER_ID, ModJobs.KNIGHT_ID, ModJobs.MARKSMAN_ID, ModJobs.HUSCARL_ID,
+        ModJobs.CAVALRY_ID, ModJobs.DRUID_ID, ModJobs.ARCHER_TRAINING_ID, ModJobs.KNIGHT_TRAINING_ID
+    );
 
     private BuildPlanner() {
+    }
+
+    private record MarkerKey(MapIcon.Kind kind, BlockPos pos) {
+    }
+
+    private record DecorationKey(
+        ResourceKey<Level> dimension, BlockPos pos, String packName, String blueprintPath
+    ) {
+    }
+
+    private static MarkerKey keyOf(MapIcon marker) {
+        return new MarkerKey(marker.kind(), marker.pos());
     }
 
     private static final class PlannerButtons {
@@ -158,11 +195,11 @@ public final class BuildPlanner {
     }
 
     public static boolean isSelected(MapIcon marker) {
-        return marker != null && selected.containsKey(marker.pos());
+        return marker != null && selected.containsKey(keyOf(marker));
     }
 
     public static boolean isFocused(MapIcon marker) {
-        return marker != null && focused != null && focused.equals(marker.pos());
+        return marker != null && focused != null && focused.equals(keyOf(marker));
     }
 
     /**
@@ -170,14 +207,131 @@ public final class BuildPlanner {
      * action; 部署 (placeholder) exposes every colony hut and does not yet add another filter.
      */
     public static boolean isMarkerVisible(MapIcon marker) {
-        if (mode == null || marker == null || marker.kind() != MapIcon.Kind.HUT) {
+        if (mode == null || marker == null) {
             return false;
         }
         if (mode == Mode.DEPLOY) {
-            return true;
+            return marker.kind() == MapIcon.Kind.HUT && isGuardStaffed(IconLookup.building(marker));
         }
-        IBuildingView building = IconLookup.building(marker);
-        return page == Page.UPGRADE ? canUpgrade(building) : canRepair(building);
+        IColonyView colony = IconLookup.colony(marker);
+        if (colony == null) {
+            return false;
+        }
+        return switch (marker.kind()) {
+            case HUT -> {
+                IBuildingView building = IconLookup.building(marker);
+                yield page == Page.UPGRADE
+                    ? canUpgrade(building)
+                    : canRepair(building) && RemoteBuildingData.repairNeeded(marker.dimension(), marker.pos());
+            }
+            // Ordinary farm fields have no upgrade or repair action in WindowField.
+            case FARM_FIELD -> false;
+            // Plantation fields have a native Repair button (and no level/upgrade action).
+            case PLANTATION_FIELD -> page == Page.REPAIR && !hasWorkOrderAt(colony, marker.pos());
+            case DECORATION -> decorationEligible(marker, colony);
+        };
+    }
+
+    private static boolean isGuardStaffed(IBuildingView building) {
+        if (building == null || building.getColony() == null) {
+            return false;
+        }
+        IColonyView colony = building.getColony();
+        for (int citizenId : building.getAllAssignedCitizens()) {
+            ICitizenDataView citizen = colony.getCitizen(citizenId);
+            if (citizen == null) {
+                continue;
+            }
+            IJobView job = citizen.getJobView();
+            if (job != null && job.getEntry() != null && GUARD_JOBS.contains(job.getEntry().getKey())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasWorkOrderAt(IColonyView colony, BlockPos pos) {
+        for (IWorkOrderView order : colony.getWorkOrders()) {
+            if (order != null && pos.equals(order.getLocation())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Decorations are eligible for the native 建造 (next-level blueprint has a decoration
+     * placeholder primary block) or 维修 (current blueprint has one) button; an active work order
+     * at the controller hides both native buttons. Blueprint probing is async because it reads
+     * client structure-pack files, and the result is cached per pack/path.
+     */
+    private static boolean decorationEligible(MapIcon marker, IColonyView colony) {
+        RemoteDecorationsResponseMessage.DecorationData data =
+            RemoteBuildingData.decoration(marker.dimension(), marker.pos());
+        if (data == null || hasWorkOrderAt(colony, marker.pos())) {
+            return false;
+        }
+        String path = data.blueprintPath();
+        if (path == null || path.isEmpty()) {
+            return false;
+        }
+        if (page == Page.UPGRADE) {
+            int level = Utils.getBlueprintLevel(path);
+            if (level < 0) {
+                return false;
+            }
+            path = path.replace(level + ".blueprint", (level + 1) + ".blueprint");
+            if (path.equals(data.blueprintPath())) {
+                return false;
+            }
+        }
+        DecorationKey key = new DecorationKey(
+            marker.dimension(), marker.pos(), data.packName() == null ? "" : data.packName(), path
+        );
+        Boolean cached = DECORATION_ELIGIBLE.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        if (DECORATION_ELIGIBLE_PENDING.add(key)) {
+            loadDecorationEligibility(key);
+        }
+        return false;
+    }
+
+    private static void loadDecorationEligibility(DecorationKey key) {
+        try {
+            Minecraft minecraft = Minecraft.getInstance();
+            if (minecraft.level == null || minecraft.player == null) {
+                DECORATION_ELIGIBLE_PENDING.remove(key);
+                return;
+            }
+            String cleanedPack = key.packName().replace(minecraft.player.getUUID().toString(), "");
+            var meta = StructurePacks.getStructurePack(cleanedPack);
+            if (meta == null) {
+                DECORATION_ELIGIBLE.put(key, false);
+                DECORATION_ELIGIBLE_PENDING.remove(key);
+                return;
+            }
+            var future = StructurePacks.getBlueprintFuture(
+                cleanedPack, meta.getPath().resolve(key.blueprintPath()), minecraft.level.registryAccess()
+            );
+            future.whenComplete((blueprint, error) -> {
+                boolean eligible = false;
+                try {
+                    if (error == null && blueprint != null) {
+                        var state = blueprint.getBlockState(blueprint.getPrimaryBlockOffset());
+                        eligible = state != null && state.getBlock() == ModBlocks.blockDecorationPlaceholder;
+                    }
+                } catch (Throwable ignored) {
+                    eligible = false;
+                }
+                DECORATION_ELIGIBLE.put(key, eligible);
+                DECORATION_ELIGIBLE_PENDING.remove(key);
+            });
+        } catch (Throwable throwable) {
+            DECORATION_ELIGIBLE.put(key, false);
+            DECORATION_ELIGIBLE_PENDING.remove(key);
+        }
     }
 
     private static boolean canUpgrade(IBuildingView building) {
@@ -204,6 +358,30 @@ public final class BuildPlanner {
             && !building.hasWorkOrder() && !building.isDeconstructed();
     }
 
+    /**
+     * The server-side blueprint comparison for the 维修 page is only meaningful for buildings
+     * that are built and currently idle. Send each candidate once when the page is opened; the
+     * response marks positions whose current blueprint differs from the real server world.
+     */
+    private static void requestRepairScan() {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level == null) {
+            return;
+        }
+        Set<BlockPos> positions = new LinkedHashSet<>();
+        for (IColonyView colony : IColonyManager.getInstance().getColonyViews(minecraft.level)) {
+            if (colony.getClientBuildingManager() == null) {
+                continue;
+            }
+            for (IBuildingView building : colony.getClientBuildingManager().getBuildings().values()) {
+                if (building.getBuildingLevel() > 0 && !building.hasWorkOrder() && !building.isDeconstructed()) {
+                    positions.add(building.getID().immutable());
+                }
+            }
+        }
+        RemoteBuildingData.requestRepairStatus(minecraft.level.dimension(), new ArrayList<>(positions));
+    }
+
     private static void enter(MapScreen screen, Mode newMode) {
         mode = newMode;
         owner = screen;
@@ -213,6 +391,10 @@ public final class BuildPlanner {
         draggingSelection = false;
         capturedPress = false;
         HutPicker.close();
+        if (newMode == Mode.BUILD) {
+            // Build mode must not depend on the ordinary decoration on/off filter for metadata.
+            MapIcons.requestDecorationsRefresh();
+        }
     }
 
     private static void exit() {
@@ -253,9 +435,10 @@ public final class BuildPlanner {
         if (!isMarkerVisible(marker)) {
             return;
         }
-        if (selected.remove(marker.pos()) == null) {
-            selected.put(marker.pos(), marker);
-        } else if (marker.pos().equals(focused)) {
+        MarkerKey key = keyOf(marker);
+        if (selected.remove(key) == null) {
+            selected.put(key, marker);
+        } else if (key.equals(focused)) {
             focused = null;
         }
         clampScroll();
@@ -274,6 +457,23 @@ public final class BuildPlanner {
     }
 
     private static Component labelFor(MapIcon marker) {
+        if (marker.kind() == MapIcon.Kind.DECORATION) {
+            return DecorationTooltip.title(marker);
+        }
+        if (marker.kind() == MapIcon.Kind.FARM_FIELD || marker.kind() == MapIcon.Kind.PLANTATION_FIELD) {
+            List<Component> lines = MapTooltips.linesFor(marker);
+            if (!lines.isEmpty()) {
+                net.minecraft.network.chat.MutableComponent label = Component.empty();
+                for (int i = 0; i < lines.size(); i++) {
+                    if (i > 0) {
+                        label.append(Component.translatable("coloniestrivia.tooltip.separator"));
+                    }
+                    label.append(lines.get(i));
+                }
+                return label;
+            }
+            return marker.icon().getHoverName();
+        }
         IBuildingView building = IconLookup.building(marker);
         if (building != null && building.getBuildingType() != null) {
             return Component.translatable(
@@ -303,7 +503,7 @@ public final class BuildPlanner {
         int maxWidth = Math.max(100, screen.width - 8);
         int width = Math.min(Math.min(MAX_PANEL_WIDTH, maxWidth), Math.max(MIN_PANEL_WIDTH, desired));
         int height = PADDING * 2 + tabsHeight + bodyHeight;
-        int x = Math.max(4, screen.width - PANEL_RIGHT_MARGIN - width);
+        int x = Math.max(4, screen.width - width); // dock to the right edge
         int y = PANEL_TOP;
         if (y + height > screen.height - 14) {
             y = Math.max(18, screen.height - 14 - height);
@@ -475,6 +675,9 @@ public final class BuildPlanner {
                         if (clicked != page) {
                             page = clicked;
                             clearSelection();
+                            if (page == Page.REPAIR) {
+                                requestRepairScan();
+                            }
                         }
                         return true;
                     }
@@ -487,13 +690,14 @@ public final class BuildPlanner {
                 int index = entryAt(layout, entries, mouseX, mouseY);
                 if (index >= 0) {
                     if (overDelete(layout, index, mouseX, mouseY)) {
-                        selected.remove(entries.get(index).pos());
-                        if (entries.get(index).pos().equals(focused)) {
+                        MapIcon removed = entries.get(index);
+                        selected.remove(keyOf(removed));
+                        if (keyOf(removed).equals(focused)) {
                             focused = null;
                         }
                         clampScroll();
                     } else {
-                        focused = entries.get(index).pos();
+                        focused = keyOf(entries.get(index));
                     }
                 }
             }
@@ -508,11 +712,16 @@ public final class BuildPlanner {
         }
         if (button == 0) {
             MapIcon icon = MapIcons.iconAt(screen, (int) mouseX, (int) mouseY);
-            if (icon != null && icon.kind() == MapIcon.Kind.HUT && isMarkerVisible(icon)) {
+            if (icon != null && isMarkerVisible(icon)) {
                 toggleSelected(icon);
                 capturedPress = true;
                 return true;
             }
+            // No visible icon: let Diorama handle left-button map panning normally.
+            capturedPress = false;
+            return false;
+        }
+        if (button == 2) {
             draggingSelection = true;
             capturedPress = true;
             dragStartX = mouseX;
@@ -535,7 +744,7 @@ public final class BuildPlanner {
             scrollFromMouse(layout, entries, mouseY);
             return true;
         }
-        if (draggingSelection && button == 0) {
+        if (draggingSelection && button == 2) {
             dragCurrentX = mouseX;
             dragCurrentY = mouseY;
             return true;
@@ -551,7 +760,7 @@ public final class BuildPlanner {
             draggingScrollbar = false;
             return true;
         }
-        if (draggingSelection && button == 0) {
+        if (draggingSelection && button == 2) {
             dragCurrentX = mouseX;
             dragCurrentY = mouseY;
             draggingSelection = false;
@@ -576,7 +785,7 @@ public final class BuildPlanner {
         }
         boolean changed = false;
         for (MapIcon marker : MapIcons.plannerBuildingsInRect(screen, x0, y0, x1, y1)) {
-            if (selected.putIfAbsent(marker.pos(), marker) == null) {
+            if (selected.putIfAbsent(keyOf(marker), marker) == null) {
                 changed = true;
             }
         }
@@ -593,11 +802,14 @@ public final class BuildPlanner {
         }
         List<MapIcon> entries = currentEntries();
         MenuLayout layout = menuLayout(screen, entries);
-        if (inside(layout, mouseX, mouseY) && scrollY != 0.0D && scrollable(entries, layout)) {
-            scrollOffset = Math.max(0, Math.min(maxScroll(entries, layout),
-                scrollOffset + (scrollY > 0.0D ? -1 : 1)));
+        if (inside(layout, mouseX, mouseY)) {
+            if (scrollY != 0.0D && scrollable(entries, layout)) {
+                scrollOffset = Math.max(0, Math.min(maxScroll(entries, layout),
+                    scrollOffset + (scrollY > 0.0D ? -1 : 1)));
+            }
+            return true; // wheel over the panel scrolls the list, not the map behind it
         }
-        return true; // block map zoom/scroll while the planner is active
+        return false; // elsewhere restore Diorama's wheel zoom
     }
 
     public static boolean handleEscape(int key) {
@@ -651,6 +863,12 @@ public final class BuildPlanner {
             } else {
                 updateHover(screen, mouseX, mouseY);
                 renderMenu(screen, graphics, mouseX, mouseY);
+                Font font = Minecraft.getInstance().font;
+                String help = Component.translatable("coloniestrivia.planner.help").getString();
+                int helpRight = Math.min(screen.width, 6 + font.width(help) + 6);
+                // Cover Diorama's normal bottom-left help while the planner owns map drag/wheel.
+                graphics.fill(0, screen.height - 14, helpRight, screen.height, 0x90000000);
+                graphics.drawString(font, help, 6, screen.height - 11, -3616550, false);
             }
         }
         graphics.flush();

@@ -14,6 +14,8 @@ import com.derunation.coloniestrivia.network.RemotePlantationFieldRequestMessage
 import com.derunation.coloniestrivia.network.RemotePlantationFieldResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteFarmFieldRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteFarmFieldResponseMessage;
+import com.derunation.coloniestrivia.network.RemoteRepairStatusRequestMessage;
+import com.derunation.coloniestrivia.network.RemoteRepairStatusResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteSlotsRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteSlotsResponseMessage;
 import com.ldtteam.blockui.BOScreen;
@@ -29,6 +31,8 @@ import com.minecolonies.core.tileentities.TileEntityScarecrow;
 import dev.diorama.MapScreen;
 import java.util.List;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.client.Minecraft;
@@ -50,6 +54,10 @@ public final class RemoteBuildingData {
     private static int pendingFarmFieldRequest = -1;
     private static MapIcon pendingFarmFieldMarker;
     private static final Map<FieldKey, String> FARM_FIELD_BIOMES = new ConcurrentHashMap<>();
+    private static final Map<RepairKey, Boolean> REPAIR_NEEDED = new ConcurrentHashMap<>();
+    private static int pendingRepairRequest = -1;
+    private static ResourceKey<Level> pendingRepairDimension;
+    private static List<BlockPos> pendingRepairPositions = List.of();
 
     private RemoteBuildingData() {
     }
@@ -198,6 +206,49 @@ public final class RemoteBuildingData {
     }
 
     private record FieldKey(ResourceKey<Level> dimension, BlockPos pos) {
+    }
+
+    private record RepairKey(ResourceKey<Level> dimension, BlockPos pos) {
+    }
+
+    public static boolean repairNeeded(ResourceKey<Level> dimension, BlockPos pos) {
+        return Boolean.TRUE.equals(REPAIR_NEEDED.get(new RepairKey(dimension, pos)));
+    }
+
+    public static void requestRepairStatus(ResourceKey<Level> dimension, List<BlockPos> positions) {
+        REPAIR_NEEDED.clear();
+        pendingRepairRequest = -1;
+        pendingRepairPositions = List.of();
+        pendingRepairDimension = dimension;
+        if (positions.isEmpty()) {
+            return;
+        }
+        int requestId = NEXT_REQUEST.incrementAndGet();
+        pendingRepairRequest = requestId;
+        pendingRepairDimension = dimension;
+        pendingRepairPositions = List.copyOf(positions);
+        try {
+            new RemoteRepairStatusRequestMessage(requestId, positions).sendToServer();
+        } catch (RuntimeException exception) {
+            pendingRepairRequest = -1;
+            pendingRepairPositions = List.of();
+            ColoniesTrivia.LOGGER.warn("Could not request remote repair status", exception);
+        }
+    }
+
+    public static void handleRepairStatus(RemoteRepairStatusResponseMessage response) {
+        if (response.requestId() != pendingRepairRequest || pendingRepairDimension == null) {
+            return;
+        }
+        ResourceKey<Level> dimension = pendingRepairDimension;
+        List<BlockPos> requested = pendingRepairPositions;
+        pendingRepairRequest = -1;
+        pendingRepairPositions = List.of();
+        pendingRepairDimension = null;
+        Set<BlockPos> needing = new HashSet<>(response.needingRepair());
+        for (BlockPos pos : requested) {
+            REPAIR_NEEDED.put(new RepairKey(dimension, pos), needing.contains(pos));
+        }
     }
 
     public static String farmFieldBiome(ResourceKey<Level> dimension, BlockPos pos) {

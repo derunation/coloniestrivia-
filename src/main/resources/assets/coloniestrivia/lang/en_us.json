@@ -27,5 +27,6 @@
   "coloniestrivia.planner.upgrade": "Upgrade",
   "coloniestrivia.planner.repair": "Repair",
   "coloniestrivia.planner.empty": "No buildings selected",
-  "coloniestrivia.planner.remove": "Remove"
+  "coloniestrivia.planner.remove": "Remove",
+  "coloniestrivia.planner.help": "LMB drag: pan · Wheel: zoom · RMB drag: select targets"
 }

@@ -19,10 +19,12 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.EntityType;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
@@ -34,6 +36,25 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(value = MapScreen.class, remap = false)
 public abstract class MapScreenMixin {
+    @Shadow
+    private Button export;
+    @Shadow
+    private Button zoomIn;
+    @Shadow
+    private Button zoomOut;
+    @Shadow
+    private Button recenter;
+    @Shadow
+    private Button facingButton;
+    @Shadow
+    private Button dayNightButton;
+    @Shadow
+    private Button sliceUp;
+    @Shadow
+    private Button sliceDown;
+    @Shadow
+    private Button drawButton;
+
     @Inject(
         method = "render",
         at = @At(
@@ -294,5 +315,24 @@ public abstract class MapScreenMixin {
     @Inject(method = "removed", at = @At("TAIL"), remap = false)
     private void coloniestrivia$clearPlanner(CallbackInfo ci) {
         BuildPlanner.reset();
+    }
+
+    /**
+     * While the planner owns the right edge, hide Diorama's right-side buttons (and move them
+     * off-screen because Diorama draws the recenter player marker, slice carets and the pencil
+     * icon directly from their positions even when the widget itself is hidden).
+     */
+    @Inject(method = "placeControls", at = @At("TAIL"), remap = false)
+    private void coloniestrivia$hideRightControlsInPlanner(CallbackInfo ci) {
+        if (!BuildPlanner.isActive()) {
+            return;
+        }
+        for (Button button : List.of(
+            this.export, this.zoomIn, this.zoomOut, this.recenter, this.facingButton,
+            this.dayNightButton, this.sliceUp, this.sliceDown, this.drawButton
+        )) {
+            button.visible = false;
+            button.setPosition(-1000, -1000);
+        }
     }
 }
