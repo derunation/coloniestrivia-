@@ -1,6 +1,7 @@
 package com.derunation.coloniestrivia.client.tooltip;
 
 import com.derunation.coloniestrivia.client.MapIcon;
+import com.derunation.coloniestrivia.api.FieldCropIcons;
 import com.minecolonies.api.colony.buildingextensions.plantation.IPlantationModule;
 import com.minecolonies.core.colony.buildingextensions.FarmField;
 import com.minecolonies.core.colony.buildingextensions.PlantationField;
@@ -28,7 +29,8 @@ public final class FieldCropTooltip implements IconTooltipProvider {
                 if (seed.isEmpty()) {
                     continue;
                 }
-                Component crop = seed.getHoverName();
+                ItemStack display = FieldCropIcons.resolveCropFromSeed(seed);
+                Component crop = (display.isEmpty() ? seed : display).getHoverName();
                 if (seen.add(crop.getString())) {
                     crops.add(crop);
                 }

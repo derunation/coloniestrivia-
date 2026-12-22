@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.3 — 2026-12-22
+
+### 中文
+
+- 农田与种植园农田图标改为当前作物，而不是固定显示 Scarecrow / Plantation Field 方块物品。普通农田每次图标刷新读取 live `FarmField#getSeed()`，种植园农田读取 `IPlantationModule#getItem()`，因此 Pathfinding Edition（Colony Pathing Edition）的季节轮作会在当前季种子变化后自动更新图标；没有作物时才回退原方块图标。
+- 新增公开可扩展 API：`com.derunation.coloniestrivia.api.FieldCropIcons` / `FieldCropIconProvider` / `FieldCropIconContext`。其它模组可注册自定义 provider 并设置优先级（越大越先执行，空返回表示继续回退）。内置 `resolveCropFromSeed` 支持 MineColonies `ItemCrop`，并按 `xxx_seeds → xxx` 通用规则映射原版及大量模组作物（如小麦、甜菜根、西瓜、南瓜、火把花等），额外处理 `pitcher_pod → pitcher_plant`；映射不到时显示种子。
+- `FieldCropTooltip` 的普通农田名称同步显示解析后的作物名（例如小麦），与图标一致。
+- 修复远离农田时“设置作物”界面的气候读取：Pathfinding Edition 的 `WindowCropRotation.addSeed()` 直接调用 `Minecraft.level.getBiome(fieldPos)`，绕过 `WindowField`，所以旧的仅重定向 `WindowField` 的 Mixin 无法影响轮作选种窗口。0.1.3 改用 `LevelReaderBiomeMixin` 在 `LevelReader#getBiome(BlockPos)` 入口为**未加载客户端区块**的缓存农田位置返回服务端同步的真实 `Holder<Biome>`；已加载区块完全走原逻辑。该入口覆盖 `WindowField`、Pathfinding Edition 的轮作选种窗口以及其它调用方，使生物群系、温度、湿度、气候标签和 `ItemCrop.canBePlantedIn` 判定在远处与近处一致。
+
+### English
+
+- Farm and plantation field icons now show the current crop instead of the fixed Scarecrow / Plantation Field block item. Farm fields read live `FarmField#getSeed()` on each icon refresh and plantation fields read `IPlantationModule#getItem()`, so Pathfinding Edition (Colony Pathing Edition) seasonal rotation updates the icon automatically when the current-season seed changes. The original block icon is used only when no crop is set.
+- Added a public extension API: `com.derunation.coloniestrivia.api.FieldCropIcons` / `FieldCropIconProvider` / `FieldCropIconContext`. Other mods can register custom providers with priorities (higher runs first; an empty stack defers to the next provider). The built-in `resolveCropFromSeed` handles MineColonies `ItemCrop`, maps `xxx_seeds → xxx` in the same namespace for vanilla and many modded crops (wheat, beetroot, melon, pumpkin, torchflower, etc.), explicitly maps `pitcher_pod → pitcher_plant`, and falls back to the seed stack when no produce item can be found.
+- `FieldCropTooltip` now shows the resolved crop name for farm fields (e.g. Wheat) so the text matches the icon.
+- Fixed climate data for setting crops at far-away fields. Pathfinding Edition's `WindowCropRotation.addSeed()` calls `Minecraft.level.getBiome(fieldPos)` directly and bypasses `WindowField`, so the old WindowField-only redirect could not affect the rotation picker. 0.1.3 uses `LevelReaderBiomeMixin` at `LevelReader#getBiome(BlockPos)` to return the server-sent real `Holder<Biome>` for cached field positions whose client chunk is not loaded; loaded chunks keep the original client logic. This covers `WindowField`, Pathfinding Edition's rotation seed picker and other callers, restoring biome, temperature, humidity, climate tags and `ItemCrop.canBePlantedIn` behaviour at distance.
+
 ## 0.1.2 — 2026-12-22
 
 ### 中文

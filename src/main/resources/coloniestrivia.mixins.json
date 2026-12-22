@@ -20,7 +20,7 @@
     "TileEntityScarecrowAccessor",
     "WindowBuildBuildingMixin",
     "WindowBuildDecorationMixin",
-    "WindowFieldMixin",
+    "LevelReaderBiomeMixin",
     "WindowHutAllInventoryMixin"
   ],
   "injectors": {

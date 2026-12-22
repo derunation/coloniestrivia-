@@ -3,6 +3,8 @@ package com.derunation.coloniestrivia.client;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.derunation.coloniestrivia.ColoniesTrivia;
 import com.derunation.coloniestrivia.TriviaConfig;
+import com.derunation.coloniestrivia.api.FieldCropIconContext;
+import com.derunation.coloniestrivia.api.FieldCropIcons;
 import com.derunation.coloniestrivia.client.remote.RemoteBuildingData;
 import com.derunation.coloniestrivia.client.tooltip.IconLookup;
 import com.derunation.coloniestrivia.mixin.TileEntityScarecrowAccessor;
@@ -164,11 +166,18 @@ public final class MapIcons {
             if (!(extension instanceof FarmField field)) {
                 continue;
             }
-            // The field's "hut icon" is the MineColonies Field item (the scarecrow block item).
-            if (ModBlocks.blockScarecrow == null) {
-                continue;
+            ItemStack icon = FieldCropIcons.resolve(
+                new FieldCropIconContext(
+                    FieldCropIconContext.Kind.FARM, colony, field.getPosition(), List.of(field)
+                )
+            );
+            if (icon.isEmpty()) {
+                // Empty field: use the MineColonies Field block item as before.
+                if (ModBlocks.blockScarecrow == null) {
+                    continue;
+                }
+                icon = new ItemStack(ModBlocks.blockScarecrow.asItem());
             }
-            ItemStack icon = new ItemStack(ModBlocks.blockScarecrow.asItem());
             if (icon.isEmpty()) {
                 continue;
             }
@@ -178,9 +187,6 @@ public final class MapIcons {
     }
 
     private static void collectPlantationFields(IColonyView colony, List<MapIcon> result) {
-        if (ModBlocks.blockPlantationField == null) {
-            return;
-        }
         Map<BlockPos, List<PlantationField>> byPosition = new LinkedHashMap<>();
         for (IBuildingExtension extension : colony.getClientBuildingManager().getBuildingExtensions(
             candidate -> candidate instanceof PlantationField)) {
@@ -195,7 +201,14 @@ public final class MapIcons {
             byPosition.computeIfAbsent(field.getPosition(), key -> new ArrayList<>()).add(field);
         }
         for (Map.Entry<BlockPos, List<PlantationField>> entry : byPosition.entrySet()) {
-            ItemStack icon = new ItemStack(ModBlocks.blockPlantationField.asItem());
+            ItemStack icon = FieldCropIcons.resolve(
+                new FieldCropIconContext(
+                    FieldCropIconContext.Kind.PLANTATION, colony, entry.getKey(), entry.getValue()
+                )
+            );
+            if (icon.isEmpty() && ModBlocks.blockPlantationField != null) {
+                icon = new ItemStack(ModBlocks.blockPlantationField.asItem());
+            }
             if (icon.isEmpty()) {
                 continue;
             }
