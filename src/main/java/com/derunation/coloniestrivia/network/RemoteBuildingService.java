@@ -18,6 +18,8 @@ import com.minecolonies.api.tileentities.AbstractTileEntityRack;
 import com.minecolonies.api.util.IItemHandlerCapProvider;
 import com.minecolonies.api.util.LoadOnlyStructureHandler;
 import com.minecolonies.core.tileentities.TileEntityRack;
+import com.minecolonies.core.tileentities.TileEntityDecorationController;
+import com.minecolonies.core.tileentities.TileEntityPlantationField;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -291,23 +293,45 @@ public final class RemoteBuildingService {
                     continue;
                 }
                 IBuilding building = colony.getServerBuildingManager().getBuilding(pos);
-                if (building == null || building.getBuildingLevel() <= 0) {
+                if (building != null) {
+                    if (building.getBuildingLevel() <= 0) {
+                        continue;
+                    }
+                    String path = building.getBlueprintPath();
+                    if (path == null || path.isEmpty()) {
+                        continue;
+                    }
+                    String stripped = path.replace(".blueprint", "");
+                    if (stripped.isEmpty()) {
+                        continue;
+                    }
+                    String name = stripped.substring(0, stripped.length() - 1) + building.getBuildingLevel() + ".blueprint";
+                    String style = building.getStructurePack();
+                    if (style == null || style.isEmpty()) {
+                        continue;
+                    }
+                    targets.add(new RepairTarget(pos.immutable(), style, name, building.getRotationMirror()));
                     continue;
                 }
-                String path = building.getBlueprintPath();
-                if (path == null || path.isEmpty()) {
-                    continue;
+                // Plantation fields and decorations do not have an IBuilding server entry; compare
+                // their current blueprint from the block entity instead.
+                ensureChunk(world, pos);
+                var blockEntity = world.getBlockEntity(pos);
+                if (blockEntity instanceof TileEntityPlantationField field) {
+                    String pack = field.getPackName();
+                    String path = field.getBlueprintPath();
+                    if (pack != null && !pack.isEmpty() && path != null && !path.isEmpty()) {
+                        targets.add(new RepairTarget(pos.immutable(), pack, path,
+                            field.getRotationMirror() == null ? RotationMirror.NONE : field.getRotationMirror()));
+                    }
+                } else if (blockEntity instanceof TileEntityDecorationController decoration) {
+                    String pack = decoration.getPackName();
+                    String path = decoration.getBlueprintPath();
+                    if (pack != null && !pack.isEmpty() && path != null && !path.isEmpty()) {
+                        targets.add(new RepairTarget(pos.immutable(), pack, path,
+                            decoration.getRotationMirror() == null ? RotationMirror.NONE : decoration.getRotationMirror()));
+                    }
                 }
-                String stripped = path.replace(".blueprint", "");
-                if (stripped.isEmpty()) {
-                    continue;
-                }
-                String name = stripped.substring(0, stripped.length() - 1) + building.getBuildingLevel() + ".blueprint";
-                String style = building.getStructurePack();
-                if (style == null || style.isEmpty()) {
-                    continue;
-                }
-                targets.add(new RepairTarget(pos.immutable(), building, style, name));
             } catch (Throwable throwable) {
                 ColoniesTrivia.LOGGER.warn("Could not prepare repair check for building at {}", pos, throwable);
             }
@@ -327,7 +351,7 @@ public final class RemoteBuildingService {
                 future.whenCompleteAsync((blueprint, error) -> {
                     try {
                         if (error == null && blueprint != null
-                            && computeRepairNeeded(world, target.building(), blueprint)) {
+                            && computeRepairNeeded(world, target.pos(), target.rotation(), blueprint)) {
                             needingRepair.add(target.pos());
                         }
                     } catch (Throwable throwable) {
@@ -347,13 +371,14 @@ public final class RemoteBuildingService {
         }
     }
 
-    private record RepairTarget(BlockPos pos, IBuilding building, String style, String name) {
+    private record RepairTarget(BlockPos pos, String style, String name, RotationMirror rotation) {
     }
 
-    private static boolean computeRepairNeeded(ServerLevel world, IBuilding building, Blueprint blueprint) {
-        BlockPos center = building.getID();
+    private static boolean computeRepairNeeded(
+        ServerLevel world, BlockPos center, RotationMirror rotation, Blueprint blueprint
+    ) {
         ensureChunk(world, center);
-        blueprint.setRotationMirror(building.getRotationMirror(), world);
+        blueprint.setRotationMirror(rotation == null ? RotationMirror.NONE : rotation, world);
         int extentX = 0;
         int extentZ = 0;
         for (BlockPos offset : blueprint.getBlockInfoAsMap().keySet()) {

@@ -355,10 +355,12 @@ public final class MapIcons {
     }
 
     private static void drawPlannerSelectionFrame(GuiGraphics graphics, Placed icon, boolean focused) {
-        int left = (int) Math.floor(icon.x() - icon.half()) - 3;
-        int top = (int) Math.floor(icon.y() - icon.half()) - 3;
-        int right = (int) Math.ceil(icon.x() + icon.half()) + 3;
-        int bottom = (int) Math.ceil(icon.y() + icon.half()) + 3;
+        // The hover frame's outer edge is at floor/ceil(half) +/- 2 with a 1px gold border.
+        // Keep the blue selection frame inside that gold border (gold size stays unchanged).
+        int left = (int) Math.floor(icon.x() - icon.half()) - 1;
+        int top = (int) Math.floor(icon.y() - icon.half()) - 1;
+        int right = (int) Math.ceil(icon.x() + icon.half()) + 1;
+        int bottom = (int) Math.ceil(icon.y() + icon.half()) + 1;
         int thickness = focused ? 2 : 1;
         int color = focused ? 0xFF8FE4FF : 0xFF2F9BFF;
         graphics.fill(left, top, right, top + thickness, color);

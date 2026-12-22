@@ -1,6 +1,7 @@
 package com.derunation.coloniestrivia.client.remote;
 
 import com.derunation.coloniestrivia.ColoniesTrivia;
+import com.derunation.coloniestrivia.client.BuildPlanner;
 import com.derunation.coloniestrivia.client.MapIcon;
 import com.derunation.coloniestrivia.client.MapIcons;
 import com.derunation.coloniestrivia.mixin.TileEntityPlantationFieldAccessor;
@@ -200,6 +201,7 @@ public final class RemoteBuildingData {
             new DecorationKey(response.dimension(), response.colonyId()),
             List.copyOf(response.decorations())
         );
+        BuildPlanner.onDecorationsUpdated();
     }
 
     private record DecorationKey(ResourceKey<Level> dimension, int colonyId) {

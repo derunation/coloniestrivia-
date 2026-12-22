@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.2.2 — 2026-12-23
+
+### 中文
+
+- 地图主界面只保留一个 **规划** 按钮；进入规划状态后按钮行变为 **升级 / 维修 / 部署 / 雇佣 / 住房** 五个同级模式（默认升级，ESC 退出）。原建造模式内部的升级/维修页签取消。
+- 选中图标的蓝色边框改画在悬停金色边框内侧（金色边框尺寸不变）；底栏全宽覆盖 Diorama 原生操作提示，并加入 `ESC退出`。
+- 右侧选中条目悬停时，在红色 `×` 左侧新增绿色 `→` 按钮：升级/维修打开 `WindowBuildBuilding`（装饰/种植园农田打开对应页面），部署打开 `SettingsModuleView` 设置页（无设置模块回退主界面），雇佣打开 `WindowHireWorker`，住房打开 `WindowAssignCitizen`。
+- 新增 **雇佣** 模式：显示有工人/分配容量且尚未达到上限的小屋。右侧顶部 3 个按钮 默认/自动/手动 对所有已选建筑的有容量 `IAssignmentModuleView` 批量设置 `HiringMode`。
+- 新增 **住房** 模式：显示所有 `LivingBuildingView` 住宅。右侧顶部 4 个按钮 默认/自动/手动/锁定 对所有已选住宅调用 `LivingBuildingView#setHiringMode` 批量设置。
+- 小屋维修的蓝图差异判定（Tweaks 市政厅维修算法）扩展到 **装饰** 和 **种植园农田**：服务端按各自当前蓝图、旋转与实际世界做无 DONT_TOUCH 的 `GET_RES_REQUIREMENTS`，无差异时在维修模式隐藏；进入维修模式/装饰元数据到达后重新扫描。普通农田仍无维修/升级操作。
+- 部署模式只显示有卫兵相关工作分配的建筑，并显式排除练兵场（`ModBuildings.barracks`）和靶场（`ModBuildings.archery`）；训练职业不再纳入守卫工作判定。
+- 建造（升级/维修）模式下，所有己方可用图标（小屋、装饰、符合资格的农田）按当前模式资格显示，忽略普通筛选与重叠避让；部署/雇佣/住房各自按本模式条件控制显隐。
+
+### English
+
+- The main map now shows one **Plan** button. Entering planning shows five sibling modes **Upgrade / Repair / Deploy / Hire / Housing** (Upgrade default, ESC exits); the old in-build Upgrade/Repair tabs are removed.
+- Blue selection frames now draw inside the gold hover frame (gold frame size unchanged). The bottom bar covers Diorama's native help full-width and adds `ESC to exit`.
+- On a hovered right-hand row a green `→` button appears left of the red `×`: Upgrade/Repair opens `WindowBuildBuilding` (decorations/plantation fields open their corresponding page), Deploy opens the `SettingsModuleView` page (falling back to the main building GUI), Hire opens `WindowHireWorker`, Housing opens `WindowAssignCitizen`.
+- Added **Hire** mode: huts with worker/assignment capacity and assigned count below capacity. Three top buttons Default/Auto/Manual apply `HiringMode` to every capacity-bearing `IAssignmentModuleView` of all selected buildings.
+- Added **Housing** mode: all `LivingBuildingView` residences. Four top buttons Default/Auto/Manual/Locked batch-set housing mode through `LivingBuildingView#setHiringMode`.
+- Extended the hut blueprint-difference repair check (MineColonies Tweaks town-hall algorithm) to **decorations** and **plantation fields**: the server runs a no-DONT_TOUCH `GET_RES_REQUIREMENTS` against each current blueprint/rotation and hides entries with no differences. Repair mode re-scans on entry and when decoration metadata arrives. Ordinary farm fields still have no repair/upgrade action.
+- Deploy mode now excludes training buildings explicitly (`ModBuildings.barracks`, `ModBuildings.archery`); training jobs are no longer counted as guard work.
+- Build (Upgrade/Repair) mode governs visibility for all eligible mod icons (huts, eligible decorations/plantation fields), ignoring ordinary filters/overlap hiding; Deploy/Hire/Housing each follow their own mode filter.
+
 ## 0.2.1 — 2026-12-23
 
 ### 中文

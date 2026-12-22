@@ -23,10 +23,17 @@
   "coloniestrivia.map.decorations.off": "Decor: Off",
   "coloniestrivia.picker.title": "Choose a building",
   "coloniestrivia.map.build": "Build",
+  "coloniestrivia.map.plan": "Plan",
   "coloniestrivia.map.deploy": "Deploy",
   "coloniestrivia.planner.upgrade": "Upgrade",
   "coloniestrivia.planner.repair": "Repair",
   "coloniestrivia.planner.empty": "No buildings selected",
   "coloniestrivia.planner.remove": "Remove",
-  "coloniestrivia.planner.help": "LMB drag: pan · Wheel: zoom · RMB drag: select targets"
+  "coloniestrivia.planner.hire": "Hire",
+  "coloniestrivia.planner.housing": "Housing",
+  "coloniestrivia.hiring.default": "Default",
+  "coloniestrivia.hiring.auto": "Auto",
+  "coloniestrivia.hiring.manual": "Manual",
+  "coloniestrivia.hiring.locked": "Locked",
+  "coloniestrivia.planner.help": "LMB drag: pan · Wheel: zoom · RMB drag: select targets · ESC to exit"
 }
