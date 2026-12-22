@@ -71,7 +71,8 @@ public final class MapIcons {
             return;
         }
         long gameTime = minecraft.level.getGameTime();
-        if ((MapIconFilters.anyDecorationsEnabled() || BuildPlanner.isActive())
+        if ((MapIconFilters.anyDecorationsEnabled() || BuildPlanner.isActive()
+            || BuildPlanner.hasPendingDecorationUpgrades())
             && (gameTime - lastDecorationRequestTick >= DECORATION_REFRESH_TICKS
                 || decorationsRefreshRequested)) {
             decorationsRefreshRequested = false;
@@ -325,6 +326,11 @@ public final class MapIcons {
         try {
             for (Placed icon : placed) {
                 if (isVisible(icon, view)) {
+                    if (HiddenIcons.isHidden(icon.marker())
+                        && MapIconFilters.iconMode(view.layer()) == MapIconFilters.IconMode.FULL
+                        && !BuildPlanner.isSelected(icon.marker())) {
+                        drawHiddenBackground(graphics, icon);
+                    }
                     drawIcon(graphics, scale, icon);
                 }
             }
@@ -369,6 +375,15 @@ public final class MapIcons {
         graphics.fill(left, bottom - thickness, right, bottom, color);
         graphics.fill(left, top, left + thickness, bottom, color);
         graphics.fill(right - thickness, top, right, bottom, color);
+    }
+
+    /** In planner "Icons: Full" mode a hidden-but-shown marker gets a red translucent backdrop. */
+    private static void drawHiddenBackground(GuiGraphics graphics, Placed icon) {
+        int left = (int) Math.floor(icon.x() - icon.half()) - 3;
+        int top = (int) Math.floor(icon.y() - icon.half()) - 3;
+        int right = (int) Math.ceil(icon.x() + icon.half()) + 3;
+        int bottom = (int) Math.ceil(icon.y() + icon.half()) + 3;
+        graphics.fill(left, top, right, bottom, 0x66FF3B30);
     }
 
     /** Find a collected marker by kind/position (used for the selected builder's hut). */
@@ -657,6 +672,7 @@ public final class MapIcons {
                 .thenComparing(hutOrder()));
             return List.copyOf(plannerMarkers);
         }
+        boolean hutsVisible = MapIconFilters.showIcons(view.layer());
         float half = iconSize(view) / 2.0F;
         List<Placed> decorations = new ArrayList<>();
         List<Placed> fields = new ArrayList<>();
@@ -665,17 +681,19 @@ public final class MapIcons {
             if (!marker.dimension().location().toString().equals(dimension)) {
                 continue;
             }
-            if (!MapIconFilters.isMarkerShownByIconMode(marker, view.layer())) {
-                continue;
-            }
             Placed placed = place(view, marker, half);
             if (marker.kind() == MapIcon.Kind.DECORATION) {
                 if (MapIconFilters.showDecorations(view.layer())) {
                     decorations.add(placed);
                 }
+            } else if (!hutsVisible) {
+                continue;
             } else if (marker.kind() != MapIcon.Kind.HUT) {
                 fields.add(placed);
             } else {
+                if (marker.parentPos() != null && !MapIconFilters.showChildren(view.layer())) {
+                    continue;
+                }
                 huts.add(placed);
             }
         }
@@ -705,9 +723,9 @@ public final class MapIcons {
         // Hovering a picker row temporarily reveals that hut on the map even when the overlap
         // rule hid it. It is appended last so it is drawn above the other huts until hover ends.
         MapIcon preview = HutPicker.hoveredMarker();
-        if (preview != null && preview.kind() == MapIcon.Kind.HUT
+        if (hutsVisible && preview != null && preview.kind() == MapIcon.Kind.HUT
             && preview.dimension().location().toString().equals(dimension)
-            && MapIconFilters.isMarkerShownByIconMode(preview, view.layer())) {
+            && (preview.parentPos() == null || MapIconFilters.showChildren(view.layer()))) {
             boolean alreadyVisible = false;
             for (Placed accepted : acceptedHuts) {
                 if (sameHut(accepted.marker(), preview)) {
@@ -760,7 +778,7 @@ public final class MapIcons {
         MapScreen screen, double mouseX, double mouseY, double radius, MapIcon clicked
     ) {
         MapViewport.View view = screen.view();
-        if (view == null || view.zoom() < TriviaConfig.minZoom()) {
+        if (view == null || view.zoom() < TriviaConfig.minZoom() || !MapIconFilters.showIcons(view.layer())) {
             return List.of();
         }
         float half = iconSize(view) / 2.0F;
@@ -773,7 +791,7 @@ public final class MapIcons {
             if (marker.kind() != MapIcon.Kind.HUT || !marker.dimension().location().toString().equals(dimension)) {
                 continue;
             }
-            if (!MapIconFilters.isMarkerShownByIconMode(marker, view.layer())) {
+            if (marker.parentPos() != null && !MapIconFilters.showChildren(view.layer())) {
                 continue;
             }
             Placed placed = place(view, marker, half);
@@ -856,8 +874,7 @@ public final class MapIcons {
         List<Candidate> candidates = new ArrayList<>();
         for (MapIcon marker : icons) {
             if (marker.kind() != MapIcon.Kind.DECORATION
-                || !marker.dimension().location().toString().equals(dimension)
-                || !MapIconFilters.isMarkerShownByIconMode(marker, view.layer())) {
+                || !marker.dimension().location().toString().equals(dimension)) {
                 continue;
             }
             Placed placed = place(view, marker, half);
@@ -887,7 +904,7 @@ public final class MapIcons {
         MapScreen screen, double mouseX, double mouseY, double radius, MapIcon clicked
     ) {
         MapViewport.View view = screen.view();
-        if (view == null || view.zoom() < TriviaConfig.minZoom()) {
+        if (view == null || view.zoom() < TriviaConfig.minZoom() || !MapIconFilters.showIcons(view.layer())) {
             return List.of();
         }
         float half = iconSize(view) / 2.0F;
@@ -895,8 +912,7 @@ public final class MapIcons {
         List<Candidate> candidates = new ArrayList<>();
         for (MapIcon marker : icons) {
             if ((marker.kind() != MapIcon.Kind.FARM_FIELD && marker.kind() != MapIcon.Kind.PLANTATION_FIELD)
-                || !marker.dimension().location().toString().equals(dimension)
-                || !MapIconFilters.isMarkerShownByIconMode(marker, view.layer())) {
+                || !marker.dimension().location().toString().equals(dimension)) {
                 continue;
             }
             Placed placed = place(view, marker, half);

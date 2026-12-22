@@ -43,7 +43,7 @@ public final class ColoniesTrivia {
             MapIcons.tick();
             BuildPlanner.tick();
         });
-        LOGGER.info("Colonies Trivia 0.2.4 loaded: MineColonies huts and fields will be drawn on Diorama's map.");
+        LOGGER.info("Colonies Trivia 0.2.5 loaded: MineColonies huts and fields will be drawn on Diorama's map.");
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {

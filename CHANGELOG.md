@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.2.5 — 2026-12-23
+
+### 中文
+
+- **普通地图恢复旧三态**：`hutModeSurface/Cave`（关闭/主要/完全）控制普通地图和点击选择菜单；规划模式才使用独立的 `iconModeSurface/Cave`（过滤/完全，默认过滤）。中间筛选按钮在普通地图循环旧三态、在规划模式切换图标过滤；两套配置同时保存。
+- **显隐按钮样式**：可见状态蓝底“√”，隐藏状态黄底“の”。
+- **Tooltip**：显隐按钮 Tooltip 跟随当前状态显示“显示”（可见时）或“隐藏”（已隐藏时）。
+- **规划模式隐藏行为**：过滤模式点击隐藏 → 移出列表并从地图消失；完全模式点击隐藏 → **保留在列表**，不删除，图标继续显示；从完全切到过滤时隐藏条目被清理。
+- **红色半透明背景**：规划模式且图标模式为“完全”时，隐藏且未被选中的图标周围绘制红色半透明背景；若该图标已选中，蓝色选中框优先，不画红色背景。
+- **装饰连续升级**：升级模式下装饰也进入 `PendingUpgrade`（`UpgradeKind.DECORATION`）；通过殖民地工单与每 100 tick 装饰元数据刷新判断工单完成/等级提升，未达目标（滑块上限 5）则自动发下一级 `DecorationBuildRequestMessage`。工单取消/未升级超时移除。
+- **连续升级持久化**：队列保存到 `config/coloniestrivia-pending-upgrades.txt`，重开游戏后加载并继续；新增 `PendingUpgrade` 的 kind/colonyId/sawWorkOrder 等字段。装饰待办会额外触发装饰元数据刷新。切换存档可能按维度+位置误匹配，建议切换前删除文件。
+- **建筑工菜单滚动**：左侧列表增加滚动条与滚轮支持；记录 `builderScrollOffset`，可拖动滚动条；行点击/Hover 按滚动后的索引计算。
+
+### English
+
+- Restored the ordinary map's old three-state switch (`hutModeSurface/Cave`: Off/Primary/Full, defaults Full surface / Off cave). The planner-only `iconModeSurface/Cave` filter (Filtered/All, default Filtered) is independent; the middle button cycles the old three-state on the normal map and toggles icon mode in planning. Both sets are persisted.
+- Visibility button now uses blue “√” when shown and yellow “の” when hidden.
+- Its tooltip follows the current state: “Shown” when visible, “Hidden” when hidden (Chinese: 显示 / 隐藏).
+- In Filtered mode hiding removes the entry and hides the map icon; in All mode hiding **keeps the entry in the list** and the icon remains visible; switching All → Filtered prunes hidden entries.
+- In planner All mode, hidden unselected building icons get a red translucent backdrop; a selected hidden icon keeps its blue selection highlight with no red backdrop.
+- Decorations now chain upgrades too via `UpgradeKind.DECORATION`: work-order state comes from colony work orders, decoration levels from refreshed metadata; after completion the next `DecorationBuildRequestMessage` is sent until the slider target (max 5) or timeout/cancellation.
+- Pending upgrade queues (huts and decorations) persist to `config/coloniestrivia-pending-upgrades.txt` and reload after a game restart; decoration pending tasks trigger metadata refresh. A different save with coincidentally identical dimension+position can cause a false match—delete the file before switching saves.
+- Left builder list now has a scrollbar and wheel scrolling; row selection/hover uses scrolled indices.
+
 ## 0.2.4 — 2026-12-23
 
 ### 中文

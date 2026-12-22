@@ -45,5 +45,7 @@
   ,
   "coloniestrivia.planner.tooltip.details": "Details",
   "coloniestrivia.planner.tooltip.visibility": "Show/Hide",
+  "coloniestrivia.planner.tooltip.visibility.visible": "Shown",
+  "coloniestrivia.planner.tooltip.visibility.hidden": "Hidden",
   "coloniestrivia.planner.tooltip.delete": "Delete"
 }

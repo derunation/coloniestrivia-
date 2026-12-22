@@ -45,5 +45,7 @@
   ,
   "coloniestrivia.planner.tooltip.details": "详情",
   "coloniestrivia.planner.tooltip.visibility": "显示/隐藏",
+  "coloniestrivia.planner.tooltip.visibility.visible": "显示",
+  "coloniestrivia.planner.tooltip.visibility.hidden": "隐藏",
   "coloniestrivia.planner.tooltip.delete": "删除"
 }
