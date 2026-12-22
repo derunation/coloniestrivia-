@@ -303,6 +303,91 @@ public final class MapIcons {
         drawIcon(graphics, scale, icon);
     }
 
+    /** Planner mode: eligible buildings on top of the darkened map, with blue selection frames. */
+    public static void renderPlanner(GuiGraphics graphics, MapScreen screen, int mouseX, int mouseY) {
+        MapViewport.View view = screen.view();
+        if (view == null) {
+            return;
+        }
+        List<Placed> placed = layout(view, screen.dimension());
+        if (placed.isEmpty()) {
+            return;
+        }
+        float scale = iconSize(view) / ITEM_RENDER_SIZE;
+        int clipTop = view.y() + TOP_BAR_HEIGHT;
+        int clipBottom = view.y() + view.height() - BOTTOM_BAR_HEIGHT;
+        if (clipBottom <= clipTop) {
+            return;
+        }
+        graphics.enableScissor(view.x(), clipTop, view.x() + view.width(), clipBottom);
+        try {
+            for (Placed icon : placed) {
+                if (isVisible(icon, view)) {
+                    drawIcon(graphics, scale, icon);
+                }
+            }
+            graphics.flush();
+            RenderSystem.depthMask(true);
+            RenderSystem.clearDepth(1.0D);
+            RenderSystem.clear(256, Minecraft.ON_OSX);
+            MapIcon hovered = BuildPlanner.hoveredMarker();
+            if (hovered != null) {
+                for (Placed icon : placed) {
+                    if (isVisible(icon, view) && sameMarker(icon.marker(), hovered)) {
+                        drawHighlightedIcon(graphics, scale, icon);
+                        break;
+                    }
+                }
+                graphics.flush();
+                RenderSystem.depthMask(true);
+                RenderSystem.clearDepth(1.0D);
+                RenderSystem.clear(256, Minecraft.ON_OSX);
+            }
+            for (Placed icon : placed) {
+                if (isVisible(icon, view) && BuildPlanner.isSelected(icon.marker())) {
+                    drawPlannerSelectionFrame(graphics, icon, BuildPlanner.isFocused(icon.marker()));
+                }
+            }
+            graphics.flush();
+        } finally {
+            graphics.disableScissor();
+        }
+    }
+
+    private static void drawPlannerSelectionFrame(GuiGraphics graphics, Placed icon, boolean focused) {
+        int left = (int) Math.floor(icon.x() - icon.half()) - 3;
+        int top = (int) Math.floor(icon.y() - icon.half()) - 3;
+        int right = (int) Math.ceil(icon.x() + icon.half()) + 3;
+        int bottom = (int) Math.ceil(icon.y() + icon.half()) + 3;
+        int thickness = focused ? 2 : 1;
+        int color = focused ? 0xFF8FE4FF : 0xFF2F9BFF;
+        graphics.fill(left, top, right, top + thickness, color);
+        graphics.fill(left, bottom - thickness, right, bottom, color);
+        graphics.fill(left, top, left + thickness, bottom, color);
+        graphics.fill(right - thickness, top, right, bottom, color);
+    }
+
+    /** Huts whose icon centres lie inside the dragged screen rectangle. */
+    public static List<MapIcon> plannerBuildingsInRect(
+        MapScreen screen, double x0, double y0, double x1, double y1
+    ) {
+        MapViewport.View view = screen.view();
+        if (view == null) {
+            return List.of();
+        }
+        List<MapIcon> result = new ArrayList<>();
+        for (Placed icon : layout(view, screen.dimension())) {
+            MapIcon marker = icon.marker();
+            if (marker.kind() != MapIcon.Kind.HUT || !BuildPlanner.isMarkerVisible(marker)) {
+                continue;
+            }
+            if (icon.x() >= x0 && icon.x() <= x1 && icon.y() >= y0 && icon.y() <= y1) {
+                result.add(marker);
+            }
+        }
+        return List.copyOf(result);
+    }
+
     private static boolean sameMarker(MapIcon first, MapIcon second) {
         return first != null && second != null
             && first.kind() == second.kind()
@@ -484,6 +569,19 @@ public final class MapIcons {
     private static List<Placed> layout(MapViewport.View view, String dimension) {
         if (view.zoom() < TriviaConfig.minZoom()) {
             return List.of();
+        }
+        if (BuildPlanner.isActive()) {
+            float half = iconSize(view) / 2.0F;
+            List<Placed> plannerHuts = new ArrayList<>();
+            for (MapIcon marker : icons) {
+                if (marker.kind() == MapIcon.Kind.HUT
+                    && marker.dimension().location().toString().equals(dimension)
+                    && BuildPlanner.isMarkerVisible(marker)) {
+                    plannerHuts.add(place(view, marker, half));
+                }
+            }
+            plannerHuts.sort(hutOrder());
+            return List.copyOf(plannerHuts);
         }
         boolean hutsVisible = MapIconFilters.showIcons(view.layer());
         float half = iconSize(view) / 2.0F;

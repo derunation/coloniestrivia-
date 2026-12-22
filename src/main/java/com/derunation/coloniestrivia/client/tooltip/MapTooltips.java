@@ -1,6 +1,7 @@
 package com.derunation.coloniestrivia.client.tooltip;
 
 import com.derunation.coloniestrivia.ColoniesTrivia;
+import com.derunation.coloniestrivia.client.BuildPlanner;
 import com.derunation.coloniestrivia.client.HutPicker;
 import com.derunation.coloniestrivia.client.MapIcon;
 import com.derunation.coloniestrivia.client.MapFilterButtons;
@@ -62,9 +63,14 @@ public final class MapTooltips {
             // The buttons themselves show their state; suppress Diorama's generic map tooltip.
             return List.of();
         }
+        if (BuildPlanner.overPlannerUi(screen, mouseX, mouseY)) {
+            // The Build / Deploy buttons and (when active) the right-hand panel are our own UI.
+            return List.of();
+        }
         MapIcon icon = MapIcons.iconAt(screen, mouseX, mouseY);
         if (icon == null) {
-            return null;
+            // In planner mode the darkened map must not fall back to Diorama's coordinates menu.
+            return BuildPlanner.isActive() ? List.of() : null;
         }
         List<Component> lines = linesFor(icon);
         if (lines.isEmpty()) {

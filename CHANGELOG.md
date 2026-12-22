@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.0 — 2026-12-23
+
+### 中文
+
+- 新增地图“建造 / 部署”规划模式，按钮位于 Diorama 左上角“地表 / 洞穴”页签正下方并对齐；再次点击激活按钮或按 Esc 退出并清空选择。
+- 激活后以黑色半透明蒙版压暗地图内容区，隐藏/拦截 Diorama 地图的雷达、路径点、列车、坐标提示、平移、滚轮缩放与右键菜单；已方可用建筑图标仍可悬停显示原 Tooltip 并点击选择。Diorama 顶部页签与侧边控制按钮仍可使用。
+- 右侧建筑选择面板：无标题，沿用选择菜单的深色面板与条目背景高亮；条目显示建筑图标和名称+等级，悬停时右侧出现红色 `×` 删除按钮；点击条目仅设置焦点高亮。支持可拖动滚动条和滚轮。
+- 框选：在空白地图拖动蓝色矩形，松开后把图标中心落在矩形内的当前可用建筑追加到列表并去重；单击建筑图标切换其加入/移除；已选图标绘制蓝色方框，焦点图标使用更粗更亮的蓝框。
+- 建造模式右侧顶部有“升级/维修”页签，默认“升级”，切换时清空选择。升级页按 MineColonies `WindowBuildBuilding#canBeUpgraded`（含父建筑等级规则及等级 0 初始建造）并排除有进行中工作订单/已拆除的建筑；维修页显示等级 >0、无进行中工作订单、未拆除的建筑。模式内按页面过滤只显示符合条件的己方建筑图标，忽略普通的小屋三态过滤与重叠隐藏。
+- 部署模式按确认只做占位界面：相同的暗化、拦截、右侧列表、框选、删除交互，显示当前维度全部小屋，不进行升级/维修筛选，也不提交部署动作。
+- 新增 `MapScreenAccessor`（`overControls`、页签布局）、`BuildPlanner` 及对应 `MapScreenMixin` 钩子；`MapTooltips`、`MapIcons` 配合规划模式过滤/渲染；新增中英文界面文案。
+
+### English
+
+- Added the map Build / Deploy planner mode, with buttons directly below and aligned to Diorama's top-left Surface / Caves tabs. Clicking the active button again or pressing Esc exits and clears the selection.
+- An ARGB black mask darkens the map content while the planner is active. Diorama radar/waypoint/train/coordinate tooltips, panning, wheel zoom and the right-click menu are intercepted; available mod building icons keep their Tooltip and remain clickable. Diorama's top tabs and side control buttons remain usable.
+- Right-hand selection panel styled like the existing picker: title-less dark panel, row hover background, building icon and name+level, red `×` delete button on the hovered row, draggable scrollbar and wheel scrolling. Clicking a row only gives its marker focus highlight; it does not open a GUI or send orders.
+- Rectangle selection: dragging on empty map draws a blue rectangle and appends buildings whose icon centres fall inside (deduplicated); clicking a building icon toggles it in the list. Selected icons get a blue outline; the focused icon gets a thicker, brighter frame.
+- Build mode has Upgrade / Repair tabs at the panel top, Upgrade default; switching tabs clears the selection. Upgrade matches MineColonies `WindowBuildBuilding#canBeUpgraded` including the parent-level rule and level-0 initial builds, excluding buildings with an active work order or deconstructed ones. Repair shows built (level >0), non-deconstructed buildings without an active work order. Only matching mod building icons are exposed while a page is active, ignoring normal hut-mode filters and overlap hiding.
+- Deploy is intentionally only the same selection shell for now: all current-dimension huts are available, with no upgrade/repair filtering and no deployment action.
+- Added `MapScreenAccessor`, `BuildPlanner` and `MapScreenMixin` hooks; updated `MapTooltips` and `MapIcons` for planner filtering/rendering plus English/Chinese labels.
+
 ## 0.1.4 — 2026-12-22
 
 ### 中文

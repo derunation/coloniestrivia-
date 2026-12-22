@@ -21,5 +21,11 @@
   "coloniestrivia.map.citizens.off": "公民：关",
   "coloniestrivia.map.decorations.on": "装饰：开",
   "coloniestrivia.map.decorations.off": "装饰：关",
-  "coloniestrivia.picker.title": "选择小屋"
+  "coloniestrivia.picker.title": "选择小屋",
+  "coloniestrivia.map.build": "建造",
+  "coloniestrivia.map.deploy": "部署",
+  "coloniestrivia.planner.upgrade": "升级",
+  "coloniestrivia.planner.repair": "维修",
+  "coloniestrivia.planner.empty": "未选择建筑",
+  "coloniestrivia.planner.remove": "移除"
 }

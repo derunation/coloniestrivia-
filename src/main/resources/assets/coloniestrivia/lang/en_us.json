@@ -21,5 +21,11 @@
   "coloniestrivia.map.citizens.off": "Citizens: Off",
   "coloniestrivia.map.decorations.on": "Decor: On",
   "coloniestrivia.map.decorations.off": "Decor: Off",
-  "coloniestrivia.picker.title": "Choose a building"
+  "coloniestrivia.picker.title": "Choose a building",
+  "coloniestrivia.map.build": "Build",
+  "coloniestrivia.map.deploy": "Deploy",
+  "coloniestrivia.planner.upgrade": "Upgrade",
+  "coloniestrivia.planner.repair": "Repair",
+  "coloniestrivia.planner.empty": "No buildings selected",
+  "coloniestrivia.planner.remove": "Remove"
 }

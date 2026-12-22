@@ -15,6 +15,7 @@
     "ContainerBuildingInventoryMixin",
     "DecorationControllerWindowMixin",
     "MapScreenMixin",
+    "MapScreenAccessor",
     "MinecraftSetScreenMixin",
     "TileEntityPlantationFieldAccessor",
     "TileEntityScarecrowAccessor",
