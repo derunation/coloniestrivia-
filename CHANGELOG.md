@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.6 — 2026-12-23
+
+### 中文
+
+- 连续升级队列持久化改为**按存档作用域分文件**：`config/coloniestrivia-pending-upgrades/<scope>.txt`。
+- 单人存档作用域为 `singleplayer_<存档文件夹名>_<存档绝对路径 SHA-256 前12位>`，精确区分不同存档文件夹；多人服务器为 `server_<服务器地址>_<地址 SHA-256 前12位>`（同一服务器上的多个服务端世界无法区分）。
+- 进入另一存档/服务器时（同一客户端会话内）会先把旧队列写回旧作用域文件，清空内存队列，再加载新作用域文件；退出到标题界面再进入同一存档会复用内存队列。
+- 旧的全局 `config/coloniestrivia-pending-upgrades.txt` 会在新作用域文件不存在时首次迁移到当前作用域，并将旧文件重命名为 `.migrated`。
+
+### English
+
+- Pending upgrade queues are now persisted **per save scope**: `config/coloniestrivia-pending-upgrades/<scope>.txt`.
+- Singleplayer scope: `singleplayer_<save folder>_<first 12 hex chars of SHA-256 of absolute save path>`. Multiplayer scope: `server_<address>_<first 12 hex chars of SHA-256 of address>` (multiple server-side worlds on the same server cannot be distinguished).
+- When joining a different save/server in the same client session, the old queue is saved to its old scoped file, memory cleared, then the new scoped file loaded. Leaving to title and re-entering the same save keeps the in-memory queue.
+- The legacy global `config/coloniestrivia-pending-upgrades.txt` is migrated once to the current scope when no scoped file exists, then renamed `.migrated`.
+
 ## 0.2.5 — 2026-12-23
 
 ### 中文

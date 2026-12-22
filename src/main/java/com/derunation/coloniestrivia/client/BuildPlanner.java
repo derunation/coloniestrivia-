@@ -45,8 +45,12 @@ import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
@@ -57,6 +61,8 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -66,6 +72,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.fml.loading.FMLPaths;
 
 /**
@@ -146,10 +153,14 @@ public final class BuildPlanner {
     private static final List<PendingUpgrade> PENDING_UPGRADES = new ArrayList<>();
     private static final Map<MarkerKey, Long> RECENT_ASSIGNMENTS = new HashMap<>();
     private static final DrawingOverlay DRAWING_OVERLAY = new DrawingOverlay();
-    private static final Path PENDING_UPGRADES_FILE =
+    private static final Path PENDING_UPGRADES_DIR =
+        FMLPaths.CONFIGDIR.get().resolve("coloniestrivia-pending-upgrades");
+    private static final Path LEGACY_PENDING_UPGRADES_FILE =
         FMLPaths.CONFIGDIR.get().resolve("coloniestrivia-pending-upgrades.txt");
     private static boolean pendingUpgradesLoaded;
     private static long pendingUpgradesLoadedTick;
+    private static String pendingUpgradesScope;
+    private static Path pendingUpgradesFile;
     private static final Map<DecorationKey, Boolean> DECORATION_ELIGIBLE = new ConcurrentHashMap<>();
     private static final Set<DecorationKey> DECORATION_ELIGIBLE_PENDING = ConcurrentHashMap.newKeySet();
     private static Set<BlockPos> lastRepairDecorationPositions = Set.of();
@@ -1832,18 +1843,71 @@ public final class BuildPlanner {
         return false;
     }
 
+    /** A stable per-save scope: local world folder+path for singleplayer, server address online. */
+    private static String currentSaveScope(Minecraft minecraft) {
+        if (minecraft == null) {
+            return null;
+        }
+        IntegratedServer integrated = minecraft.getSingleplayerServer();
+        if (integrated != null && minecraft.level != null) {
+            Path root = integrated.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
+            String folder = root.getFileName() == null ? "world" : root.getFileName().toString();
+            return "singleplayer_" + scopeSlug(folder) + "_" + shortScopeHash(root.toString());
+        }
+        ServerData server = minecraft.getCurrentServer();
+        if (server != null) {
+            String ip = server.ip == null ? "" : server.ip.trim().toLowerCase(java.util.Locale.ROOT);
+            return "server_" + scopeSlug(ip) + "_" + shortScopeHash(ip);
+        }
+        return null;
+    }
+
+    private static String scopeSlug(String value) {
+        String slug = value.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9._-]", "_");
+        if (slug.isEmpty()) {
+            slug = "world";
+        }
+        return slug.length() > 40 ? slug.substring(0, 40) : slug;
+    }
+
+    private static String shortScopeHash(String value) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest).substring(0, 12);
+        } catch (NoSuchAlgorithmException exception) {
+            return Integer.toHexString(value.hashCode());
+        }
+    }
+
     private static void ensurePendingUpgradesLoaded() {
-        if (pendingUpgradesLoaded) {
+        Minecraft minecraft = Minecraft.getInstance();
+        String scope = currentSaveScope(minecraft);
+        if (scope == null) {
+            scope = "unknown";
+        }
+        if (pendingUpgradesLoaded && scope.equals(pendingUpgradesScope)) {
             return;
         }
+        if (pendingUpgradesLoaded && pendingUpgradesFile != null) {
+            // Leaving one save/world and joining another: write the old queue to its own file first.
+            savePendingUpgrades();
+            PENDING_UPGRADES.clear();
+        }
         pendingUpgradesLoaded = true;
-        Minecraft minecraft = Minecraft.getInstance();
+        pendingUpgradesScope = scope;
         pendingUpgradesLoadedTick = minecraft.level == null ? 0L : minecraft.level.getGameTime();
-        if (!Files.isRegularFile(PENDING_UPGRADES_FILE)) {
+        pendingUpgradesFile = PENDING_UPGRADES_DIR.resolve(scope + ".txt");
+        Path source = pendingUpgradesFile;
+        boolean migrateLegacy = !Files.isRegularFile(source)
+            && Files.isRegularFile(LEGACY_PENDING_UPGRADES_FILE);
+        if (migrateLegacy) {
+            source = LEGACY_PENDING_UPGRADES_FILE;
+        }
+        if (!Files.isRegularFile(source)) {
             return;
         }
         try {
-            for (String line : Files.readAllLines(PENDING_UPGRADES_FILE, StandardCharsets.UTF_8)) {
+            for (String line : Files.readAllLines(source, StandardCharsets.UTF_8)) {
                 if (line.isBlank()) {
                     continue;
                 }
@@ -1879,14 +1943,24 @@ public final class BuildPlanner {
                     );
                 }
             }
+            if (migrateLegacy) {
+                savePendingUpgrades();
+                Files.move(LEGACY_PENDING_UPGRADES_FILE,
+                    LEGACY_PENDING_UPGRADES_FILE.resolveSibling("coloniestrivia-pending-upgrades.txt.migrated"),
+                    StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException exception) {
             com.derunation.coloniestrivia.ColoniesTrivia.LOGGER.warn(
-                "Could not read pending upgrades from {}", PENDING_UPGRADES_FILE, exception
+                "Could not read pending upgrades from {}", source, exception
             );
         }
     }
 
     private static void savePendingUpgrades() {
+        Path file = pendingUpgradesFile;
+        if (file == null) {
+            return;
+        }
         StringBuilder text = new StringBuilder();
         for (PendingUpgrade pending : PENDING_UPGRADES) {
             text.append(pending.kind.name()).append('\t')
@@ -1904,11 +1978,11 @@ public final class BuildPlanner {
                 .append(pending.lastSentTick).append('\n');
         }
         try {
-            Files.createDirectories(PENDING_UPGRADES_FILE.getParent());
-            Files.writeString(PENDING_UPGRADES_FILE, text.toString(), StandardCharsets.UTF_8);
+            Files.createDirectories(PENDING_UPGRADES_DIR);
+            Files.writeString(file, text.toString(), StandardCharsets.UTF_8);
         } catch (IOException exception) {
             com.derunation.coloniestrivia.ColoniesTrivia.LOGGER.warn(
-                "Could not save pending upgrades to {}", PENDING_UPGRADES_FILE, exception
+                "Could not save pending upgrades to {}", file, exception
             );
         }
     }
