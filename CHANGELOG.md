@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.4 — 2026-12-22
+
+### 中文
+
+- 修复 0.1.3 远端农田群系仍总是平原的问题。`LevelReaderBiomeMixin` 已经正确应用到 `LevelReader`，但判断“客户端区块是否已加载”时误用了 `ClientLevel.hasChunk(int,int)`——该客户端方法恒返回 `true`，导致注入每次都提前返回，缓存的服务端群系从未被使用。现改为 `level.getChunkSource().hasChunk(cx, cz)`（客户端区块缓存真实状态）。
+- `RemoteFarmFieldRequestMessage` 的群系注册名解析新增回退：`Holder.unwrapKey()` 为空时使用 `registryAccess().registryOrThrow(Registries.BIOME).getKey(holder.value())`，确保服务端总能发送可解析的群系 ID。
+- 0.1.4 起，远离的未加载区块农田在 `WindowField` 与 Pathfinding Edition / Colony Pathing Edition 的 `WindowCropRotation` 选种窗口中均应读取真实服务端群系（温度、湿度、气候标签与可种植过滤）；已加载区块继续使用原始客户端群系。
+
+### English
+
+- Fixed the 0.1.3 far-field biome still always being plains. `LevelReaderBiomeMixin` was applied to `LevelReader`, but the loaded-chunk check used `ClientLevel.hasChunk(int,int)`, which is hard-coded to return `true` on the client. The injection therefore returned early every time and never used the cached server biome. It now checks `level.getChunkSource().hasChunk(cx, cz)` (the real client chunk cache).
+- `RemoteFarmFieldRequestMessage` now falls back to `registryAccess().registryOrThrow(Registries.BIOME).getKey(holder.value())` when `Holder.unwrapKey()` is empty, so the server always sends a resolvable biome ID.
+- From 0.1.4, far-away unloaded-chunk farm fields should read the real server biome in both `WindowField` and Pathfinding Edition / Colony Pathing Edition's `WindowCropRotation` seed picker (temperature, humidity, climate tags and plantability filtering); loaded chunks keep the original client biome.
+
 ## 0.1.3 — 2026-12-22
 
 ### 中文

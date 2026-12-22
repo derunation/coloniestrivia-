@@ -38,7 +38,10 @@ public interface LevelReaderBiomeMixin {
         if (!((Object) this instanceof ClientLevel level)) {
             return;
         }
-        if (level.hasChunk(pos.getX() >> 4, pos.getZ() >> 4)) {
+        // NOTE: ClientLevel.hasChunk(int, int) is hard-coded to return true (vanilla). It does NOT
+        // mean the chunk is loaded. Use the client chunk source so unloaded far-away chunks are
+        // actually detected and replaced by the server-sent field biome.
+        if (level.getChunkSource().hasChunk(pos.getX() >> 4, pos.getZ() >> 4)) {
             return;
         }
         String id = RemoteBuildingData.farmFieldBiome(level.dimension(), pos);

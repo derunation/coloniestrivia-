@@ -67,6 +67,11 @@ public final class RemoteFarmFieldRequestMessage extends AbstractServerPlayMessa
             }
             String biomeId = player.serverLevel().getBiome(this.pos).unwrapKey()
                 .map(key -> key.location().toString()).orElse("");
+            if (biomeId.isEmpty()) {
+                var registry = player.serverLevel().registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.BIOME);
+                var key = registry.getKey(player.serverLevel().getBiome(this.pos).value());
+                biomeId = key == null ? "" : key.toString();
+            }
             new RemoteFarmFieldResponseMessage(
                 this.requestId, this.pos, true, scarecrow.getFieldSize().clone(), biomeId
             ).sendToPlayer(player);
