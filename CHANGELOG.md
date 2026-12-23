@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.7 — 2026-12-24
+
+### 中文
+
+- 整合用户提供的 16×16 RGBA 图标 `visible.png` / `invisible.png` 到 `assets/coloniestrivia/textures/gui/`；显隐按钮扩大为 16×16，蓝底显示 `visible.png`、黄底显示 `invisible.png`（不再绘制“√/の”文字）。
+- 新增潜行+右键拖动删除框：使用原版潜行键位 `Options.keyShift.isDown()`（默认 Shift，跟随玩家改键），删除框为红色；松开后从右侧选择列表移除中心落在框内的图标，不改变隐藏状态；底栏帮助加入“潜行+右键拖动移除目标”。
+- 左侧名单扩展到全部五种模式：升级/维修显示建筑工并标注 `闲置/工作/繁忙`（按殖民地工单 `getClaimedBy()` 等于建筑工小屋的队列数：0 / <5 / ≥5）；雇佣显示无业/图书馆学生(无业)、骑士学徒(骑士)、弓箭手学徒(弓手)；住房显示无家可归；部署显示右侧所选建筑中工作的卫兵（职业+姓名，英文四字母等长缩写）。
+- 部署模式雷达公民过滤：公民开启时 MineColonies 雷达只保留右侧所选建筑中工作的卫兵，其它市民隐藏；公民关闭时全部市民（含卫兵）隐藏且左侧卫兵名单不显示。
+- 支持左键拖拽左侧名字到右侧条目或地图图标：升级/维修把指定建筑工用于该目标的原生升级/维修分配（沿用目标等级/连续升级）；雇佣把公民加入未满且可分配的 `IAssignmentModuleView`（学徒优先对应职业模块）；住房通过 `AssignUnassignMessage` 分配合适的未满住宅。拖动超过 4 GUI 像素才进入拖拽，显示浮动名称；无效目标不做任何事。
+- “维修”模式的 **分配** 按钮改为与“升级”模式相同：42 GUI 像素宽、右对齐、同高。
+
+### English
+
+- Bundled the user-provided 16x16 RGBA `visible.png` / `invisible.png` under `assets/coloniestrivia/textures/gui/`; visibility button is now 16x16, blue background + `visible.png` when shown and yellow background + `invisible.png` when hidden (no more √/の text).
+- Added sneak + right-drag erase box using the vanilla sneak key binding (`Options.keyShift.isDown()`, default Shift, follows rebinding). The rectangle is red; releasing removes selected targets whose centres fall inside without changing hidden state. Bottom help now includes “Sneak+RMB drag: remove”.
+- Left list now exists in all five modes: Upgrade/Repair builders with `Idle/Working/Busy` prefix (queue length from colony work orders whose `getClaimedBy()` equals the builder hut: 0 / <5 / ≥5); Hire unemployed/library student (Jobless), knight trainee (Knight), archer trainee (Archer); Housing homeless citizens; Deploy guards working in the currently selected right-hand buildings (profession + name; English four-letter equal-length abbreviations).
+- Deploy radar filter: with citizens enabled, MineColonies radar keeps only guards working in the selected buildings; with citizens disabled all citizen blips are hidden and the left guard list is hidden too.
+- Drag left-list names onto right-hand rows or map icons: Upgrade/Repair assigns that builder to the target using native messages (target-level/chain rules apply); Hire adds the citizen to a non-full assignable `IAssignmentModuleView` (trainees prefer their matching job module); Housing sends `AssignUnassignMessage` to a non-full living building. Drag starts after 4 GUI pixels and shows a floating name; invalid/full/no-work-order targets do nothing.
+- Repair mode **Assign** now matches Upgrade mode: 42 GUI pixels wide, right-aligned, same height.
+
 ## 0.2.6 — 2026-12-23
 
 ### 中文

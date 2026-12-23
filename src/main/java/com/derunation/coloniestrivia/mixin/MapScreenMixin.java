@@ -17,6 +17,7 @@ import dev.diorama.render.Radar;
 import dev.diorama.waypoint.WaypointOverlay;
 import java.util.ArrayList;
 import java.util.List;
+import com.minecolonies.api.entity.citizen.AbstractCivilianEntity;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -192,12 +193,22 @@ public abstract class MapScreenMixin {
         MapViewport.View view, float partialTick, boolean fullscreen
     ) {
         List<Radar.Blip> blips = Radar.collect(view, partialTick, fullscreen);
-        if (MapIconFilters.showCitizens(view.layer())) {
+        boolean showCitizens = MapIconFilters.showCitizens(view.layer());
+        boolean deploy = BuildPlanner.isDeployMode();
+        if (showCitizens && !deploy) {
             return blips;
         }
         List<Radar.Blip> filtered = new ArrayList<>(blips.size());
         for (Radar.Blip blip : blips) {
             if (!"minecolonies:citizen".equals(EntityType.getKey(blip.entity().getType()).toString())) {
+                filtered.add(blip);
+            } else if (showCitizens && deploy
+                && blip.entity() instanceof AbstractCivilianEntity citizen
+                && citizen.getCivilianData() != null
+                && citizen.getCivilianData().getColony() != null
+                && BuildPlanner.isDeployGuardCitizen(
+                    citizen.getCivilianData().getColony().getID(), citizen.getCivilianID()
+                )) {
                 filtered.add(blip);
             }
         }
