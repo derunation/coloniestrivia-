@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.9 — 2026-12-24
+
+### 中文
+
+- 部署模式实体过滤扩展到 Diorama 雷达全部实体：只保留 **MineColonies 活跃入侵者**（`AbstractEntityMinecoloniesRaider` 的各 barbarian/pirate/norsemen/egyptian/amazon/drowned 变体）与受公民开关/所选建筑限制的公民卫兵；动物、村民、其它怪物、掉落物、其它玩家及访客等全部隐藏。`minecolonies:mercenary` 属于殖民地友方佣兵而非 Raider，未包含在入侵者集合中。
+- 部署模式在规划黑色蒙版之后、建筑图标之上重绘 `screen.blips()` 中的过滤后实体图标（`Radar.draw(graphics, view, blips, true, false)`），使卫兵和入侵者不再被蒙版压暗。
+- 雇佣模式英文骑士学徒/弓箭手学徒前缀改为 `KNGT` / `RANG`（复用战斗职业缩写）；普通无业/图书馆学生继续为 `UNEM` / `STUD`。
+- 英文界面规划模式按钮改为短标签 `Exit / Upg / Rep / Dep / Hire / Home`，避免与右上角 `Citizens / Huts / Decor` 三个筛选按钮重叠；中文标签不变。
+
+### English
+
+- Deploy-mode entity filtering now covers every Diorama radar blip: only **active MineColonies raiders** (`AbstractEntityMinecoloniesRaider` variants for barbarian/pirate/norsemen/egyptian/amazon/drowned) and the citizen guards limited by the citizen toggle and selected buildings remain; animals, villagers, other mobs, item markers, other players and visitors are hidden. `minecolonies:mercenary` is a colony-friendly mercenary rather than a Raider, so it is not part of the invader set.
+- In Deploy mode the filtered `screen.blips()` are redrawn after the dark planner mask and above building icons via `Radar.draw(graphics, view, blips, true, false)` so guards and invaders are no longer dimmed by the mask.
+- Hire-mode English prefixes for knight/archer trainees are now `KNGT` / `RANG` (reusing the combat job abbreviations); ordinary unemployed/library student stay `UNEM` / `STUD`.
+- English planner mode buttons now use short labels `Exit / Upg / Rep / Dep / Hire / Home`, preventing overlap with the top-right `Citizens / Huts / Decor` filter buttons; Chinese labels stay unchanged.
+
 ## 0.2.8 — 2026-12-24
 
 ### 中文

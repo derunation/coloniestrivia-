@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import com.minecolonies.api.colony.ICitizenDataView;
+import com.minecolonies.api.entity.mobs.AbstractEntityMinecoloniesRaider;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -196,15 +197,30 @@ public abstract class MapScreenMixin {
         List<Radar.Blip> blips = Radar.collect(view, partialTick, fullscreen);
         boolean showCitizens = MapIconFilters.showCitizens(view.layer());
         boolean deploy = BuildPlanner.isDeployMode();
-        if (showCitizens && !deploy) {
-            return blips;
+        if (!deploy) {
+            if (showCitizens) {
+                return blips;
+            }
+            List<Radar.Blip> filtered = new ArrayList<>(blips.size());
+            for (Radar.Blip blip : blips) {
+                if (!"minecolonies:citizen".equals(EntityType.getKey(blip.entity().getType()).toString())) {
+                    filtered.add(blip);
+                }
+            }
+            return filtered;
         }
+        // Deploy mode shows only selected-building guards (if citizens are enabled) and raiders.
+        // Everything else (animals, villagers, item markers, other mobs, players) is hidden.
         List<Radar.Blip> filtered = new ArrayList<>(blips.size());
         for (Radar.Blip blip : blips) {
-            if (!"minecolonies:citizen".equals(EntityType.getKey(blip.entity().getType()).toString())) {
+            if (blip.entity() instanceof AbstractEntityMinecoloniesRaider) {
                 filtered.add(blip);
-            } else if (showCitizens && deploy
-                && blip.entity() instanceof AbstractEntityCitizen citizen) {
+                continue;
+            }
+            if (!"minecolonies:citizen".equals(EntityType.getKey(blip.entity().getType()).toString())) {
+                continue;
+            }
+            if (showCitizens && blip.entity() instanceof AbstractEntityCitizen citizen) {
                 ICitizenDataView data = citizen.getCitizenDataView();
                 if (data != null && BuildPlanner.isDeployGuardCitizen(data.getColonyId(), data.getId())) {
                     filtered.add(blip);

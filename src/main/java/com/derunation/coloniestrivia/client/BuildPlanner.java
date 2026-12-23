@@ -41,6 +41,7 @@ import dev.diorama.MapScreen;
 import dev.diorama.drawing.Drawing;
 import dev.diorama.drawing.DrawingOverlay;
 import dev.diorama.render.MapViewport;
+import dev.diorama.render.Radar;
 import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
@@ -2570,6 +2571,14 @@ public final class BuildPlanner {
             graphics.fill(view.x(), top, view.x() + view.width(), bottom, 0x99000000);
         }
         MapIcons.renderPlanner(graphics, screen, mouseX, mouseY);
+        if (mode == Mode.DEPLOY) {
+            List<Radar.Blip> blips = screen.blips();
+            if (blips != null && !blips.isEmpty()) {
+                // Radar was drawn before the dark planner mask; redraw the filtered deployment
+                // blips (guards + raiders) on top so they stay clearly visible.
+                Radar.draw(graphics, view, blips, true, false);
+            }
+        }
         if (draggingSelection) {
             int x0 = (int) Math.round(Math.min(dragStartX, dragCurrentX));
             int x1 = (int) Math.round(Math.max(dragStartX, dragCurrentX));
