@@ -67,6 +67,7 @@ import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -109,7 +110,7 @@ public final class BuildPlanner {
     private static final int SCROLLBAR_GAP = 3;
     private static final int DELETE_SIZE = 12;
     private static final int ARROW_SIZE = 12;
-    private static final int VISIBILITY_SIZE = 16;
+    private static final int VISIBILITY_SIZE = 12;
     private static final int ASSIGN_WIDTH = 42;
     private static final int SLIDER_VALUE_WIDTH = 14;
     private static final int BUILDER_ROW_HEIGHT = 18;
@@ -160,6 +161,7 @@ public final class BuildPlanner {
     private static double leftPressY;
     private static double leftDragX;
     private static double leftDragY;
+    private static HiringPopup hiringPopup;
     private static int upgradeTarget = 1;
     private static boolean draggingUpgradeSlider;
     private static final List<PendingUpgrade> PENDING_UPGRADES = new ArrayList<>();
@@ -201,6 +203,15 @@ public final class BuildPlanner {
         int x, int y, int width, int height, int rowsTop, int visibleRows,
         boolean scrollable, int trackX, int trackHeight
     ) {
+    }
+
+    private record HiringOption(IAssignmentModuleView module, Component label) {
+    }
+
+    private record HiringPopup(BuilderChoice citizen, List<HiringOption> options, double anchorX, double anchorY) {
+    }
+
+    private record HiringPopupLayout(int x, int y, int width, int height, int rowsTop, int rowHeight) {
     }
 
     private enum UpgradeKind {
@@ -318,6 +329,9 @@ public final class BuildPlanner {
 
     /** Whether any planner UI (the two buttons or the right-hand panel) is under the pointer. */
     public static boolean overPlannerUi(MapScreen screen, int mouseX, int mouseY) {
+        if (hiringPopup != null) {
+            return true;
+        }
         if (overButtons(screen, mouseX, mouseY)) {
             return true;
         }
@@ -701,6 +715,7 @@ public final class BuildPlanner {
         draggingBuilderScrollbar = false;
         pressedLeftEntry = null;
         leftDragActive = false;
+        hiringPopup = null;
     }
 
     /** Called when the map screen is removed/replaced. */
@@ -738,10 +753,9 @@ public final class BuildPlanner {
         return owner != null && owner.view() != null && MapIconFilters.hidesMarkers(owner.view().layer());
     }
 
-    /** Respect the player's vanilla sneak key binding (default Left Shift). */
+    /** Physical Shift (same rule as vanilla Screen#hasShiftDown) is reliable while a GUI is open. */
     private static boolean isSneakHeld() {
-        Minecraft minecraft = Minecraft.getInstance();
-        return minecraft != null && minecraft.options != null && minecraft.options.keyShift.isDown();
+        return Screen.hasShiftDown();
     }
 
     private static void pruneSelection() {
@@ -806,9 +820,10 @@ public final class BuildPlanner {
                 ResourceLocation jobKey = job == null || job.getEntry() == null ? null : job.getEntry().getKey();
                 if (mode == Mode.HIRE) {
                     String labelKey;
-                    if (jobKey == null || ModJobs.PLACEHOLDER_ID.equals(jobKey)
-                        || ModJobs.STUDENT_ID.equals(jobKey)) {
+                    if (jobKey == null || ModJobs.PLACEHOLDER_ID.equals(jobKey)) {
                         labelKey = "coloniestrivia.citizen.unemployed";
+                    } else if (ModJobs.STUDENT_ID.equals(jobKey)) {
+                        labelKey = "coloniestrivia.citizen.student";
                     } else if (ModJobs.KNIGHT_TRAINING_ID.equals(jobKey)) {
                         labelKey = "coloniestrivia.citizen.knight_trainee";
                     } else if (ModJobs.ARCHER_TRAINING_ID.equals(jobKey)) {
@@ -1131,7 +1146,9 @@ public final class BuildPlanner {
         boolean hasTaskBar = !topModes.isEmpty() || mode == Mode.UPGRADE || mode == Mode.REPAIR;
         int topHeight = hasTaskBar ? TOP_BUTTON_HEIGHT + TOP_BUTTON_GAP : 0;
         int available = screen.height - PANEL_TOP - 16 - PADDING * 2 - topHeight;
-        int maxRows = Math.max(1, Math.min(MAX_VISIBLE_ROWS, available / ROW_HEIGHT));
+        // Same vertical budget as the left list: allow the right menu to grow to the screen's
+        // available height instead of stopping at the old eight-row cap.
+        int maxRows = Math.max(1, available / ROW_HEIGHT);
         int visibleRows = Math.min(maxRows, entries.size());
         int bodyHeight = entries.isEmpty() ? ROW_HEIGHT : visibleRows * ROW_HEIGHT;
         boolean scrollable = entries.size() > maxRows;
@@ -1490,6 +1507,18 @@ public final class BuildPlanner {
         if (!isActive()) {
             return false;
         }
+        if (hiringPopup != null) {
+            if (button == 0) {
+                int index = hiringPopupOptionAt(screen, hiringPopup, mouseX, mouseY);
+                if (index >= 0) {
+                    applyHiringPopupChoice(screen, index);
+                } else {
+                    hiringPopup = null;
+                }
+            }
+            capturedPress = true;
+            return true;
+        }
         capturedPress = true;
         pruneSelection();
         List<MapIcon> entries = currentEntries();
@@ -1762,6 +1791,10 @@ public final class BuildPlanner {
     }
 
     public static boolean handleEscape(int key) {
+        if (key == 256 && hiringPopup != null) {
+            hiringPopup = null;
+            return true;
+        }
         if (key == 256 && isActive()) {
             exit();
             return true;
@@ -1806,7 +1839,7 @@ public final class BuildPlanner {
         BlockPos builderPos = selectedBuilder != null && selectedBuilder.hutPos() != null
             ? selectedBuilder.hutPos() : BlockPos.ZERO;
         for (MapIcon marker : entries) {
-            pendingChanged |= assignTarget(marker, builderPos, dimension, now);
+            pendingChanged |= assignTarget(marker, builderPos, dimension, now, false);
         }
         if (pendingChanged) {
             savePendingUpgrades();
@@ -1815,7 +1848,7 @@ public final class BuildPlanner {
 
     /** Assign one target (used both by the Assign button and by a builder dropped on an icon/row). */
     private static boolean assignTarget(
-        MapIcon marker, BlockPos builderPos, ResourceKey<Level> dimension, long now
+        MapIcon marker, BlockPos builderPos, ResourceKey<Level> dimension, long now, boolean forceNextLevel
     ) {
         MarkerKey key = keyOf(marker);
         if (RECENT_ASSIGNMENTS.containsKey(key) && now - RECENT_ASSIGNMENTS.get(key) < 100L) {
@@ -1830,6 +1863,10 @@ public final class BuildPlanner {
                 }
                 if (mode == Mode.UPGRADE) {
                     int target = Math.min(upgradeTarget, building.getBuildingMaxLevel());
+                    if (forceNextLevel) {
+                        target = Math.max(target,
+                            Math.min(building.getBuildingMaxLevel(), building.getBuildingLevel() + 1));
+                    }
                     if (building.getBuildingLevel() >= target || pendingUpgrade(dimension, marker.pos()) != null) {
                         return false;
                     }
@@ -1856,6 +1893,9 @@ public final class BuildPlanner {
                 if (mode == Mode.UPGRADE) {
                     int level = Utils.getBlueprintLevel(data.blueprintPath());
                     int target = Math.min(upgradeTarget, DECORATION_MAX_LEVEL);
+                    if (forceNextLevel) {
+                        target = Math.max(target, Math.min(DECORATION_MAX_LEVEL, level + 1));
+                    }
                     if (level < 0 || target <= level || pendingUpgrade(dimension, marker.pos()) != null) {
                         return false;
                     }
@@ -1938,17 +1978,19 @@ public final class BuildPlanner {
             }
             ensurePendingUpgradesLoaded();
             long now = minecraft.level.getGameTime();
-            if (assignTarget(target, entry.hutPos().immutable(), minecraft.level.dimension(), now)) {
+            if (assignTarget(target, entry.hutPos().immutable(), minecraft.level.dimension(), now, true)) {
                 savePendingUpgrades();
             }
         } else if (mode == Mode.HIRE) {
-            assignHireDrop(entry, target);
+            assignHireDrop(entry, target, mouseX, mouseY);
         } else if (mode == Mode.HOUSING) {
             assignHousingDrop(entry, target);
         }
     }
 
-    private static void assignHireDrop(BuilderChoice entry, MapIcon target) {
+    private static void assignHireDrop(
+        BuilderChoice entry, MapIcon target, double anchorX, double anchorY
+    ) {
         if (target.kind() != MapIcon.Kind.HUT) {
             return;
         }
@@ -1964,34 +2006,104 @@ public final class BuildPlanner {
         if (citizen == null) {
             return;
         }
-        IJobView job = citizen.getJobView();
-        ResourceLocation jobKey = job == null || job.getEntry() == null ? null : job.getEntry().getKey();
-        ResourceLocation preferredJob = ModJobs.KNIGHT_TRAINING_ID.equals(jobKey)
-            ? ModJobs.KNIGHT_ID
-            : ModJobs.ARCHER_TRAINING_ID.equals(jobKey) ? ModJobs.ARCHER_ID : null;
-        IAssignmentModuleView chosen = null;
-        IAssignmentModuleView fallback = null;
+        List<HiringOption> assignable = new ArrayList<>();
+        List<HiringOption> fallback = new ArrayList<>();
         for (IAssignmentModuleView module : building.getModuleViews(IAssignmentModuleView.class)) {
-            if (module.getMaxInhabitants() <= 0 || module.isFull()) {
+            if (module.getMaxInhabitants() <= 0 || module.isFull() || module.getJobEntry() == null) {
                 continue;
             }
-            if (fallback == null) {
-                fallback = module;
-            }
-            if (preferredJob != null && module.getJobEntry() != null
-                && preferredJob.equals(module.getJobEntry().getKey())) {
-                chosen = module;
-                break;
-            }
-            if (chosen == null && module.canAssign(citizen)) {
-                chosen = module;
+            HiringOption option = new HiringOption(
+                module, Component.translatable(module.getJobEntry().getTranslationKey())
+            );
+            fallback.add(option);
+            if (module.canAssign(citizen)) {
+                assignable.add(option);
             }
         }
-        if (chosen == null) {
-            chosen = fallback;
+        List<HiringOption> options = assignable.isEmpty() ? fallback : assignable;
+        if (options.isEmpty()) {
+            return;
         }
-        if (chosen != null) {
-            chosen.addCitizen(citizen);
+        if (options.size() == 1) {
+            options.get(0).module().addCitizen(citizen);
+            return;
+        }
+        hiringPopup = new HiringPopup(entry, List.copyOf(options), anchorX, anchorY);
+    }
+
+    private static HiringPopupLayout hiringPopupLayout(MapScreen screen, HiringPopup popup) {
+        Font font = Minecraft.getInstance().font;
+        int titleWidth = font.width(Component.translatable("coloniestrivia.planner.hiring.title"));
+        int width = Math.max(120, titleWidth + PADDING * 2);
+        for (HiringOption option : popup.options()) {
+            width = Math.max(width, Math.min(240, font.width(option.label()) + PADDING * 2 + 6));
+        }
+        int height = PADDING * 2 + BUILDER_TITLE_HEIGHT + popup.options().size() * BUILDER_ROW_HEIGHT;
+        int x = Math.max(4, Math.min((int) Math.round(popup.anchorX() + 8), screen.width - width - 4));
+        int y = Math.max(4, Math.min((int) Math.round(popup.anchorY() + 8), screen.height - height - 4));
+        return new HiringPopupLayout(
+            x, y, width, height, y + PADDING + BUILDER_TITLE_HEIGHT, BUILDER_ROW_HEIGHT
+        );
+    }
+
+    private static int hiringPopupOptionAt(MapScreen screen, HiringPopup popup, double mouseX, double mouseY) {
+        HiringPopupLayout layout = hiringPopupLayout(screen, popup);
+        if (mouseX < layout.x() || mouseX >= layout.x() + layout.width()
+            || mouseY < layout.rowsTop() || mouseY >= layout.y() + layout.height()) {
+            return -1;
+        }
+        int index = (int) ((mouseY - layout.rowsTop()) / layout.rowHeight());
+        return index >= 0 && index < popup.options().size() ? index : -1;
+    }
+
+    private static void renderHiringPopup(MapScreen screen, GuiGraphics graphics, int mouseX, int mouseY) {
+        if (hiringPopup == null) {
+            return;
+        }
+        HiringPopupLayout layout = hiringPopupLayout(screen, hiringPopup);
+        Font font = Minecraft.getInstance().font;
+        int x = layout.x();
+        int y = layout.y();
+        int w = layout.width();
+        int h = layout.height();
+        graphics.fill(x, y, x + w, y + h, BACKGROUND);
+        graphics.fill(x, y, x + w, y + 1, BORDER);
+        graphics.fill(x, y + h - 1, x + w, y + h, BORDER);
+        graphics.fill(x, y, x + 1, y + h, BORDER);
+        graphics.fill(x + w - 1, y, x + w, y + h, BORDER);
+        graphics.drawString(font, Component.translatable("coloniestrivia.planner.hiring.title"),
+            x + PADDING, y + PADDING, TEXT_HOVER, false);
+        graphics.fill(x + PADDING, layout.rowsTop() - 2, x + w - PADDING, layout.rowsTop() - 1, TAB_BORDER);
+        int hovered = hiringPopupOptionAt(screen, hiringPopup, mouseX, mouseY);
+        for (int i = 0; i < hiringPopup.options().size(); i++) {
+            HiringOption option = hiringPopup.options().get(i);
+            int rowY = layout.rowsTop() + i * layout.rowHeight();
+            if (i == hovered) {
+                graphics.fill(x + 1, rowY, x + w - 1, rowY + layout.rowHeight(),
+                    HutPicker.HOVER_BACKGROUND);
+            }
+            String label = font.plainSubstrByWidth(option.label().getString(), w - PADDING * 2);
+            graphics.drawString(font, label, x + PADDING + 2, rowY + 5,
+                i == hovered ? TEXT_HOVER : TEXT, false);
+        }
+    }
+
+    private static void applyHiringPopupChoice(MapScreen screen, int index) {
+        HiringPopup popup = hiringPopup;
+        hiringPopup = null;
+        if (popup == null || index < 0 || index >= popup.options().size()) {
+            return;
+        }
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level == null) {
+            return;
+        }
+        IColonyView colony = IColonyManager.getInstance().getColonyView(
+            popup.citizen().colonyId(), minecraft.level.dimension()
+        );
+        ICitizenDataView citizen = colony == null ? null : colony.getCitizen(popup.citizen().citizenId());
+        if (citizen != null) {
+            popup.options().get(index).module().addCitizen(citizen);
         }
     }
 
@@ -2567,6 +2679,7 @@ public final class BuildPlanner {
                 if (leftDragActive && pressedLeftEntry != null) {
                     renderLeftDragGhost(graphics, mouseX, mouseY);
                 }
+                renderHiringPopup(screen, graphics, mouseX, mouseY);
                 if (hoveredRow >= 0) {
                     if (hoveredDelete) {
                         screen.setTooltipForNextRenderPass(

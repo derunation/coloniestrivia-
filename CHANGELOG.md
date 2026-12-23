@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.2.8 — 2026-12-24
+
+### 中文
+
+- 显隐按钮恢复 **12×12**，替换为工作区根目录新的 12×12 `visible.png` / `invisible.png` 素材；隐藏图标的红色半透明背景外扩从 3px 缩为 2px（缩小 1 GUI 像素）。
+- **Shift+右键拖动删除**：改用 `Screen.hasShiftDown()` 物理 Shift 判定（`Options.keyShift.isDown()` 在打开 GUI 时不可靠，导致 0.2.7 删除框不触发）；帮助文字改为“Shift+右键拖动移除目标”。
+- **修复升级模式地图图标拖拽**：直接拖建筑工到地图上的小屋时，如果该小屋等级 ≥ 当前滑块目标等级会被 `getBuildingLevel() >= target` 跳过（右侧菜单条目通常是选中最低等级的小屋，所以只有菜单拖拽有效）。现在直接拖拽使用 `forceNextLevel=true`，强制目标至少为当前等级+1（受最大等级/装饰上限 5 限制）；菜单拖拽和“分配”按钮保持原目标等级逻辑。
+- **雇佣多职业弹窗**：拖拽到有多个未满可分配职业模块的小屋时弹出“选择职业”菜单，按 `JobEntry#getTranslationKey()` 显示职业名；点击选择后调用对应 `IAssignmentModuleView.addCitizen`，点外部或 ESC 关闭；单一职业直接分配。
+- 中文职业 `德鲁伊` 简称改为 **小德**；雇佣界面图书馆学生显示 `学生` 而非 `无业`；普通无业/图书馆学生/骑士学徒/弓箭手学徒英文前缀统一 4 字母：`UNEM / STUD / KTRN / ATRN`。
+- 修复部署模式卫兵雷达：客户端使用 `AbstractEntityCitizen.getCitizenDataView()`（而不是可能为空的 `getCivilianData().getColony()`）读取殖民地/市民 ID，再匹配当前所选建筑中工作的卫兵。
+- 右侧菜单最大行数移除旧 8 行上限，按可用屏幕高度增长，和左侧名单使用同一最大高度预算。
+- 新增 `DepthGaugeMixin`：在 Diorama `DepthGauge.layout` TAIL 将 `top=44` 提到至少 58；洞穴高度条上箭头从 y=30 移到 y=44，整体缩短约 14px，不再与右上角“装饰”筛选按钮重叠。
+
+### English
+
+- Visibility button restored to **12x12**, using the new 12x12 `visible.png` / `invisible.png` from the workspace root. Hidden-icon red translucent backdrop now expands 2px instead of 3px (1 GUI pixel smaller).
+- **Shift + right-drag deletion** now uses `Screen.hasShiftDown()`; `Options.keyShift.isDown()` was unreliable with a GUI open and caused the 0.2.7 delete box not to trigger. Help text is now “Shift+RMB drag: remove”.
+- **Fixed Upgrade-mode map-icon drops**: dragging a builder onto a hut icon could be skipped when that hut's level was >= the current slider target (menu entries usually contain the lowest-level selected huts, which is why menu drops worked). Direct drag now passes `forceNextLevel=true`, making the target at least current level +1 (still capped by max level / decoration cap 5); menu drops and the Assign button keep normal target-level logic.
+- **Hire multi-job popup**: dropping onto a hut with multiple non-full assignable job modules opens a “Choose a job” menu using `JobEntry#getTranslationKey()` labels; clicking invokes that module's `IAssignmentModuleView.addCitizen`, clicking outside or ESC closes. A single job is assigned directly.
+- Chinese `德鲁伊` abbreviation changed to **小德**. Library students show `学生` instead of `无业`; the four Hire English prefixes are all 4 letters: `UNEM / STUD / KTRN / ATRN`.
+- Fixed Deploy guard radar: client now reads colony/citizen IDs from `AbstractEntityCitizen.getCitizenDataView()` (the prior `getCivilianData().getColony()` path could be null on the client) before matching guards working in selected buildings.
+- Removed the old 8-row cap from the right menu so it grows to the available screen height using the same maximum-height budget as the left list.
+- Added `DepthGaugeMixin`: after Diorama `DepthGauge.layout`, raises `top` from 44 to at least 58; the cave height gauge up-arrow moves from y=30 to y=44 and the bar is ~14px shorter, no longer overlapping the top-right Decorations filter button.
+
 ## 0.2.7 — 2026-12-24
 
 ### 中文

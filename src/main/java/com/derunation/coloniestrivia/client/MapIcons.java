@@ -379,10 +379,10 @@ public final class MapIcons {
 
     /** In planner "Icons: Full" mode a hidden-but-shown marker gets a red translucent backdrop. */
     private static void drawHiddenBackground(GuiGraphics graphics, Placed icon) {
-        int left = (int) Math.floor(icon.x() - icon.half()) - 3;
-        int top = (int) Math.floor(icon.y() - icon.half()) - 3;
-        int right = (int) Math.ceil(icon.x() + icon.half()) + 3;
-        int bottom = (int) Math.ceil(icon.y() + icon.half()) + 3;
+        int left = (int) Math.floor(icon.x() - icon.half()) - 2;
+        int top = (int) Math.floor(icon.y() - icon.half()) - 2;
+        int right = (int) Math.ceil(icon.x() + icon.half()) + 2;
+        int bottom = (int) Math.ceil(icon.y() + icon.half()) + 2;
         graphics.fill(left, top, right, bottom, 0x66FF3B30);
     }
 
