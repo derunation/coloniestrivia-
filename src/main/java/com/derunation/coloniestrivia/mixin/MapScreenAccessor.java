@@ -1,6 +1,7 @@
 package com.derunation.coloniestrivia.mixin;
 
 import dev.diorama.MapScreen;
+import net.minecraft.core.BlockPos;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 import org.spongepowered.asm.mixin.gen.Invoker;
@@ -19,4 +20,7 @@ public interface MapScreenAccessor {
 
     @Accessor("tabWidth")
     int[] coloniestrivia$tabWidth();
+
+    @Invoker("roughSpot")
+    BlockPos coloniestrivia$roughSpot(double screenX, double screenY);
 }

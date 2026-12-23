@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.0 — 2026-12-24
+
+### 中文
+
+- 部署模式右侧菜单上方新增 **移动 / 驻守 / 编队** 标签（英文 `Move / Hold / Form`）；编队暂不生效，默认移动。
+- 部署模式右键区分：移动 <3 GUI 像素的**右键单击**下达移动/驻守命令；右键拖动仍框选卫兵建筑。目标通过 `MapScreenAccessor` 调用 Diorama 的 `roughSpot` 取得世界 BlockPos；客户端检查目标区块加载/殖民地范围/守卫存在，服务端用 `Action.RALLY_GUARDS`、殖民地范围与已加载区块再校验并重新计算地表 y。
+- 新增 `RemoteGuardOrderMessage`（C2S）与 `GuardCommandService`（服务端瞬态命令）：按所选卫兵建筑收集在职守卫，按 骑士→首领侍卫(huscarl)→弓手(ranger)→德鲁伊→神射手→骑兵 优先级排序；目标周围 8 格半径内随机生成不同槽位、按离殖民地中心距离降序分配（骑士拿最远）。不使用传送，不改变原职业/建筑设置。
+- 新增 `GuardCommandMixin`（`AbstractEntityAIGuard.decide` 头部）与 `GuardWorkerAccessor`（继承 worker 字段）：有命令时调用 `GuardCommandService.targetFor` 并使用 `EntityNavigationUtils.walkToPos` 走向分配槽位；战斗/威胁/寻路仍由 MineColonies 自身状态机处理。
+- **移动**：全部预期守卫进入目标 5 格水平范围后从到达时刻起保留 200 tick（10 秒）的命令覆盖，到期后移除并恢复原 AI；60 秒未全员到达则自动释放。**驻守**：保留直到同一批卫兵收到新命令/被替换或服务器停止；没有独立召回按钮。服务端内存命令在 `ServerStoppedEvent` 清空，不跨重启持久化。
+- 新增 Diorama `DrawingOverlay` 临时黄色直线：从活动命令匹配的卫兵实体实时平均位置到目标点；客户端视图在退出规划/切换模式时清除。
+- 未实现巡逻按钮/Shift+右键巡逻，也未修改卫兵塔原生 `GUARD_TASK`；另确认原生 `banner_rally_guards` 的 `setRallyLocation` 是建筑级临时移动/战斗点，无按职业的逐实体槽位或自动到期，故本实现采用逐卫兵命令覆盖。
+
+### English
+
+- Added **Move / Hold / Form** tabs above the Deploy right menu; Form is a no-op placeholder, Move is default.
+- Right-click in Deploy now distinguishes a <3 GUI pixel click (move/hold command) from right-drag selection. `MapScreenAccessor` invokes Diorama's private `roughSpot` to get a world BlockPos; the client checks loaded chunk/colony/guards, the server revalidates `Action.RALLY_GUARDS`, colony membership and loaded chunk and recomputes surface Y.
+- Added `RemoteGuardOrderMessage` (C2S) and server-side `GuardCommandService`: guards from selected guard buildings are sorted knight → huscarl → ranger → druid → marksman → cavalry; distinct random slots within radius 8 around the target are sorted by distance from the colony centre descending and assigned in that order (knight farthest). No teleport, no job/building setting changes.
+- Added `GuardCommandMixin` at `AbstractEntityAIGuard.decide` HEAD and `GuardWorkerAccessor`: active orders call `GuardCommandService.targetFor` and `EntityNavigationUtils.walkToPos`; MineColonies combat/threat/pathfinding remains in charge.
+- **Move**: after every expected guard is within 5 blocks horizontally of its slot, the override stays for 200 ticks (10s) from the arrival then is released back to normal AI; after 60s without full arrival the order auto-expires. **Hold** persists until those guards receive another order or the server stops; no dedicated recall button yet. The server-side in-memory orders are cleared on `ServerStoppedEvent` and do not persist across restarts.
+- Added a temporary yellow Diorama `DrawingOverlay` line from the live average position of matching guard entities to the target; cleared on leaving planning/mode switch.
+- Patrol button / Shift+right-click patrol and native guard-building `GUARD_TASK` changes are not implemented. The native `banner_rally_guards` rally mechanism is a building-level temporary movement/combat point with ±3 random offsets and no per-entity class slots or automatic expiry, so this implementation uses per-guard command overrides instead.
+
 ## 0.2.9 — 2026-12-24
 
 ### 中文

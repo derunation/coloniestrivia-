@@ -6,6 +6,8 @@
   "mixins": [
     "AbstractBuildingServerMessageMixin",
     "FarmFieldPlotResizeMessageMixin",
+    "GuardCommandMixin",
+    "GuardWorkerAccessor",
     "OpenInventoryMessageMixin"
   ],
   "client": [

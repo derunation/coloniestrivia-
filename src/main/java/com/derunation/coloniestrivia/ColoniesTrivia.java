@@ -2,6 +2,7 @@ package com.derunation.coloniestrivia;
 
 import com.derunation.coloniestrivia.client.BuildPlanner;
 import com.derunation.coloniestrivia.client.MapIcons;
+import com.derunation.coloniestrivia.guard.GuardCommandService;
 import com.derunation.coloniestrivia.network.RemoteBuildingRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteBuildingResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteChunkTicketMessage;
@@ -12,6 +13,7 @@ import com.derunation.coloniestrivia.network.RemotePlantationFieldRequestMessage
 import com.derunation.coloniestrivia.network.RemotePlantationFieldResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteFarmFieldRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteFarmFieldResponseMessage;
+import com.derunation.coloniestrivia.network.RemoteGuardOrderMessage;
 import com.derunation.coloniestrivia.network.RemoteRepairStatusRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteRepairStatusResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteSlotsRequestMessage;
@@ -24,6 +26,7 @@ import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,7 +46,8 @@ public final class ColoniesTrivia {
             MapIcons.tick();
             BuildPlanner.tick();
         });
-        LOGGER.info("Colonies Trivia 0.2.9 loaded: MineColonies huts and fields will be drawn on Diorama's map.");
+        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> GuardCommandService.clearAll());
+        LOGGER.info("Colonies Trivia 0.3.0 loaded: MineColonies huts and fields will be drawn on Diorama's map.");
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
@@ -62,5 +66,6 @@ public final class ColoniesTrivia {
         RemoteFarmFieldResponseMessage.TYPE.register(registrar);
         RemoteRepairStatusRequestMessage.TYPE.register(registrar);
         RemoteRepairStatusResponseMessage.TYPE.register(registrar);
+        RemoteGuardOrderMessage.TYPE.register(registrar);
     }
 }
