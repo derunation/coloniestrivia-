@@ -14,6 +14,7 @@ import com.derunation.coloniestrivia.network.RemotePlantationFieldResponseMessag
 import com.derunation.coloniestrivia.network.RemoteFarmFieldRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteFarmFieldResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteGuardOrderMessage;
+import com.derunation.coloniestrivia.network.RemoteGuardPatrolMessage;
 import com.derunation.coloniestrivia.network.RemoteRepairStatusRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteRepairStatusResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteSlotsRequestMessage;
@@ -47,7 +48,7 @@ public final class ColoniesTrivia {
             BuildPlanner.tick();
         });
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> GuardCommandService.clearAll());
-        LOGGER.info("Colonies Trivia 0.3.0 loaded: MineColonies huts and fields will be drawn on Diorama's map.");
+        LOGGER.info("Colonies Trivia 0.3.1 loaded: MineColonies huts and fields will be drawn on Diorama's map.");
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
@@ -67,5 +68,6 @@ public final class ColoniesTrivia {
         RemoteRepairStatusRequestMessage.TYPE.register(registrar);
         RemoteRepairStatusResponseMessage.TYPE.register(registrar);
         RemoteGuardOrderMessage.TYPE.register(registrar);
+        RemoteGuardPatrolMessage.TYPE.register(registrar);
     }
 }

@@ -28,6 +28,7 @@ import com.minecolonies.api.util.MessageUtils;
 import com.minecolonies.core.client.gui.WindowAssignCitizen;
 import com.minecolonies.core.client.gui.WindowBuildBuilding;
 import com.minecolonies.core.client.gui.WindowHireWorker;
+import com.minecolonies.core.colony.buildings.AbstractBuildingGuards;
 import com.minecolonies.core.network.messages.server.DecorationBuildRequestMessage;
 import com.minecolonies.core.network.messages.server.PlantationFieldBuildRequestMessage;
 import com.minecolonies.core.network.messages.server.colony.building.BuildRequestMessage;
@@ -38,6 +39,7 @@ import com.minecolonies.core.colony.buildings.views.LivingBuildingView;
 import com.minecolonies.core.colony.buildingextensions.PlantationField;
 import com.derunation.coloniestrivia.network.RemoteDecorationsResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteGuardOrderMessage;
+import com.derunation.coloniestrivia.network.RemoteGuardPatrolMessage;
 import com.derunation.coloniestrivia.network.RemoteRepairStatusResponseMessage;
 import dev.diorama.MapScreen;
 import dev.diorama.Projection;
@@ -135,10 +137,17 @@ public final class BuildPlanner {
         ResourceLocation.fromNamespaceAndPath("coloniestrivia", "textures/gui/visible.png");
     private static final ResourceLocation INVISIBLE_ICON =
         ResourceLocation.fromNamespaceAndPath("coloniestrivia", "textures/gui/invisible.png");
+    private static final ResourceLocation TARGET_MARKER =
+        ResourceLocation.fromNamespaceAndPath("coloniestrivia", "textures/gui/target.png");
+    private static final ResourceLocation GUARD_MARKER =
+        ResourceLocation.fromNamespaceAndPath("coloniestrivia", "textures/gui/guard.png");
+    private static final ResourceLocation PATROL_MARKER =
+        ResourceLocation.fromNamespaceAndPath("coloniestrivia", "textures/gui/patrol.png");
 
     public enum DeployOrderMode {
         MOVE,
         HOLD,
+        PATROL,
         FORMATION
     }
 
@@ -174,6 +183,8 @@ public final class BuildPlanner {
     private static HiringPopup hiringPopup;
     private static DeployOrderMode deployOrderMode = DeployOrderMode.MOVE;
     private static GuardCommandView activeGuardCommand;
+    private static Component deployNotice;
+    private static long deployNoticeUntilTick;
     private static int upgradeTarget = 1;
     private static boolean draggingUpgradeSlider;
     private static final List<PendingUpgrade> PENDING_UPGRADES = new ArrayList<>();
@@ -740,6 +751,8 @@ public final class BuildPlanner {
         leftDragActive = false;
         hiringPopup = null;
         activeGuardCommand = null;
+        deployNotice = null;
+        deployNoticeUntilTick = 0L;
     }
 
     /** Called when the map screen is removed/replaced. */
@@ -1195,12 +1208,13 @@ public final class BuildPlanner {
         if (mode == Mode.DEPLOY) {
             int maxTopLabel = 0;
             for (DeployOrderMode deployMode : List.of(
-                DeployOrderMode.MOVE, DeployOrderMode.HOLD, DeployOrderMode.FORMATION
+                DeployOrderMode.MOVE, DeployOrderMode.HOLD,
+                DeployOrderMode.PATROL, DeployOrderMode.FORMATION
             )) {
                 maxTopLabel = Math.max(maxTopLabel, font.width(deployOrderLabel(deployMode)));
             }
             desired = Math.max(desired, PADDING * 2
-                + 3 * (maxTopLabel + 6) + 2 * TOP_BUTTON_GAP);
+                + 4 * (maxTopLabel + 6) + 3 * TOP_BUTTON_GAP);
         }
         int maxWidth = Math.max(100, screen.width - 8);
         int width = Math.min(Math.min(MAX_PANEL_WIDTH, maxWidth), Math.max(MIN_PANEL_WIDTH, desired));
@@ -1292,8 +1306,8 @@ public final class BuildPlanner {
     }
 
     private static void renderDeployTabs(GuiGraphics graphics, Font font, MenuLayout layout) {
-        int buttonWidth = topButtonWidth(layout, 3);
-        for (int i = 0; i < 3; i++) {
+        int buttonWidth = topButtonWidth(layout, DeployOrderMode.values().length);
+        for (int i = 0; i < DeployOrderMode.values().length; i++) {
             DeployOrderMode orderMode = DeployOrderMode.values()[i];
             boolean selected = orderMode != DeployOrderMode.FORMATION && orderMode == deployOrderMode;
             drawTab(graphics, font,
@@ -1617,13 +1631,15 @@ public final class BuildPlanner {
                     }
                 }
                 if (mode == Mode.DEPLOY && mouseY < layout.rowsTop) {
-                    int deployIndex = topButtonIndex(layout, 3, mouseX, mouseY);
+                    int deployIndex = topButtonIndex(layout, DeployOrderMode.values().length, mouseX, mouseY);
                     if (deployIndex == 0) {
                         deployOrderMode = DeployOrderMode.MOVE;
                     } else if (deployIndex == 1) {
                         deployOrderMode = DeployOrderMode.HOLD;
+                    } else if (deployIndex == 2) {
+                        deployOrderMode = DeployOrderMode.PATROL;
                     }
-                    // index 2 is the future formation button; intentionally does nothing for now
+                    // index 3 is the future formation button; intentionally does nothing for now
                     return true;
                 }
                 List<HiringMode> topModes = topModes();
@@ -1686,7 +1702,8 @@ public final class BuildPlanner {
         // Minecraft's Screen mouse API uses GLFW numbering: 0 = left, 1 = right, 2 = middle.
         if (button == 1) {
             draggingSelection = true;
-            selectionErase = isSneakHeld();
+            selectionErase = isSneakHeld()
+                && !(mode == Mode.DEPLOY && deployOrderMode == DeployOrderMode.PATROL);
             capturedPress = true;
             dragStartX = mouseX;
             dragStartY = mouseY;
@@ -1771,7 +1788,15 @@ public final class BuildPlanner {
             capturedPress = false;
             if (tinyClick && mode == Mode.DEPLOY && !selectionErase
                 && deployOrderMode != DeployOrderMode.FORMATION) {
-                issueDeployOrder(screen, mouseX, mouseY);
+                if (deployOrderMode == DeployOrderMode.PATROL) {
+                    if (Screen.hasControlDown()) {
+                        issuePatrolOrder(screen, mouseX, mouseY, true);
+                    } else if (Screen.hasShiftDown()) {
+                        issuePatrolOrder(screen, mouseX, mouseY, false);
+                    }
+                } else {
+                    issueDeployOrder(screen, mouseX, mouseY);
+                }
             } else {
                 finishRectangleSelection(screen);
             }
@@ -2230,6 +2255,7 @@ public final class BuildPlanner {
         }
         BlockPos rawTarget = ((MapScreenAccessor) (Object) screen).coloniestrivia$roughSpot(mouseX, mouseY);
         if (rawTarget == null) {
+            showDeployNotice("coloniestrivia.guardorder.too_far");
             return;
         }
         List<BlockPos> buildings = new ArrayList<>();
@@ -2250,16 +2276,12 @@ public final class BuildPlanner {
         }
         if (!inAnySelectedColony
             || !minecraft.level.hasChunk(rawTarget.getX() >> 4, rawTarget.getZ() >> 4)) {
-            minecraft.player.displayClientMessage(
-                Component.translatable("coloniestrivia.guardorder.invalid"), true
-            );
+            showDeployNotice("coloniestrivia.guardorder.too_far");
             return;
         }
         List<GuardRef> guards = collectSelectedGuardRefs();
         if (guards.isEmpty()) {
-            minecraft.player.displayClientMessage(
-                Component.translatable("coloniestrivia.guardorder.no_guards"), true
-            );
+            showDeployNotice("coloniestrivia.guardorder.no_guards");
             return;
         }
         new RemoteGuardOrderMessage(
@@ -2270,14 +2292,69 @@ public final class BuildPlanner {
         );
     }
 
+    private static void issuePatrolOrder(MapScreen screen, double mouseX, double mouseY, boolean cancel) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player == null || minecraft.level == null || mode != Mode.DEPLOY
+            || deployOrderMode != DeployOrderMode.PATROL || selected.isEmpty()) {
+            return;
+        }
+        List<BlockPos> buildings = new ArrayList<>();
+        boolean inAnySelectedColony = false;
+        BlockPos rawTarget = null;
+        if (!cancel) {
+            rawTarget = ((MapScreenAccessor) (Object) screen).coloniestrivia$roughSpot(mouseX, mouseY);
+            if (rawTarget == null) {
+                showDeployNotice("coloniestrivia.guardorder.too_far");
+                return;
+            }
+        }
+        for (MapIcon marker : selected.values()) {
+            if (marker.kind() != MapIcon.Kind.HUT) {
+                continue;
+            }
+            buildings.add(marker.pos().immutable());
+            if (!cancel) {
+                IBuildingView building = IconLookup.building(marker);
+                if (building != null && building.getColony() != null
+                    && building.getColony().isCoordInColony(minecraft.level, rawTarget)) {
+                    inAnySelectedColony = true;
+                }
+            }
+        }
+        if (buildings.isEmpty()) {
+            return;
+        }
+        if (cancel) {
+            new RemoteGuardPatrolMessage(true, BlockPos.ZERO, buildings).sendToServer();
+            activeGuardCommand = null;
+            return;
+        }
+        if (!inAnySelectedColony || rawTarget == null
+            || !minecraft.level.hasChunk(rawTarget.getX() >> 4, rawTarget.getZ() >> 4)) {
+            showDeployNotice("coloniestrivia.guardorder.too_far");
+            return;
+        }
+        new RemoteGuardPatrolMessage(false, rawTarget.immutable(), buildings).sendToServer();
+        activeGuardCommand = null;
+    }
+
+    private static void showDeployNotice(String key) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level == null) {
+            return;
+        }
+        deployNotice = Component.translatable(key);
+        deployNoticeUntilTick = minecraft.level.getGameTime() + 20L;
+    }
+
     private static double[] worldPointToScreen(MapViewport.View view, double x, double y, double z) {
         double u = Projection.u(x, z);
         double v = Projection.v(x, y, z);
         return new double[]{view.screenX(u, v), view.screenY(u, v)};
     }
 
-    private static void renderGuardCommandLine(MapScreen screen, GuiGraphics graphics) {
-        if (mode != Mode.DEPLOY || activeGuardCommand == null) {
+    private static void renderDeployMarkers(MapScreen screen, GuiGraphics graphics) {
+        if (mode != Mode.DEPLOY) {
             return;
         }
         Minecraft minecraft = Minecraft.getInstance();
@@ -2285,49 +2362,52 @@ public final class BuildPlanner {
         if (minecraft.level == null || view == null) {
             return;
         }
-        double sumX = 0.0D;
-        double sumY = 0.0D;
-        double sumZ = 0.0D;
-        int count = 0;
-        for (var entity : minecraft.level.entitiesForRendering()) {
-            if (!(entity instanceof AbstractEntityCitizen citizen)) {
-                continue;
-            }
-            ICitizenDataView data = citizen.getCitizenDataView();
-            if (data == null) {
-                continue;
-            }
-            boolean wanted = false;
-            for (GuardRef ref : activeGuardCommand.guards()) {
-                if (ref.colonyId() == data.getColonyId() && ref.citizenId() == data.getId()) {
-                    wanted = true;
-                    break;
+        if (deployOrderMode == DeployOrderMode.PATROL) {
+            Set<BlockPos> patrolPoints = new LinkedHashSet<>();
+            for (MapIcon marker : selected.values()) {
+                if (marker.kind() != MapIcon.Kind.HUT) {
+                    continue;
+                }
+                IBuildingView building = IconLookup.building(marker);
+                if (building instanceof AbstractBuildingGuards.View guardView) {
+                    patrolPoints.addAll(guardView.getPatrolTargets());
                 }
             }
-            if (!wanted) {
-                continue;
+            if (patrolPoints.isEmpty()) {
+                return;
             }
-            sumX += entity.getX();
-            sumY += entity.getY();
-            sumZ += entity.getZ();
-            count++;
-        }
-        if (count == 0) {
+            graphics.enableScissor(view.x(), view.y() + 16,
+                view.x() + view.width(), view.y() + view.height() - 14);
+            try {
+                for (BlockPos point : patrolPoints) {
+                    drawDeployMarker(graphics, view, point, PATROL_MARKER);
+                }
+            } finally {
+                graphics.disableScissor();
+            }
             return;
         }
-        double[] start = worldPointToScreen(view, sumX / count, sumY / count + 0.6D, sumZ / count);
-        BlockPos target = activeGuardCommand.target();
-        double[] end = worldPointToScreen(view,
-            target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D);
-        Drawing line = new Drawing(
-            Drawing.Kind.STROKE, screen.dimension(), 0xFFFFD24D,
-            new double[]{
-                mapU(view, start[0]), mapV(view, start[1]),
-                mapU(view, end[0]), mapV(view, end[1])
-            },
-            ""
-        );
-        DRAWING_OVERLAY.draw(graphics, minecraft.font, view, List.of(line), null, null, false);
+        if (activeGuardCommand == null || activeGuardCommand.mode() != deployOrderMode) {
+            return;
+        }
+        graphics.enableScissor(view.x(), view.y() + 16,
+            view.x() + view.width(), view.y() + view.height() - 14);
+        try {
+            drawDeployMarker(graphics, view, activeGuardCommand.target(),
+                activeGuardCommand.mode() == DeployOrderMode.HOLD ? GUARD_MARKER : TARGET_MARKER);
+        } finally {
+            graphics.disableScissor();
+        }
+    }
+
+    private static void drawDeployMarker(
+        GuiGraphics graphics, MapViewport.View view, BlockPos pos, ResourceLocation texture
+    ) {
+        double[] point = worldPointToScreen(view,
+            pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D);
+        int size = 12;
+        graphics.blit(texture, (int) Math.round(point[0]) - size / 2,
+            (int) Math.round(point[1]) - size / 2, 0, 0, size, size, size, size);
     }
 
     /** Runs every client tick: advances chained upgrades after each completed work order. */
@@ -2791,7 +2871,7 @@ public final class BuildPlanner {
             graphics.fill(x1 - 1, y0, x1, y1, rectangleColor);
         }
         renderBuilderGuide(screen, graphics);
-        renderGuardCommandLine(screen, graphics);
+        renderDeployMarkers(screen, graphics);
         return true;
     }
 
@@ -2909,6 +2989,31 @@ public final class BuildPlanner {
                         screen.setTooltipForNextRenderPass(
                             Component.translatable("coloniestrivia.planner.tooltip.details")
                         );
+                    }
+                }
+                long deployNow = Minecraft.getInstance().level == null
+                    ? 0L : Minecraft.getInstance().level.getGameTime();
+                if (deployNotice != null && deployNow < deployNoticeUntilTick) {
+                    screen.setTooltipForNextRenderPass(deployNotice);
+                } else {
+                    if (deployNotice != null) {
+                        deployNotice = null;
+                    }
+                    if (mode == Mode.DEPLOY) {
+                        MenuLayout deployLayout = menuLayout(screen, currentEntries());
+                        if (inside(deployLayout, mouseX, mouseY) && mouseY < deployLayout.rowsTop) {
+                            int tabIndex = topButtonIndex(deployLayout,
+                                DeployOrderMode.values().length, mouseX, mouseY);
+                            String tooltipKey = switch (tabIndex) {
+                                case 0 -> "coloniestrivia.deploy.tooltip.move";
+                                case 1 -> "coloniestrivia.deploy.tooltip.hold";
+                                case 2 -> "coloniestrivia.deploy.tooltip.patrol";
+                                default -> null;
+                            };
+                            if (tooltipKey != null) {
+                                screen.setTooltipForNextRenderPass(Component.translatable(tooltipKey));
+                            }
+                        }
                     }
                 }
                 Font font = Minecraft.getInstance().font;

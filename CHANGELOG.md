@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.1 — 2026-12-24
+
+### 中文
+
+- **驻守改为原生持久逻辑**：`GuardCommandService.issue(HOLD)` 不再创建临时 `ORDERS`；对每个选中守卫建筑设置 `GUARD_TASK=GuardTaskSetting.GUARD`，`setGuardPos(建筑内最高优先级卫兵分到的偏移槽位)` 并 `markDirty()`；Mixin 不再覆盖 HOLD 移动，原生 `guard()`/`getGuardPos` 生效，建筑 NBT 持久化跨重启。
+- **巡逻模式**：部署右键菜单新增 `巡逻 / Patrol`，与移动/驻守/编队并列。`RemoteGuardPatrolMessage` → `GuardCommandService.patrol`：`SHIFT+右键` 首次为建筑保存 `GUARD_TASK/PATROL_MODE/patrolTargets` 快照并清空原节点，设 `GUARD_TASK=PATROL`、`PATROL_MODE=MANUAL`、`addPatrolTarget`；后续 SHIFT+右键追加节点。`CTRL+右键` 恢复快照；重启后快照丢失时清空巡逻点并设回 `GUARD_TASK=GUARD`。`GuardPatrolAccessor` 读取服务端 `patrolTargets`。
+- **非法点击 Tooltip**：去掉服务端动作栏消息；客户端在点击位置不在殖民地/未加载/无可用卫兵时设置 `deployNotice` 由 `Screen#setTooltipForNextRenderPass` 绘制，非法位置显示 `太远/Too far` 1 秒。移动/驻守/巡逻顶部标签悬停 Tooltip 分别为“右键点击目的地”/“右键点击驻守位置”/“SHIFT+右键点击巡逻节点，CTRL+右键点击取消”。
+- **偏移范围随规模缩放**：槽位随机半径 = `total<=1 ? 0 : max(1, round(8*sqrt(total/40)))`（40 个目标仍约 8 格，1 个目标偏移为 0）；合法性只检查点击中心，槽位越界时沿原方向向目标中心收紧到殖民地内，而不是拒绝整条命令。
+- **地图标记替换 Diorama 绘图**：部署模式移除命令直线/`DrawingOverlay`；用 `target.png`（移动）、`guard.png`（驻守）、`patrol.png`（巡逻）12×12 图标作地图标记；巡逻节点来自当前所选建筑原生 `AbstractBuildingGuards.View#getPatrolTargets()`。资源放入 `assets/coloniestrivia/textures/gui/`。
+
+### English
+
+- **Hold now uses native persistent logic**: `GuardCommandService.issue(HOLD)` no longer creates transient `ORDERS`; each selected guard building gets `GUARD_TASK=GuardTaskSetting.GUARD`, `setGuardPos(slot assigned to its highest-priority guard)` and `markDirty()`. The AI mixin no longer overrides HOLD, native `guard()`/`getGuardPos` runs and building NBT persists it across restarts.
+- **Patrol mode**: Deploy menu now has `Move / Hold / Patrol / Form`. `RemoteGuardPatrolMessage` → `GuardCommandService.patrol`: first `SHIFT+right-click` snapshots `GUARD_TASK/PATROL_MODE/patrolTargets`, clears old nodes, sets `PATROL`, `MANUAL`, `addPatrolTarget`; subsequent SHIFT+right-click appends. `CTRL+right-click` restores the snapshot; after restart with no snapshot it clears nodes and sets `GUARD_TASK=GUARD`. `GuardPatrolAccessor` reads server `patrolTargets`.
+- **Invalid-click tooltips**: removed server action-bar messages; client sets `deployNotice` rendered via `Screen#setTooltipForNextRenderPass`, showing `Too far/太远` for 1 second on invalid colony/chunk target. Hover tooltips for Move/Hold/Patrol tabs: “Right-click destination” / “Right-click guard position” / “SHIFT+RMB: add patrol node, CTRL+RMB: cancel”.
+- **Offset scaling**: random slot radius = `total<=1 ? 0 : max(1, round(8*sqrt(total/40)))` (40 targets ~8 blocks, 1 target zero offset). Only the clicked centre is validated; out-of-colony offsets are pulled toward the target centre inside the colony rather than rejecting the whole order.
+- **Map marker images instead of Diorama drawing**: Deploy mode no longer draws a line/`DrawingOverlay`; uses 12×12 `target.png`, `guard.png`, `patrol.png` at the command target / native patrol nodes (`AbstractBuildingGuards.View#getPatrolTargets()`), placed under `assets/coloniestrivia/textures/gui/`.
+
 ## 0.3.0 — 2026-12-24
 
 ### 中文

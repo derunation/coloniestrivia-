@@ -1,0 +1,59 @@
+package com.derunation.coloniestrivia.network;
+
+import com.derunation.coloniestrivia.ColoniesTrivia;
+import com.derunation.coloniestrivia.guard.GuardCommandService;
+import com.ldtteam.common.network.AbstractServerPlayMessage;
+import com.ldtteam.common.network.PlayMessageType;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
+
+/** Shift+right-click adds a native manual patrol node; Ctrl+right-click restores/cancels it. */
+public final class RemoteGuardPatrolMessage extends AbstractServerPlayMessage {
+    public static final PlayMessageType<RemoteGuardPatrolMessage> TYPE =
+        PlayMessageType.forServer(ColoniesTrivia.MODID, "remote_guard_patrol", RemoteGuardPatrolMessage::new);
+    private static final int MAX_BUILDINGS = 256;
+
+    private final boolean cancel;
+    private final BlockPos target;
+    private final List<BlockPos> buildings;
+
+    public RemoteGuardPatrolMessage(boolean cancel, BlockPos target, List<BlockPos> buildings) {
+        super(TYPE);
+        this.cancel = cancel;
+        this.target = target == null ? BlockPos.ZERO : target.immutable();
+        this.buildings = List.copyOf(buildings);
+    }
+
+    protected RemoteGuardPatrolMessage(RegistryFriendlyByteBuf buf, PlayMessageType<?> type) {
+        super(buf, type);
+        this.cancel = buf.readBoolean();
+        this.target = buf.readBlockPos();
+        int size = Math.min(buf.readVarInt(), MAX_BUILDINGS);
+        List<BlockPos> list = new ArrayList<>(size);
+        for (int i = 0; i < size; i++) {
+            list.add(buf.readBlockPos());
+        }
+        this.buildings = List.copyOf(list);
+    }
+
+    @Override
+    protected void toBytes(RegistryFriendlyByteBuf buf) {
+        buf.writeBoolean(this.cancel);
+        buf.writeBlockPos(this.target);
+        buf.writeVarInt(this.buildings.size());
+        for (BlockPos pos : this.buildings) {
+            buf.writeBlockPos(pos);
+        }
+    }
+
+    @Override
+    protected void onExecute(IPayloadContext context, ServerPlayer player) {
+        if (player != null) {
+            GuardCommandService.patrol(player, this.target, this.buildings, this.cancel);
+        }
+    }
+}

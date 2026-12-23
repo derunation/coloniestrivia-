@@ -6,7 +6,7 @@
 |---|---|
 | 模组名 | Colonies Trivia |
 | modId | `coloniestrivia` |
-| 版本 | 0.3.0 |
+| 版本 | 0.3.1 |
 | 目标 | Minecraft 1.21.1 / NeoForge 21.1.178+ |
 | 运行侧 | 客户端模组；单人游戏中远程操作由集成服务器生效 |
 | 构建/签名检查目标 | MineColonies `1.1.1448-1.21.1`、Diorama `0.15.1` |
@@ -30,7 +30,7 @@
 - 状态保存在 `config/coloniestrivia-filters.properties`，重开游戏仍会保留；删除该文件即可恢复默认。
   - 按钮在鼠标悬停时高亮，点击时不会穿透到地图图标或地图本身。
   - 0.2.4 起，三个筛选按钮在规划模式下也可点击：公民/装饰开关即时生效（装饰开关控制规划模式中的装饰图标是否显示）；规划模式中间按钮为图标过滤/完全，控制被隐藏图标是否显示，普通地图仍走旧小屋三态。
-- **规划模式（0.3.0）**：
+- **规划模式（0.3.1）**：
   - 地图主界面只显示一个 **规划** 按钮（位于左上角“地表 / 洞穴”下方）；点击进入规划状态，默认 **升级**。规划状态中该行改为 **退出 / 升级 / 维修 / 部署 / 雇佣 / 住房** 六个按钮：`退出` 位于最左侧、紧挨“升级”左边；点击退出或按 Esc 都会退出规划并清空选择。点击当前已选模式不退出，点击其它模式会切换并清空列表。英文界面六个按钮使用短标签 `Exit / Upg / Rep / Dep / Hire / Home`，避免与右上角三个筛选按钮重叠；中文保持原标签。
   - 退出规划模式后，Diorama 的右侧控件（导出、缩放 +/−、绘制、回到玩家、朝向、昼夜、切片按钮及其直接绘制的图标/标记）全部恢复。修复了之前 `zoomIn`/`zoomOut`/`recenter`/`drawButton` 的 `visible=false` 未被 Diorama 的 `placeControls` 重置、导致退出后 +/− 等图标不恢复的问题。
   - 激活规划状态：地图内容区（顶部栏与底部栏之间）覆盖 `0x99000000` 黑色半透明蒙版；Diorama 地图的雷达/路径点/列车/坐标 Tooltip 被抑制，己方图标保留原 Tooltip。Diorama 顶部页签仍可使用；右上角三个筛选按钮可正常点击（见上）；右侧控制按钮（`export`、缩放、回到玩家、朝向、昼夜、切片、绘制）隐藏并移出点击区。
@@ -53,14 +53,15 @@
   - **分配按钮**：升级模式的右侧面板上方有一条可点击/拖动/滚轮的 1–5 目标等级滑块和 **分配** 按钮；维修模式只有 **分配** 按钮，位置/大小与升级模式相同（42 GUI 像素宽，右对齐）。升级模式目标等级默认 = 右侧当前所有已选小屋（及装饰）的最低等级 + 1，限制在 1–5；每次增删/框选条目会重新计算该默认值。点击 **分配**：对选中条目按 MineColonies 原生消息下单：小屋使用 `BuildRequestMessage`（升级 `Mode.BUILD`、维修 `Mode.REPAIR`）；若左侧选了建筑工则传其小屋位置，否则传 `BlockPos.ZERO`（原生自动分配）；装饰使用 `DecorationBuildRequestMessage`（升级下一等级 `BUILD`、维修当前蓝图 `REPAIR`）；种植园农田维修使用 `PlantationFieldBuildRequestMessage`（元数据来自维修扫描响应）。有 100 tick 的重复点击保护，已存在工单的小屋会跳过。
   - **连续升级任务**：升级模式下点击分配时，对目标等级高于当前等级 +1 的小屋或装饰在后台添加 `PendingUpgrade`；首个下一等级请求立即发送，随后每个客户端 tick 观察工单：小屋通过 `IBuildingView.hasWorkOrder()/getBuildingLevel()/getBuildingMaxLevel()`，装饰通过殖民地工单列表和每 100 tick 刷新的装饰元数据；完成后等级提升且未达到目标/最大等级（小屋为 `getBuildingMaxLevel()`，装饰上限按滑块 5）时自动重复发送下一等级请求；达到目标/上限、取消而未升级或超时则移除任务。任务独立于地图界面，退出规划模式后继续运行，并按存档作用域保存到 `config/coloniestrivia-pending-upgrades/<存档作用域>.txt`：单人存档使用 `singleplayer_<存档文件夹名>_<存档绝对路径哈希>.txt`，多人服务器使用 `server_<地址>_<地址哈希>.txt`；重新启动游戏并进入同一存档/服务器后加载并继续，切换到另一单人存档时自动保存旧队列并加载新存档队列（前提是对应殖民地视图与区块能重新加载）。已发出的工单本身由 MineColonies 保存；删除对应作用域文件会取消该存档未完成的后续队列。旧的全局 `coloniestrivia-pending-upgrades.txt` 在首次加载时迁移到当前存档作用域并改名为 `.migrated`。
   - **部署**：只显示并允许选择**有卫兵相关工作分配且不是训练建筑**的小屋；检查已分配市民的职业键 `ranger` / `knight` / `marksman` / `huscarl` / `cavalry` / `druid`；显式排除练兵场 `ModBuildings.barracks` 与靶场 `ModBuildings.archery`，训练职业不再计入。没有卫兵工作的建筑、训练建筑、农田和装饰不显示。左侧卫兵名单、Diorama 雷达守卫过滤与公民显示开关联动见上。
-  - **部署 RTS 命令（0.3.0）**：
-    - 右侧菜单上方提供 **移动 / 驻守 / 编队** 三个标签；`编队` 目前仅显示、不生效；默认 `移动`。
-    - 右键**拖动**仍为框选卫兵建筑；右键**单击**（移动距离 <3 GUI 像素且非 Shift）在 `移动/驻守` 模式下下达命令。目标坐标通过 `MapScreenAccessor` 调用 Diorama 的 `roughSpot` 得到世界 BlockPos；客户端先检查所选卫兵建筑有卫兵、目标在所选建筑殖民地范围内且目标区块已加载，服务端再校验 `RALLY_GUARDS` 权限、殖民地范围、区块加载并重新计算地表高度。无效时以动作栏消息提示。
-    - 命令由 `RemoteGuardOrderMessage` 发往服务端 `GuardCommandService`。服务端按建筑收集已分配卫兵，按职业优先级排序：骑士 → 首领侍卫(huscarl) → 弓箭手(ranger) → 德鲁伊 → 神射手；随后生成 8 格半径内随机偏移槽位并按到殖民地中心距离**降序**排序，依次分给上述职业（骑士拿最远槽位，弓手/神射/德鲁伊等依次更近；骑兵排最后），每人不同槽位；槽位高度按地表高度图计算，包含当前已加载区块校验与殖民地范围限制。
-    - `GuardCommandMixin` 在 MineColonies `AbstractEntityAIGuard.decide` 头部注入：对存在活动命令的卫兵调用 `targetFor` 并让其走向分配的槽位（`EntityNavigationUtils.walkToPos`），跳过正常的 guard/patrol/follow 决策。MineColonies 的索敌/战斗状态机不修改，所以途中/到达后遇敌仍由原守卫 AI 攻击；`GuardWorkerAccessor` 提供继承的 worker 字段。
-    - **移动**：当所有应到卫兵都进入目标 5 格（水平）范围内后，从最后一次到达算起保留 10 秒（200 tick）的命令覆盖，然后逐卫兵移除并恢复原 AI（若原任务为驻守/巡逻则返回原岗位）。若有人死亡/卡住导致未全部到达，从下达起 1200 tick（60 秒）后自动释放。**驻守**：保留覆盖直到同一批卫兵收到新的命令、被替换或服务器停止（当前尚无独立召回按钮）。
-    - 生效命令会以 Diorama `DrawingOverlay` 临时绘制一条黄色直线：从所有匹配卫兵实体的实时平均位置到命令目标点（按 Diorama 投影转到屏幕）；每次渲染更新，退出规划/切换模式时清除该客户端显示。命令状态由服务端内存管理、`ServerStoppedEvent` 清空，不跨重启持久化。
-    - **尚未实现**：`编队` 功能、`巡逻` 按钮/Shift+右键巡逻目标，以及直接切换 MineColonies 卫兵塔的 `GUARD_TASK` 到驻守/巡逻模式；这些留待后续讨论实现。
+  - **部署 RTS 命令（0.3.1）**：
+    - 右侧菜单上方提供 **移动 / 驻守 / 巡逻 / 编队** 四个标签（英文 `Move / Hold / Patrol / Form`）；`编队` 仅显示、不生效；默认 `移动`。
+    - 右键**拖动**仍为框选卫兵建筑；**移动/驻守**模式用右键**单击**（移动 <3 GUI 像素；Shift+右键仍为删除框选）。**巡逻**模式用 `SHIFT+右键单击` 添加巡逻节点、`CTRL+右键单击` 取消巡逻（恢复或清空）。目标坐标通过 `MapScreenAccessor` 调用 Diorama 的 `roughSpot` 得到世界 BlockPos；只校验**鼠标点击位置**（有卫兵、在所选卫兵建筑的殖民地范围内、区块已加载）；服务端再校验 `RALLY_GUARDS` 权限、殖民地范围、区块加载并重新计算地表高度。随机偏移若离开殖民地会逐级向目标中心校正回殖民地内，不会因随机槽位越界而拒绝整条命令。
+    - 顶部标签悬停 Tooltip：移动 `右键点击目的地`；驻守 `右键点击驻守位置`；巡逻 `SHIFT+右键点击巡逻节点，CTRL+右键点击取消`。点击非法区域显示 `太远 / Too far` Tooltip 持续 1 秒（不再使用被地图遮挡的动作栏消息）。
+    - **移动**由 `RemoteGuardOrderMessage` → `GuardCommandService`。按建筑收集已分配卫兵，按职业优先级排序：骑士 → 首领侍卫(huscarl) → 弓箭手(ranger) → 德鲁伊 → 神射手 → 骑兵；随机槽位半径随指挥规模扩大：1 名卫兵半径 0（目标即槽位），40 名时半径 8，公式 `round(8 * sqrt(total/40))`（最小 1）。槽位按到殖民地中心距离降序分配给上述职业（骑士最远）。槽位高度按地表高度图计算。`GuardCommandMixin` 在 `AbstractEntityAIGuard.decide` 头部注入，对存在活动 MOVE 命令的卫兵调用 `targetFor` → `EntityNavigationUtils.walkToPos` 并跳过正常 guard/patrol/follow 决策；战斗/索敌状态机不改。所有预期卫兵进入目标 5 格（水平）后保留命令覆盖 200 tick（10 秒）再恢复原 AI；60 秒内未全员到达自动释放。MOVE 覆盖只存服务端内存，服务器停止清空。
+    - **驻守**改用 MineColonies 原生驻守逻辑并持久化：对每个选中守卫建筑，将 `GUARD_TASK` 设为 `com.minecolonies.core.guard.setting.guard`，`setGuardPos()` 设为该建筑最高优先级守卫分到的偏移槽位（建筑级单一 guardPos；同建筑多名守卫由原生 `walkToUnSafePos(...,5)` 分散），`markDirty()` 保存。Mixin 的临时命令不用于驻守；重新进入游戏后仍按建筑 NBT 的守卫模式和驻守点生效。注意原生 `getGuardPos` 是建筑级，不能为同一建筑内多名守卫保存不同槽位。
+    - **巡逻**采用原生手动巡逻：`RemoteGuardPatrolMessage`；`SHIFT+右键` 首次在当前服务器会话为该建筑保存原 `GUARD_TASK` / `PATROL_MODE` / `patrolTargets` 快照并清空原巡逻点，再设 `GUARD_TASK=PATROL`、`PATROL_MODE=MANUAL`、`addPatrolTarget(点击目标)`，`markDirty()`；后续 SHIFT+右键追加节点（与 scepterguard 类似）。`CTRL+右键` 恢复快照（任务/巡逻模式/原巡逻点）；若服务器重启后快照丢失则清空巡逻点并切回 `GUARD_TASK=GUARD`。巡逻点与模式由建筑 NBT 持久化；取消快照本身只在服务端内存。
+    - 不再用 Diorama `DrawingOverlay` 画命令直线；移动/驻守/巡逻分别用 `assets/coloniestrivia/textures/gui/target.png`、`guard.png`、`patrol.png`（12×12）作为地图标记：移动/驻守显示在命令目标，巡逻显示在所选建筑 `AbstractBuildingGuards.View#getPatrolTargets()` 的全部节点；标记只在对应标签激活时显示。驻守标记依赖本地最后一次命令目标的客户端状态（重进游戏后原生驻守点仍生效但不一定显示本地标记）；巡逻标记来自已同步的原生巡逻点。
+    - **尚未实现**：`编队` 功能、将驻守/巡逻接入编队或其他自动调度；无独立“召回全部/取消驻守”按钮（可用新命令覆盖驻守，巡逻用 CTRL+右键取消）。
   - **雇佣**：显示有工人/分配容量且已分配人数少于上限的小屋（同一套工人模块计数：组合雇佣上限 `CombinedHiringLimitModuleView` 只计一次）。面板顶部提供 **默认 / 自动 / 手动** 三个按钮，点击后对右侧菜单当前所有建筑的所有有容量 `IAssignmentModuleView` 批量设置 `HiringMode`（消息由对应模块的 `setHiringMode` 发送）。
   - **住房**：显示当前维度全部住宅（`LivingBuildingView`）。面板顶部提供 **默认 / 自动 / 手动 / 锁定** 四个按钮，点击后对右侧菜单当前所有住宅调用 `LivingBuildingView#setHiringMode` 批量设置并发送模式消息。
 - **渲染层级**：
@@ -336,7 +337,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 构建产物：
 
 ```text
-build/libs/coloniestrivia-0.3.0-mc1.21.1.jar
+build/libs/coloniestrivia-0.3.1-mc1.21.1.jar
 ```
 
 构建过程会：
@@ -353,9 +354,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Deploy
 
 默认实例路径为 `F:\MC\Instances\Rome1.21.1`，可用 `-Mods`、`-McHome`、`-Jdk` 覆盖。
 
-## 游戏内验证步骤（0.3.0）
+## 游戏内验证步骤（0.3.1）
 
-1. 确保游戏完全退出后启动实例，在模组列表中确认 `Colonies Trivia 0.3.0` 已启用。
+1. 确保游戏完全退出后启动实例，在模组列表中确认 `Colonies Trivia 0.3.1` 已启用。
 2. 检查 `config/coloniestrivia-client.toml` 的 `minZoom` 是否为 `0.5`（从 0.0.1 升级时手动改）。
 3. 打开 Diorama 全屏地图，确认第二行三个按钮（公民 / 小屋 / 装饰）分别与上方 Diorama“地图 / 路径点 / 设置”三按钮等宽（64 GUI 像素）、同列右对齐。默认标签为“公民：开”“小屋：完全”“装饰：关”。
 4. 地表连续点击中间按钮：应循环 `小屋：完全 → 小屋：关闭 → 小屋：主要 → 小屋：完全`。`关闭`时小屋与农田全部消失；`主要`时只显示主建筑与农田、子建筑全部隐藏；`完全`时全部小屋恢复。切到洞穴层：默认“公民：关”“小屋：关闭”“装饰：关”；三态分别保存。
@@ -373,7 +374,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Deploy
 15. 找到同 X/Z、只有高度差的两个主建筑（例如截图中的炼金实验室/住宅、门房/卫兵塔），或紧密的父/子建筑：缩放时不应再有两个图标互相压叠；只保留排序靠前的一个（主建筑优先，其次 X/Z、Y 从上到下）。点击该位置，选择菜单应同时列出被隐藏的小屋。
 16. 找到普通农田（Scarecrow）与种植园农田（`blockhutplantationfield`），鼠标悬停看 Diorama 原生 Tooltip，中文/英文资源包下应显示建筑名+等级或农田+当前作物。
 17. 检查日志：应出现
-    `Colonies Trivia 0.3.0 loaded: MineColonies huts and fields will be drawn on Diorama's map.`
+    `Colonies Trivia 0.3.1 loaded: MineColonies huts and fields will be drawn on Diorama's map.`
     不应出现 Mixin 注入失败、`coloniestrivia` 异常或崩溃；日志中仍不应有 `PROBE` 行。
 18. 悬停一个工人建筑 Tooltip：第二行应显示 `工作中 · 工人 X/Y`、`闲置中 · 工人 X/Y` 或 `有需求 · 工人 X/Y`；住宅应显示 `居民 X/Y`（不作工人状态判断）。有需求的建筑可结合“全部库存/建筑选项”和请求状态一起验证。
 19. 按“公民：开/关”按钮：关掉后全屏地图上 `minecolonies:citizen` 雷达图标应消失，其它生物/物品雷达不受影响，再按恢复；切到洞穴层状态独立（默认关）；Diorama 小地图和 Diorama 自己的设置不改变。
@@ -404,8 +405,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Deploy
 20x. 拖拽：升级/维修从左名单拖建筑工到右侧条目或地图目标应发送指定建筑工的工单；特别注意升级模式把建筑工拖到**地图上的高等级小屋图标**（即使其等级 ≥ 当前滑块默认目标）也应发出至少下一级工单。雇佣拖公民到多职业小屋应弹出职业选择菜单并可点击选择；单职业直接分配；住房拖无家可归市民到未满住宅应分配住房。拖到无效区域或已满建筑应无变化。
 20y. 部署模式：先选中有卫兵的建筑，左侧应只列这些建筑中工作的卫兵（`骑士·AAA`/`弓手·BBB`/`近卫·CCC`/`神射·DDD`/`骑兵·EEE`/`小德·FFF`；英文等长为 `KNGT/RANG/HUSC/MARK/CAVA/DRUI`）；地图上 MineColonies 公民雷达只保留这些卫兵。部署模式下除公民卫兵与实际入侵者 blip 外，其它实体图标应全部隐藏；公民：关时左侧卫兵名单与雷达公民都不显示，但入侵者仍应显示。
 20aa. 部署模式下，被过滤后的卫兵/入侵者实体 blip 应绘制在规划半透明黑色蒙版之上（比周围地图/建筑清晰）；离开部署模式后恢复 Diorama 原生实体显示。英文界面规划按钮应显示短标签 `Exit / Upg / Rep / Dep / Hire / Home`，与右上角 `Citizens / Huts / Decor` 按钮不重叠。
-20ab. 部署模式右侧面板上方应出现 `移动 / 驻守 / 编队` 标签（英文 `Move / Hold / Form`），默认移动；编队点击暂不生效。选中至少一座有卫兵的部署建筑后，在殖民地内空白地图或图标上**右键单击**（不拖动）应在动作栏收到“已向 N 名卫兵下达命令”，并在地图上出现一条黄色 Diorama 直线从卫兵群体平均位置指向目标点；右键拖动仍只框选，不发送命令。目标不在殖民地或未加载区块应显示无效提示且不发命令。
-20ac. 移动命令下达后，各卫兵按职业分到目标周围 8 格内不同槽位：骑士最远离殖民地中心，其次首领侍卫/huscarl、弓手/ranger、德鲁伊、神射手、骑兵；卫兵应实际寻路移动、到达后索敌战斗。到达 5 格范围内约 10 秒后应自动解除临时覆盖并恢复原守卫/巡逻工作；若 60 秒内未全员到达应自动释放。检查 `latest.log` 无因 GuardCommandMixin/GuardWorkerAccessor 导致的 Mixin apply 失败。
+20ab. 部署模式右侧面板上方应出现 `移动 / 驻守 / 巡逻 / 编队` 标签（英文 `Move / Hold / Patrol / Form`），默认移动；编队点击暂不生效。悬停标签分别应显示 Tooltip `右键点击目的地` / `右键点击驻守位置` / `SHIFT+右键点击巡逻节点，CTRL+右键点击取消`。选中至少一座有卫兵的部署建筑后，在殖民地内右键单击不拖动：移动/驻守应发送命令；移动模式地图目标处出现 `target.png` 标记（不再有 Diorama 直线）。点击殖民地外或未加载区块应显示 `太远/Too far` Tooltip 约 1 秒而非动作栏消息。右键拖动仍只框选，不发送命令。
+20ac. 移动命令下达后，各卫兵按职业分到不同槽位：骑士最远离殖民地中心，其次首领侍卫/huscarl、弓手/ranger、德鲁伊、神射手、骑兵；1 名卫兵时槽位就是目标点，40 名时随机半径约 8 格；越界槽位自动向殖民地中心收紧。卫兵应实际寻路移动、到达后索敌战斗。到达 5 格范围内约 10 秒后应解除临时覆盖并恢复原守卫/巡逻工作；若 60 秒内未全员到达应自动释放。检查 `latest.log` 无因 GuardCommandMixin/GuardWorkerAccessor 导致的 Mixin apply 失败。
+20ad. 驻守模式：右键点击目标后，所选建筑应切换为 MineColonies 原生“守卫(guard)”模式，`guardPos` 为偏移后的坐标；地图出现 `guard.png` 标记后消失规划、重启存档再进入，守卫仍应在该驻守点附近守卫（建筑设置/编队界面应保留守卫模式与守卫点，重启不恢复成巡逻或原驻守点）。
+20ae. 巡逻模式：按 SHIFT+右键点击地图会为所选建筑设置原生手动巡逻，地图各节点显示 `patrol.png`；继续 SHIFT+右键追加节点。CTRL+右键应取消（恢复先前任务/模式/巡逻点；若重启后快照丢失则清空巡逻点并回到守卫模式）。巡逻任务与节点在重进存档后应保留。
 20z. 右侧菜单条目多于 8 行时应继续增长到与左侧名单相同的可用屏幕高度；洞穴模式下右上角“装饰”按钮不再与 Diorama 高度条的上箭头重叠，高度条从 y=58 顶开始缩短约 14px，拖动/点击仍生效。
 
 ## 已知限制
@@ -420,7 +423,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Deploy
 - 小屋、种植园农田和装饰在维修模式中的差异判定由服务端按 Tweaks 市政厅“维修建筑”的方式对当前蓝图与真实世界做 `GET_RES_REQUIREMENTS`（无 DONT_TOUCH 排除）；需要逐个加载相关区块/蓝图，首次切到维修模式可能短暂卡顿或逐批出现图标。无差异、蓝图加载失败或服务端未安装本模组时不显示该条目。服务端比较可能需要加载占地区块，建筑/农田/装饰很多时一次性请求数量较大（上限 4096 个位置）。
 - 装饰的升级资格使用原生 `WindowDecorationController` 条件（下一等级蓝图主方块为装饰占位方块且无进行中工单）；维修资格还需服务端实际差异比较。种植园农田仅在维修模式显示（同样需要实际差异）；普通农田无升级/维修操作，因此升级/维修模式不显示。
 - 部署模式只过滤“有卫兵相关工作分配的非训练建筑”：检查 `getAllAssignedCitizens()` 对应市民的职业键（`ranger/knight/marksman/huscarl/cavalry/druid`），显式排除练兵场与靶场，并排除所有训练职业；不是检查其当前刻是否处于 WORKING 状态。没有相应工人分配的建筑不显示。
-- **部署 RTS 命令的已知限制**：命令只存于服务端内存，退出游戏/服务器停止后丢失；MOVE 的 10 秒保留从所有预期卫兵（含阵亡/未到达者）进入目标 5 格后开始，因此有人死亡或长时间卡住时会退化为 60 秒后释放（没有独立手动召回按钮）；HOLD 永久保留直到同一批卫兵收到新命令或服务器停止；Mixin 仅在守卫 AI 的 `decide()` 期间覆盖移动目标，卫兵睡觉时仍按 MineColonies 睡眠逻辑，战斗/寻路仍由 MineColonies 处理；不会传送实体，若目标无路可走则可能原地卡住。目标点必须位于所选卫兵建筑的殖民地内且区块已加载，否则服务端拒绝。目标偏移在 8 格半径内随机生成并仅按距离殖民地中心降序分配，不保证每次都在战场方向正前方。编队/巡逻与直接修改卫兵塔任务模式尚未实现。
+- **部署 RTS 命令的已知限制**：MOVE 临时命令只存服务端内存，服务器停止清空；HOLD/PATROL 写入 MineColonies 建筑设置/巡逻点 NBT，重新进入游戏保留（HOLD 建筑级 guardPos 不能让同一建筑内多名守卫各自保存不同槽位；PATROL 快照仅内存，重启后的 CTRL+取消回退为清空巡逻点+守卫模式）。MOVE 的 10 秒保留从所有预期卫兵（含阵亡/未到达者）进入目标 5 格后开始，有人死亡/卡住时退化为 60 秒后释放；HOLD 一直保持到建筑被设为其它任务或重新设为驻守，当前无独立取消按钮；巡逻取消见上。Mixin 仅在守卫 AI `decide()` 期间覆盖 MOVE 目标，睡觉/战斗/寻路仍按 MineColonies 逻辑。不会传送实体，无路可走可能原地卡住。只校验点击中心（殖民地内+已加载区块）；随机槽位越界会自动向中心收紧。半径公式为 `total<=1 ? 0 : max(1, round(8*sqrt(total/40)))`。标记图片为 12×12 `target/guard/patrol.png`；HOLD 的 `guard.png` 标记只记录本地最后一次命令目标，重启后驻守点仍生效但可能不显示标记；巡逻标记来自同步的原生巡逻点。`编队` 仍未实现。
 - 雇佣/住房模式的批量按钮只作用于**右侧菜单中当前已选中的条目**（不是地图上全部符合资格的条目）；分别修改对应建筑的所有有容量工人分配模块 / 全部住宅的 `HiringMode`。规划模式使用屏幕坐标投射框选可见图标，只有图标中心落在矩形内才会被选中，不包含被屏幕裁掉的图标。
 - 左侧名单按模式读取客户端殖民地视图：升级/维修为在职建筑工（`ModJobs.BUILDER_ID`，状态由 `getClaimedBy()` 等于其小屋位置的殖民地工单计数：0 闲置、<5 工作、≥5 繁忙）；雇佣为无业/`placeholder`/`student`/`combattraining`/`archertraining`（`student` 标“学生/STUD”，两种学徒分别标骑士/弓手，英文 `KNGT/RANG`；普通无业 `UNEM`）；住房为 `getHomeBuilding()==null` 的市民；部署为右侧当前所选建筑中 `GUARD_JOBS` 的已分配卫兵，受公民开关控制。列表超过屏幕可容纳行数（每行 18 GUI 像素）时有滚动条，可拖动或滚轮。建筑工高亮和连线是每帧临时覆盖，不写入 Diorama 绘图存档；退出规划清除。同格合并按目标图标中心所在 16×16 GUI 像素格分组并取平均位置。
 - 拖拽仅支持左键从左侧名单行开始、移动超过 4 GUI 像素后进入拖拽；可落在右侧当前条目或当前规划模式下可见的地图图标。部署守卫不可拖。升级/维修拖拽建筑工时，如果当前滑块目标等级低于或等于该目标建筑当前等级，会强制按“至少下一等级”发送（避免地图上未在右侧列表中、等级较高的目标无响应）。雇佣拖拽会收集未满且 `canAssign` 为真的 `IAssignmentModuleView`；多职业时弹出选择菜单，单职业直接分配，若没有 `canAssign` 模块则退回未满模块。住房拖拽仅检查客户端 `getResidents().size() < getMax()`。原生消息的服务端校验仍全部生效，服务器若拒绝，客户端列表会在后续同步中恢复。
