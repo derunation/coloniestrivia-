@@ -42,6 +42,6 @@ side = "CLIENT"
 [[dependencies.coloniestrivia]]
 modId = "diorama"
 type = "required"
-versionRange = "[0.15.0,0.16.0)"
+versionRange = "[0.15.0,)"
 ordering = "AFTER"
 side = "CLIENT"
