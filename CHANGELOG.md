@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.5 — 2026-12-25
+
+### 中文
+
+- 防御线多卫兵建筑节点从顺序 `i % X` 改为均匀布置：完整轮次仍覆盖全部 `X` 个节点，最后一轮未满时按 `floor((j+0.5)*X/partialRound)` 均匀取节点（例如 `Y=2, X=6` → 节点 1、4）；单卫兵组填入该轮剩余的实际空节点，而不是假定尾部连续节点；空节点不足时均匀铺开。
+- 部署标签新增 **跟随 / Follow**（位于解散左侧）：`RemoteGuardFollowMessage` → `GuardCommandService.follow`，把所选建筑设为原生 `GUARD_TASK=FOLLOW` 并调用 `setPlayerToFollow(玩家)`、`markDirty()`，清除临时 MOVE 订单与旧的驻守/防线显示状态。
+- 部署标签文字缩短：中文 `移 / 守 / 巡 / 随 / 解散`，英文 `M / H / P / F / Dismiss`；菜单宽度公式按 5 个标签计算。
+- 操作说明 Tooltip 移回五个部署标签按钮上并加入模式全称：移动/驻守/巡逻/跟随/解散对应文案已更新。合法下达/太远的 1 秒结果 Tooltip 保留。
+- 仅部署模式：图标模式由完全/过滤扩展为 **完全/过滤/隐藏**（`IconMode.HIDDEN`）；其他页面及普通地图把 HIDDEN 视为 FILTER，不参与该第三态。隐藏模式下只显示当前所选的建筑图标。语言键新增 `coloniestrivia.map.icons.hidden`（图标：隐藏 / Icons: Hidden）。
+- 部署模式 + 隐藏图标 + 公民显示开启时：雷达过滤返回所有卫兵职业公民（不限所选建筑），它们由 Diorama 画在规划半透明蒙版后方（不重复绘制到蒙版上方，入侵者仍保持原来的上方重绘）；右键拖动（含 Shift+右键拖动删除）改为按框内的卫兵实体映射到其工作建筑图标并进行选择/移除，多卫兵建筑去重只选一次。
+
+### English
+
+- Multi-guard buildings on a defence line are now evenly spread: complete rounds still cover all `X` nodes; an incomplete last round uses `floor((j+0.5)*X/partialRound)` (e.g. `Y=2, X=6` → nodes 1 and 4); single groups fill the actual unused nodes of that round, spread evenly when fewer groups than free nodes.
+- Added **Follow** tab left of Dismiss: `RemoteGuardFollowMessage` → `GuardCommandService.follow` sets native `GUARD_TASK=FOLLOW`, calls `setPlayerToFollow(player)` and `markDirty()`, removes transient MOVE orders and old hold/defence display state.
+- Shortened Deploy labels: Chinese `移 / 守 / 巡 / 随 / 解散`, English `M / H / P / F / Dismiss`; panel width formula now accounts for five tabs.
+- Mode instruction tooltips moved back onto the five tab buttons with full mode names; the 1-second success / Too far notice tooltips remain.
+- Deploy-only icon mode now cycles Full / Filter / **Hidden** (`IconMode.HIDDEN`); other pages and the ordinary map treat HIDDEN as FILTER. Hidden shows only currently selected building icons. Added `coloniestrivia.map.icons.hidden`.
+- In Deploy with hidden icons and citizens on, Diorama's filtered blips include all guard-job citizens (not just selected buildings) and are drawn behind the planner mask; raiders keep their above-mask redraw. Right-drag (and Shift+right-drag removal) maps guard entities inside the box to their work building icon, deduplicating buildings with multiple guards.
+
 ## 0.3.4 — 2026-12-25
 
 ### 中文

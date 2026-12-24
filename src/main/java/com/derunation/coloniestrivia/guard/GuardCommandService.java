@@ -374,6 +374,26 @@ public final class GuardCommandService {
         nudgeAll(valid);
     }
 
+    /** FOLLOW tab: switch selected guard buildings to native follow mode and follow this player. */
+    public static void follow(ServerPlayer player, List<BlockPos> buildingPositions) {
+        if (player == null || buildingPositions == null || buildingPositions.isEmpty()) {
+            return;
+        }
+        ServerLevel world = player.serverLevel();
+        List<BuildingGuards> all = collectSelected(player, world, buildingPositions);
+        for (BuildingGuards bg : all) {
+            bg.building.<GuardTaskSetting, String>getSetting(AbstractBuildingGuards.GUARD_TASK)
+                .set(GuardTaskSetting.FOLLOW);
+            bg.building.setPlayerToFollow(player);
+            bg.building.markDirty();
+            for (GuardInfo guard : bg.guards) {
+                detachGuard(key(bg.colony, guard));
+            }
+            HOLD_ANCHORS.remove(bg.key);
+            DEFENSE_LINES.remove(bg.key);
+        }
+    }
+
     /**
      * DEFENCE LINE: multi-guard buildings each get their own node; the other (single-guard) buildings
      * are split into one melee group and one ranged group, each occupying a node. Groups are ordered
@@ -844,16 +864,46 @@ public final class GuardCommandService {
         // Dynamic node capacity: at most one node per 8 blocks, rounded up, minimum one.
         int maxNodes = Math.max(1, (int) Math.ceil(line.total / 8.0D));
         int multiCount = multiGroups.size();
-        // Multi-guard buildings occupy nodes in round-robin order i % X. Complete rounds reuse
-        // the same X node positions; they do not create extra positions along the line.
+        // Multi-guard buildings fill complete rounds across all X nodes; a partial last round is
+        // spread evenly over the line instead of taking only the first few nodes. This keeps
+        // the groups visually distributed even when Y < X (e.g. Y=2, X=6 -> nodes 1 and 4).
+        List<Integer> multiNodeSlots = new ArrayList<>(multiCount);
+        int fullRounds = multiCount / maxNodes;
+        for (int round = 0; round < fullRounds; round++) {
+            for (int k = 0; k < maxNodes; k++) {
+                multiNodeSlots.add(k);
+            }
+        }
+        int partialRound = multiCount % maxNodes;
+        for (int j = 0; j < partialRound; j++) {
+            multiNodeSlots.add((int) Math.floor((j + 0.5D) * maxNodes / partialRound));
+        }
         for (int i = 0; i < multiCount; i++) {
-            multiGroups.get(i).nodeIndex = i % maxNodes;
+            multiGroups.get(i).nodeIndex = multiNodeSlots.get(i);
         }
         int remainder = multiCount % maxNodes;
         // When Y is an exact multiple of X (including Y=0), a new full round of X nodes is opened
         // for single-guard groups. Otherwise only the unfilled tail of the current round is free.
         int freeSlots = remainder == 0 ? maxNodes : maxNodes - remainder;
-        int singleGroupCount = Math.min(freeSlots, Math.max(meleeSingles.size(), rangedSingles.size()));
+        // The partial round of multi-guard groups is evenly spread, so compute the actual free
+        // node indices (not a contiguous tail) before placing single-guard groups.
+        List<Integer> freeNodeIndices = new ArrayList<>(freeSlots);
+        if (remainder == 0) {
+            for (int k = 0; k < maxNodes; k++) {
+                freeNodeIndices.add(k);
+            }
+        } else {
+            Set<Integer> occupied = new HashSet<>();
+            for (int i = multiCount - remainder; i < multiCount; i++) {
+                occupied.add(multiNodeSlots.get(i));
+            }
+            for (int k = 0; k < maxNodes; k++) {
+                if (!occupied.contains(k)) {
+                    freeNodeIndices.add(k);
+                }
+            }
+        }
+        int singleGroupCount = Math.min(freeNodeIndices.size(), Math.max(meleeSingles.size(), rangedSingles.size()));
         List<DefenseGroup> singleGroups =
             buildSingleDefenseGroups(meleeSingles, rangedSingles, singleGroupCount);
         if (singleGroupCount > 1) {
@@ -862,13 +912,12 @@ public final class GuardCommandService {
             }
             singleGroups.sort(Comparator.comparingDouble(group -> group.centerFraction));
         }
-        int freeStart = remainder;
         for (int j = 0; j < singleGroupCount; j++) {
-            // With fewer single groups than free nodes, spread them across the free tail evenly
-            // instead of leaving an uncovered end of the line. If they fill the tail, this is
-            // simply freeStart, freeStart+1, ... in order.
-            int slotOffset = (int) Math.floor((j + 0.5D) * freeSlots / singleGroupCount);
-            singleGroups.get(j).nodeIndex = freeStart + Math.min(freeSlots - 1, slotOffset);
+            // With fewer single groups than free nodes, spread them over the actual free nodes
+            // evenly instead of leaving an uncovered part of the line; if they fill all free
+            // nodes, every free index is used exactly once.
+            int slot = (int) Math.floor((j + 0.5D) * freeNodeIndices.size() / singleGroupCount);
+            singleGroups.get(j).nodeIndex = freeNodeIndices.get(Math.min(freeNodeIndices.size() - 1, slot));
         }
         if (multiGroups.isEmpty() && singleGroups.isEmpty()) {
             return;

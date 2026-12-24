@@ -23,6 +23,7 @@ import com.minecolonies.api.colony.jobs.ModJobs;
 import com.minecolonies.api.colony.workorders.IWorkOrderView;
 import com.minecolonies.api.colony.workorders.WorkOrderType;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
+import com.minecolonies.api.entity.mobs.AbstractEntityMinecoloniesRaider;
 import com.minecolonies.api.util.Utils;
 import com.minecolonies.api.util.MessageUtils;
 import com.minecolonies.core.client.gui.WindowAssignCitizen;
@@ -41,6 +42,7 @@ import com.derunation.coloniestrivia.network.RemoteDecorationsResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteGuardOrderMessage;
 import com.derunation.coloniestrivia.network.RemoteGuardPatrolMessage;
 import com.derunation.coloniestrivia.network.RemoteGuardDefenseLineMessage;
+import com.derunation.coloniestrivia.network.RemoteGuardFollowMessage;
 import com.derunation.coloniestrivia.network.RemoteDeployStateRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteDeployStateResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteRepairStatusResponseMessage;
@@ -151,6 +153,7 @@ public final class BuildPlanner {
         MOVE,
         HOLD,
         PATROL,
+        FOLLOW,
         DISMISS
     }
 
@@ -414,6 +417,16 @@ public final class BuildPlanner {
             }
         }
         return false;
+    }
+
+    public static boolean isGuardJobKey(ResourceLocation key) {
+        return key != null && GUARD_JOBS.contains(key);
+    }
+
+    private static boolean isHiddenEntitySelectionActive() {
+        return mode == Mode.DEPLOY && owner != null && owner.view() != null
+            && MapIconFilters.iconMode(owner.view().layer()) == MapIconFilters.IconMode.HIDDEN
+            && MapIconFilters.showCitizens(owner.view().layer());
     }
 
     /**
@@ -1220,12 +1233,13 @@ public final class BuildPlanner {
             int maxTopLabel = 0;
             for (DeployOrderMode deployMode : List.of(
                 DeployOrderMode.MOVE, DeployOrderMode.HOLD,
-                DeployOrderMode.PATROL, DeployOrderMode.DISMISS
+                DeployOrderMode.PATROL, DeployOrderMode.FOLLOW, DeployOrderMode.DISMISS
             )) {
                 maxTopLabel = Math.max(maxTopLabel, font.width(deployOrderLabel(deployMode)));
             }
             desired = Math.max(desired, PADDING * 2
-                + 4 * (maxTopLabel + 6) + 3 * TOP_BUTTON_GAP);
+                + DeployOrderMode.values().length * (maxTopLabel + 6)
+                + (DeployOrderMode.values().length - 1) * TOP_BUTTON_GAP);
         }
         int maxWidth = Math.max(100, screen.width - 8);
         int width = Math.min(Math.min(MAX_PANEL_WIDTH, maxWidth), Math.max(MIN_PANEL_WIDTH, desired));
@@ -1320,7 +1334,8 @@ public final class BuildPlanner {
         int buttonWidth = topButtonWidth(layout, DeployOrderMode.values().length);
         for (int i = 0; i < DeployOrderMode.values().length; i++) {
             DeployOrderMode orderMode = DeployOrderMode.values()[i];
-        boolean selected = orderMode != DeployOrderMode.DISMISS && orderMode == deployOrderMode;
+        boolean selected = orderMode != DeployOrderMode.FOLLOW && orderMode != DeployOrderMode.DISMISS
+            && orderMode == deployOrderMode;
             drawTab(graphics, font,
                 layout.x + PADDING + i * (buttonWidth + TOP_BUTTON_GAP),
                 layout.y + PADDING, buttonWidth, deployOrderLabel(orderMode), selected);
@@ -1650,6 +1665,8 @@ public final class BuildPlanner {
                     } else if (deployIndex == 2) {
                         deployOrderMode = DeployOrderMode.PATROL;
                     } else if (deployIndex == 3) {
+                        issueFollowCommand();
+                    } else if (deployIndex == 4) {
                         issueDismissCommand();
                     }
                     return true;
@@ -1818,7 +1835,7 @@ public final class BuildPlanner {
             draggingSelection = false;
             capturedPress = false;
             if (tinyClick && mode == Mode.DEPLOY && !selectionErase
-                && deployOrderMode != DeployOrderMode.DISMISS) {
+                && deployOrderMode != DeployOrderMode.FOLLOW && deployOrderMode != DeployOrderMode.DISMISS) {
                 boolean ctrl = Screen.hasControlDown();
                 if (deployOrderMode == DeployOrderMode.PATROL) {
                     issuePatrolOrder(screen, mouseX, mouseY, ctrl);
@@ -1848,6 +1865,38 @@ public final class BuildPlanner {
         if (x1 - x0 < 3.0D && y1 - y0 < 3.0D) {
             return; // a plain empty-map click, not a rectangle drag
         }
+        if (isHiddenEntitySelectionActive()) {
+            // Hidden icons + citizens on: a right-drag selects the guard buildings owning the
+            // guard entities inside the box (one building once even with several guard entities).
+            List<MapIcon> entityMarkers = guardBuildingsForEntitiesInRect(screen, x0, y0, x1, y1);
+            if (selectionErase) {
+                int before = selected.size();
+                for (MapIcon marker : entityMarkers) {
+                    selected.remove(keyOf(marker));
+                }
+                if (selected.size() != before) {
+                    if (focused != null && !selected.containsKey(focused)) {
+                        focused = null;
+                    }
+                    clampScroll();
+                    resetUpgradeTarget();
+                }
+            } else {
+                boolean changed = false;
+                for (MapIcon marker : entityMarkers) {
+                    if (selected.putIfAbsent(keyOf(marker), marker) == null) {
+                        changed = true;
+                    }
+                }
+                if (changed) {
+                    List<MapIcon> entries = currentEntries();
+                    MenuLayout layout = menuLayout(screen, entries);
+                    scrollOffset = maxScroll(entries, layout);
+                    resetUpgradeTarget();
+                }
+            }
+            return;
+        }
         if (selectionErase) {
             int before = selected.size();
             selected.values().removeIf(marker -> {
@@ -1876,6 +1925,42 @@ public final class BuildPlanner {
             scrollOffset = maxScroll(entries, layout);
             resetUpgradeTarget();
         }
+    }
+
+    private static List<MapIcon> guardBuildingsForEntitiesInRect(
+        MapScreen screen, double x0, double y0, double x1, double y1
+    ) {
+        if (screen.blips() == null) {
+            return List.of();
+        }
+        Map<MarkerKey, MapIcon> result = new LinkedHashMap<>();
+        for (Radar.Blip blip : screen.blips()) {
+            if (!(blip.entity() instanceof AbstractEntityCitizen citizen)) {
+                continue;
+            }
+            if (blip.x() < x0 || blip.x() > x1 || blip.y() < y0 || blip.y() > y1) {
+                continue;
+            }
+            ICitizenDataView data = citizen.getCitizenDataView();
+            if (data == null) {
+                continue;
+            }
+            IJobView job = data.getJobView();
+            if (job == null || job.getEntry() == null || !isGuardJobKey(job.getEntry().getKey())) {
+                continue;
+            }
+            BlockPos workBuilding = data.getWorkBuilding();
+            if (workBuilding == null || workBuilding.equals(BlockPos.ZERO)) {
+                continue;
+            }
+            MapIcon marker = MapIcons.findMarker(
+                citizen.level().dimension(), workBuilding, MapIcon.Kind.HUT
+            );
+            if (marker != null && isMarkerVisible(marker)) {
+                result.putIfAbsent(keyOf(marker), marker);
+            }
+        }
+        return new ArrayList<>(result.values());
     }
 
     public static boolean mouseScrolled(MapScreen screen, double mouseX, double mouseY, double scrollY) {
@@ -2429,6 +2514,23 @@ public final class BuildPlanner {
     }
 
     /** The former "Form" tab now disbands: all selected guard buildings switch to native AUTO patrol. */
+    private static void issueFollowCommand() {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player == null || minecraft.level == null || mode != Mode.DEPLOY
+            || selected.isEmpty()) {
+            return;
+        }
+        List<BlockPos> buildings = selectedGuardBuildingPositions();
+        if (buildings.isEmpty()) {
+            return;
+        }
+        int guardCount = collectSelectedGuardRefs().size();
+        new RemoteGuardFollowMessage(buildings).sendToServer();
+        showCommandSuccess(guardCount);
+        requestDeployStateSoon();
+    }
+
+    /** Disband: all selected guard buildings switch to native AUTO patrol. */
     private static void issueDismissCommand() {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.level == null || mode != Mode.DEPLOY
@@ -3413,7 +3515,21 @@ public final class BuildPlanner {
             if (blips != null && !blips.isEmpty()) {
                 // Radar was drawn before the dark planner mask; redraw the filtered deployment
                 // blips (guards + raiders) on top so they stay clearly visible.
-                Radar.draw(graphics, view, blips, true, false);
+                List<Radar.Blip> redraw = blips;
+                if (isHiddenEntitySelectionActive()) {
+                    // Hidden icons + citizens on: all guard entities deliberately stay behind
+                    // the dark mask (they were already drawn by Diorama before this overlay).
+                    // Raiders keep their previous above-mask visibility.
+                    redraw = new ArrayList<>();
+                    for (Radar.Blip blip : blips) {
+                        if (blip.entity() instanceof AbstractEntityMinecoloniesRaider) {
+                            redraw.add(blip);
+                        }
+                    }
+                }
+                if (!redraw.isEmpty()) {
+                    Radar.draw(graphics, view, redraw, true, false);
+                }
             }
         }
         if (draggingSelection) {
@@ -3557,19 +3673,22 @@ public final class BuildPlanner {
                     if (deployNotice != null) {
                         deployNotice = null;
                     }
-                    if (mode == Mode.DEPLOY && mouseY < screen.height - 14
-                        && !overPlannerUi(screen, mouseX, mouseY)
-                        && !MapFilterButtons.isOver(screen, mouseX, mouseY)
-                        && !((MapScreenAccessor) (Object) screen)
-                            .coloniestrivia$overControls(mouseX, mouseY)) {
-                        String tooltipKey = switch (deployOrderMode) {
-                            case MOVE -> "coloniestrivia.deploy.tooltip.move";
-                            case HOLD -> "coloniestrivia.deploy.tooltip.hold";
-                            case PATROL -> "coloniestrivia.deploy.tooltip.patrol";
-                            default -> null;
-                        };
-                        if (tooltipKey != null) {
-                            screen.setTooltipForNextRenderPass(Component.translatable(tooltipKey));
+                    if (mode == Mode.DEPLOY) {
+                        MenuLayout deployLayout = menuLayout(screen, currentEntries());
+                        if (inside(deployLayout, mouseX, mouseY) && mouseY < deployLayout.rowsTop) {
+                            int tabIndex = topButtonIndex(deployLayout,
+                                DeployOrderMode.values().length, mouseX, mouseY);
+                            String tooltipKey = switch (tabIndex) {
+                                case 0 -> "coloniestrivia.deploy.tooltip.move";
+                                case 1 -> "coloniestrivia.deploy.tooltip.hold";
+                                case 2 -> "coloniestrivia.deploy.tooltip.patrol";
+                                case 3 -> "coloniestrivia.deploy.tooltip.follow";
+                                case 4 -> "coloniestrivia.deploy.tooltip.dismiss";
+                                default -> null;
+                            };
+                            if (tooltipKey != null) {
+                                screen.setTooltipForNextRenderPass(Component.translatable(tooltipKey));
+                            }
                         }
                     }
                 }

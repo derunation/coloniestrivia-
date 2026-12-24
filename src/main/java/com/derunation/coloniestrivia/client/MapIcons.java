@@ -327,7 +327,7 @@ public final class MapIcons {
             for (Placed icon : placed) {
                 if (isVisible(icon, view)) {
                     if (HiddenIcons.isHidden(icon.marker())
-                        && MapIconFilters.iconMode(view.layer()) == MapIconFilters.IconMode.FULL
+                        && MapIconFilters.effectiveIconMode(view.layer()) == MapIconFilters.IconMode.FULL
                         && !BuildPlanner.isSelected(icon.marker())) {
                         drawHiddenBackground(graphics, icon);
                     }

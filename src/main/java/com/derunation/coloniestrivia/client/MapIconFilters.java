@@ -36,10 +36,15 @@ public final class MapIconFilters {
 
     public enum IconMode {
         FILTER,
-        FULL;
+        FULL,
+        HIDDEN;
 
-        public IconMode next() {
-            return this == FILTER ? FULL : FILTER;
+        public IconMode next(boolean allowHidden) {
+            return switch (this) {
+                case FULL -> FILTER;
+                case FILTER -> allowHidden ? HIDDEN : FULL;
+                case HIDDEN -> FULL;
+            };
         }
     }
 
@@ -85,20 +90,33 @@ public final class MapIconFilters {
         return ICON_MODES[mode(layer)];
     }
 
-    /** Planner-only: true when markers hidden via the row visibility button should be skipped. */
-    public static boolean hidesMarkers(int layer) {
-        return ICON_MODES[mode(layer)] == IconMode.FILTER;
+    /**
+     * Hidden is a Deploy-only third state. Other planner pages and the ordinary map treat a
+     * persisted HIDDEN value as FILTER so they never lose all of their icons.
+     */
+    public static IconMode effectiveIconMode(int layer) {
+        IconMode stored = ICON_MODES[mode(layer)];
+        return stored == IconMode.HIDDEN && !BuildPlanner.isDeployMode() ? IconMode.FILTER : stored;
     }
 
-    public static void toggleIconMode(int layer) {
+    /** Planner-only: true when markers hidden via the row visibility button should be skipped. */
+    public static boolean hidesMarkers(int layer) {
+        return effectiveIconMode(layer) == IconMode.FILTER;
+    }
+
+    public static void toggleIconMode(int layer, boolean allowHidden) {
         int mode = mode(layer);
-        ICON_MODES[mode] = ICON_MODES[mode].next();
+        ICON_MODES[mode] = ICON_MODES[mode].next(allowHidden);
         save();
     }
 
     /** Planner layout helper; ordinary map uses the old hut three-state checks instead. */
     public static boolean isMarkerShownByIconMode(MapIcon marker, int layer) {
-        return !hidesMarkers(layer) || !HiddenIcons.isHidden(marker);
+        IconMode effective = effectiveIconMode(layer);
+        if (effective == IconMode.HIDDEN) {
+            return BuildPlanner.isSelected(marker);
+        }
+        return effective != IconMode.FILTER || !HiddenIcons.isHidden(marker);
     }
 
     public static boolean showCitizens(int layer) {

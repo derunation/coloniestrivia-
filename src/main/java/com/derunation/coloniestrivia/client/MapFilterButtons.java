@@ -45,7 +45,7 @@ public final class MapFilterButtons {
                         if (current != null) {
                             int layer = layerOf(current);
                             if (BuildPlanner.isActive()) {
-                                MapIconFilters.toggleIconMode(layer);
+                                MapIconFilters.toggleIconMode(layer, BuildPlanner.isDeployMode());
                             } else {
                                 MapIconFilters.cycleHutMode(layer);
                             }
@@ -84,11 +84,11 @@ public final class MapFilterButtons {
     }
 
     private static Component iconModeLabel(int layer) {
-        return Component.translatable(
-            MapIconFilters.iconMode(layer) == MapIconFilters.IconMode.FULL
-                ? "coloniestrivia.map.icons.full"
-                : "coloniestrivia.map.icons.filter"
-        );
+        return switch (MapIconFilters.effectiveIconMode(layer)) {
+            case FULL -> Component.translatable("coloniestrivia.map.icons.full");
+            case FILTER -> Component.translatable("coloniestrivia.map.icons.filter");
+            case HIDDEN -> Component.translatable("coloniestrivia.map.icons.hidden");
+        };
     }
 
     private static Component hutsLabel(int layer) {

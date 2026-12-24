@@ -209,8 +209,11 @@ public abstract class MapScreenMixin {
             }
             return filtered;
         }
-        // Deploy mode shows only selected-building guards (if citizens are enabled) and raiders.
-        // Everything else (animals, villagers, item markers, other mobs, players) is hidden.
+        // Deploy mode normally shows only selected-building guards (if citizens are enabled) and
+        // raiders. In the Hidden icon mode with citizens enabled, every guard citizen is shown
+        // behind the planner mask so right-drag can select buildings through their guards.
+        boolean allGuardCitizens = MapIconFilters.iconMode(view.layer())
+            == MapIconFilters.IconMode.HIDDEN;
         List<Radar.Blip> filtered = new ArrayList<>(blips.size());
         for (Radar.Blip blip : blips) {
             if (blip.entity() instanceof AbstractEntityMinecoloniesRaider) {
@@ -222,7 +225,18 @@ public abstract class MapScreenMixin {
             }
             if (showCitizens && blip.entity() instanceof AbstractEntityCitizen citizen) {
                 ICitizenDataView data = citizen.getCitizenDataView();
-                if (data != null && BuildPlanner.isDeployGuardCitizen(data.getColonyId(), data.getId())) {
+                if (data == null) {
+                    continue;
+                }
+                boolean wanted;
+                if (allGuardCitizens) {
+                    var job = data.getJobView();
+                    wanted = job != null && job.getEntry() != null
+                        && BuildPlanner.isGuardJobKey(job.getEntry().getKey());
+                } else {
+                    wanted = BuildPlanner.isDeployGuardCitizen(data.getColonyId(), data.getId());
+                }
+                if (wanted) {
                     filtered.add(blip);
                 }
             }
