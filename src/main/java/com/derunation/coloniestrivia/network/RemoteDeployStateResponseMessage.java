@@ -25,7 +25,8 @@ public final class RemoteDeployStateResponseMessage extends AbstractClientPlayMe
         BlockPos nextMoveAnchor,
         BlockPos holdAnchor,
         List<BlockPos> defenseLine,
-        BlockPos guardPos
+        BlockPos guardPos,
+        boolean manualPatrol
     ) {
     }
 
@@ -39,7 +40,7 @@ public final class RemoteDeployStateResponseMessage extends AbstractClientPlayMe
         for (GuardCommandService.BuildingState state : states) {
             converted.add(new BuildingState(
                 state.buildingPos(), state.moveWaypoints(), state.nextMoveAnchor(),
-                state.holdAnchor(), state.defenseLine(), state.guardPos()
+                state.holdAnchor(), state.defenseLine(), state.guardPos(), state.manualPatrol()
             ));
         }
         this.states = List.copyOf(converted);
@@ -52,12 +53,13 @@ public final class RemoteDeployStateResponseMessage extends AbstractClientPlayMe
         List<BuildingState> decoded = new ArrayList<>(size);
         for (int i = 0; i < size; i++) {
             BlockPos buildingPos = buf.readBlockPos();
+            boolean manualPatrol = buf.readBoolean();
             List<BlockPos> waypoints = readPosList(buf);
             BlockPos nextAnchor = buf.readBoolean() ? buf.readBlockPos() : null;
             BlockPos holdAnchor = buf.readBoolean() ? buf.readBlockPos() : null;
             List<BlockPos> defense = readPosList(buf);
             BlockPos guardPos = buf.readBoolean() ? buf.readBlockPos() : null;
-            decoded.add(new BuildingState(buildingPos, waypoints, nextAnchor, holdAnchor, defense, guardPos));
+            decoded.add(new BuildingState(buildingPos, waypoints, nextAnchor, holdAnchor, defense, guardPos, manualPatrol));
         }
         this.states = List.copyOf(decoded);
     }
@@ -84,6 +86,7 @@ public final class RemoteDeployStateResponseMessage extends AbstractClientPlayMe
         buf.writeVarInt(this.states.size());
         for (BuildingState state : this.states) {
             buf.writeBlockPos(state.buildingPos());
+            buf.writeBoolean(state.manualPatrol());
             writePosList(buf, state.moveWaypoints());
             buf.writeBoolean(state.nextMoveAnchor() != null);
             if (state.nextMoveAnchor() != null) {

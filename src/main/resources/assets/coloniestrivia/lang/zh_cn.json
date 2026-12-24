@@ -47,7 +47,7 @@
   "coloniestrivia.deploy.move": "移动",
   "coloniestrivia.deploy.hold": "驻守",
   "coloniestrivia.deploy.patrol": "巡逻",
-  "coloniestrivia.deploy.formation": "编队",
+  "coloniestrivia.deploy.dismiss": "解散",
   "coloniestrivia.deploy.tooltip.move": "右键点击目的地，CTRL+右键点击追加路径点",
   "coloniestrivia.deploy.tooltip.hold": "右键点击驻守位置，CTRL+右键拖动设置防线",
   "coloniestrivia.deploy.tooltip.patrol": "右键点击巡逻节点，CTRL+右键点击清空并设为自动巡逻",

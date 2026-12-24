@@ -47,7 +47,7 @@
   "coloniestrivia.deploy.move": "Move",
   "coloniestrivia.deploy.hold": "Hold",
   "coloniestrivia.deploy.patrol": "Patrol",
-  "coloniestrivia.deploy.formation": "Form",
+  "coloniestrivia.deploy.dismiss": "Dismiss",
   "coloniestrivia.deploy.tooltip.move": "Right-click destination; CTRL+right-click adds a waypoint",
   "coloniestrivia.deploy.tooltip.hold": "Right-click guard position; CTRL+right-drag sets a defence line",
   "coloniestrivia.deploy.tooltip.patrol": "Right-click patrol node; CTRL+right-click clears nodes and enables auto patrol",

@@ -151,7 +151,7 @@ public final class BuildPlanner {
         MOVE,
         HOLD,
         PATROL,
-        FORMATION
+        DISMISS
     }
 
     private static Mode mode;
@@ -1220,7 +1220,7 @@ public final class BuildPlanner {
             int maxTopLabel = 0;
             for (DeployOrderMode deployMode : List.of(
                 DeployOrderMode.MOVE, DeployOrderMode.HOLD,
-                DeployOrderMode.PATROL, DeployOrderMode.FORMATION
+                DeployOrderMode.PATROL, DeployOrderMode.DISMISS
             )) {
                 maxTopLabel = Math.max(maxTopLabel, font.width(deployOrderLabel(deployMode)));
             }
@@ -1320,7 +1320,7 @@ public final class BuildPlanner {
         int buttonWidth = topButtonWidth(layout, DeployOrderMode.values().length);
         for (int i = 0; i < DeployOrderMode.values().length; i++) {
             DeployOrderMode orderMode = DeployOrderMode.values()[i];
-            boolean selected = orderMode != DeployOrderMode.FORMATION && orderMode == deployOrderMode;
+        boolean selected = orderMode != DeployOrderMode.DISMISS && orderMode == deployOrderMode;
             drawTab(graphics, font,
                 layout.x + PADDING + i * (buttonWidth + TOP_BUTTON_GAP),
                 layout.y + PADDING, buttonWidth, deployOrderLabel(orderMode), selected);
@@ -1649,8 +1649,9 @@ public final class BuildPlanner {
                         deployOrderMode = DeployOrderMode.HOLD;
                     } else if (deployIndex == 2) {
                         deployOrderMode = DeployOrderMode.PATROL;
+                    } else if (deployIndex == 3) {
+                        issueDismissCommand();
                     }
-                    // index 3 is the future formation button; intentionally does nothing for now
                     return true;
                 }
                 List<HiringMode> topModes = topModes();
@@ -1817,7 +1818,7 @@ public final class BuildPlanner {
             draggingSelection = false;
             capturedPress = false;
             if (tinyClick && mode == Mode.DEPLOY && !selectionErase
-                && deployOrderMode != DeployOrderMode.FORMATION) {
+                && deployOrderMode != DeployOrderMode.DISMISS) {
                 boolean ctrl = Screen.hasControlDown();
                 if (deployOrderMode == DeployOrderMode.PATROL) {
                     issuePatrolOrder(screen, mouseX, mouseY, ctrl);
@@ -2427,6 +2428,23 @@ public final class BuildPlanner {
         requestDeployStateSoon();
     }
 
+    /** The former "Form" tab now disbands: all selected guard buildings switch to native AUTO patrol. */
+    private static void issueDismissCommand() {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player == null || minecraft.level == null || mode != Mode.DEPLOY
+            || selected.isEmpty()) {
+            return;
+        }
+        List<BlockPos> buildings = selectedGuardBuildingPositions();
+        if (buildings.isEmpty()) {
+            return;
+        }
+        int guardCount = collectSelectedGuardRefs().size();
+        new RemoteGuardPatrolMessage(true, BlockPos.ZERO, buildings).sendToServer();
+        showCommandSuccess(guardCount);
+        requestDeployStateSoon();
+    }
+
     private static void showCommandSuccess(int guardCount) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null) {
@@ -2578,6 +2596,15 @@ public final class BuildPlanner {
     }
 
     private static List<BlockPos> commonPatrolTargets() {
+        List<RemoteDeployStateResponseMessage.BuildingState> states = selectedDeployStates();
+        if (states == null) {
+            return List.of();
+        }
+        for (RemoteDeployStateResponseMessage.BuildingState state : states) {
+            if (!state.manualPatrol()) {
+                return List.of();
+            }
+        }
         List<BlockPos> first = null;
         for (MapIcon marker : selected.values()) {
             if (marker.kind() != MapIcon.Kind.HUT) {
@@ -2854,25 +2881,7 @@ public final class BuildPlanner {
                     a.getX() + 0.5D, a.getY() + 0.5D, a.getZ() + 0.5D,
                     b.getX() + 0.5D, b.getY() + 0.5D, b.getZ() + 0.5D);
             }
-            if (!route.isEmpty()) {
-                BlockPos next = commonNextMoveAnchor();
-                if (next == null) {
-                    next = route.get(0);
-                }
-                addEntityDestinationLines(lines, screen, view, collectSelectedGuardRefs(), next, moveColor);
-            }
         } else if (deployOrderMode == DeployOrderMode.HOLD) {
-            List<RemoteDeployStateResponseMessage.BuildingState> states = selectedDeployStates();
-            if (states != null) {
-                Map<BlockPos, List<GuardRef>> refsByBuilding = collectGuardRefsByBuilding();
-                for (RemoteDeployStateResponseMessage.BuildingState state : states) {
-                    if (state.guardPos() == null) {
-                        continue;
-                    }
-                    List<GuardRef> refs = refsByBuilding.get(state.buildingPos());
-                    addEntityDestinationLines(lines, screen, view, refs, state.guardPos(), holdColor);
-                }
-            }
             List<BlockPos> defense = commonDefenseLine();
             for (int i = 1; i < defense.size(); i++) {
                 BlockPos a = defense.get(i - 1);

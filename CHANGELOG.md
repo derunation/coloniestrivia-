@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.3 — 2026-12-25
+
+### 中文
+
+- 巡逻显示增加工作模式检查：`BuildingState`（服务端状态同步）新增 `manualPatrol`，仅当 `GUARD_TASK=PATROL` 且 `PATROL_MODE=MANUAL` 时才允许显示原生 `patrolTargets`；守卫/自动巡逻模式下不再显示旧巡逻路线。服务端普通右键追加判断也要求当前所有选中建筑都是手动巡逻，否则清空旧节点开始新路线。
+- 取消实体→目的地连线（移动与驻守均不再画实体到目标的线）；保留移动路径点之间的连线、驻守防线折线、巡逻闭合路线。
+- 移动命令解除时限：最终点兜底超时从 1200 tick（1 分钟）改为 6000 tick（5 分钟）；整体 6000 tick（5 分钟）上限保留；10 秒路径点门控与最终 10 秒等待寻敌期不变。
+- 防线单卫兵混合分组：最大限度分组；组数 = `min(近战单卫兵建筑数, 远程单卫兵建筑数)`，每组至少 1 近战 + 1 远程，余量按轮询均匀分配到各组；仅存在单一类别时退化为一组。多卫兵建筑仍各自成组；各组仍按折线投影排序、按等长分段中点内缩占节点；组内近战向外、远程向内偏移。
+- “编队”按钮改为“解散 / Dismiss”：点击后向服务端发送 `RemoteGuardPatrolMessage(clearAuto=true)`，将所有选中建筑设为原生 `GUARD_TASK=PATROL` + `PATROL_MODE=AUTO`，清空巡逻节点并解除临时移动/驻守覆盖；不再有编队占位按钮。
+
+### English
+
+- Patrol display now checks work mode via new `BuildingState.manualPatrol`: native `patrolTargets` are shown only with `GUARD_TASK=PATROL` and `PATROL_MODE=MANUAL`; GUARD/AUTO mode cannot display stale routes. Server append logic also requires all selected buildings to be in manual patrol, otherwise it resets old nodes and starts a new route.
+- Removed entity→destination lines for both Move and Hold; kept waypoint-to-waypoint lines, defence polyline and closed patrol cycle.
+- Final-waypoint fallback timeout increased from 1200 ticks (1 minute) to 6000 ticks (5 minutes); the overall 6000-tick (5 minute) cap remains; 10-second waypoint gate and final 10-second enemy-search wait unchanged.
+- Defence mixed grouping now maximizes group count: `groups = min(melee single-guard buildings, ranged single-guard buildings)`, each group has at least one melee and one ranged building, surplus buildings are spread round-robin for balance; if only one category exists, falls back to one group. Multi-guard buildings still each own a group; groups ordered by polyline projection, placed at midpoints of equal sections; inside groups melee offsets outward and ranged inward.
+- Replaced `Form` with `Dismiss / 解散`: clicking sends `RemoteGuardPatrolMessage(clearAuto=true)` for all selected buildings, setting native `GUARD_TASK=PATROL` + `PATROL_MODE=AUTO`, clearing patrol nodes and transient Move/Hold orders.
+
 ## 0.3.2 — 2026-12-25
 
 ### 中文

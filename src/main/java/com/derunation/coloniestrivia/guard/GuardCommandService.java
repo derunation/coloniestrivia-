@@ -46,7 +46,8 @@ public final class GuardCommandService {
         BlockPos nextMoveAnchor,
         BlockPos holdAnchor,
         List<BlockPos> defenseLine,
-        BlockPos guardPos
+        BlockPos guardPos,
+        boolean manualPatrol
     ) {
     }
 
@@ -56,7 +57,8 @@ public final class GuardCommandService {
     private static final int MAX_BUILDINGS = 256;
     private static final int MAX_DEFENSE_ANCHORS = 256;
     private static final int WAYPOINT_WAIT_TICKS = 200;
-    private static final int FINAL_TIMEOUT_TICKS = 1200;
+    /** A final waypoint with missing guards now gets up to five minutes instead of one. */
+    private static final int FINAL_TIMEOUT_TICKS = 6000;
     private static final int GROUP_MAX_TICKS = 6000;
 
     /** Transient MOVE orders, one per guard. */
@@ -333,6 +335,14 @@ public final class GuardCommandService {
         List<BlockPos> common = null;
         boolean append = true;
         for (BuildingGuards bg : valid) {
+            // Only manual-patrol buildings actually display their route; a stale native patrol
+            // target list left behind by GUARD/AUTO mode must not be appended to.
+            String task = bg.building.<GuardTaskSetting, String>getSetting(AbstractBuildingGuards.GUARD_TASK).getValue();
+            String mode = bg.building.<GuardPatrolModeSetting, String>getSetting(AbstractBuildingGuards.PATROL_MODE).getValue();
+            if (!GuardTaskSetting.PATROL.equals(task) || !GuardPatrolModeSetting.MANUAL.equals(mode)) {
+                append = false;
+                break;
+            }
             List<BlockPos> targets = patrolTargets(bg.building);
             if (targets.isEmpty()) {
                 append = false;
@@ -579,12 +589,15 @@ public final class GuardCommandService {
                 }
             }
             boolean guarding;
+            boolean manualPatrol;
             try {
-                guarding = GuardTaskSetting.GUARD.equals(
-                    bg.building.<GuardTaskSetting, String>getSetting(AbstractBuildingGuards.GUARD_TASK).getValue()
-                );
+                String task = bg.building.<GuardTaskSetting, String>getSetting(AbstractBuildingGuards.GUARD_TASK).getValue();
+                String patrolMode = bg.building.<GuardPatrolModeSetting, String>getSetting(AbstractBuildingGuards.PATROL_MODE).getValue();
+                guarding = GuardTaskSetting.GUARD.equals(task);
+                manualPatrol = GuardTaskSetting.PATROL.equals(task) && GuardPatrolModeSetting.MANUAL.equals(patrolMode);
             } catch (RuntimeException ignored) {
                 guarding = false;
+                manualPatrol = false;
             }
             BlockPos guardPos = guarding
                 ? ((GuardPatrolAccessor) (Object) bg.building).coloniestrivia$getGuardPos() : null;
@@ -592,7 +605,7 @@ public final class GuardCommandService {
             List<BlockPos> defense = guarding
                 ? DEFENSE_LINES.getOrDefault(bg.key, List.of()) : List.of();
             states.add(new BuildingState(bg.key.pos(), waypoints, nextAnchor, holdAnchor,
-                List.copyOf(defense), guardPos));
+                List.copyOf(defense), guardPos, manualPatrol));
         }
         return states;
     }
@@ -811,7 +824,7 @@ public final class GuardCommandService {
         List<BuildingGuards> rangedSingles = new ArrayList<>();
         for (BuildingGuards bg : buildings) {
             if (bg.guards.size() > 1) {
-                DefenseGroup group = new DefenseGroup(false);
+                DefenseGroup group = new DefenseGroup(true);
                 group.members.add(bg);
                 groups.add(group);
             } else if (bg.guards.size() == 1) {
@@ -822,13 +835,39 @@ public final class GuardCommandService {
                 }
             }
         }
-        if (!meleeSingles.isEmpty()) {
-            DefenseGroup group = new DefenseGroup(true);
-            group.members.addAll(meleeSingles);
-            groups.add(group);
-        }
-        if (!rangedSingles.isEmpty()) {
+        Comparator<BuildingGuards> singleComparator = Comparator
+            .comparingInt((BuildingGuards bg) -> guardRank(bg.guards.get(0).jobKey()))
+            .thenComparing(bg -> bg.guards.get(0).citizen().getName());
+        meleeSingles.sort(singleComparator);
+        rangedSingles.sort(singleComparator);
+        if (!meleeSingles.isEmpty() && !rangedSingles.isEmpty()) {
+            // Maximum number of mixed groups: every group needs at least one melee and one ranged
+            // single-guard building. All surplus buildings of the larger category are spread
+            // round-robin so group sizes stay as even as possible.
+            int mixedCount = Math.min(meleeSingles.size(), rangedSingles.size());
+            List<DefenseGroup> mixed = new ArrayList<>(mixedCount);
+            for (int i = 0; i < mixedCount; i++) {
+                DefenseGroup group = new DefenseGroup(false);
+                mixed.add(group);
+            }
+            for (int i = 0; i < meleeSingles.size(); i++) {
+                DefenseGroup group = mixed.get(i < mixedCount ? i : (i - mixedCount) % mixedCount);
+                group.meleeMembers.add(meleeSingles.get(i));
+                group.members.add(meleeSingles.get(i));
+            }
+            for (int i = 0; i < rangedSingles.size(); i++) {
+                DefenseGroup group = mixed.get(i < mixedCount ? i : (i - mixedCount) % mixedCount);
+                group.rangedMembers.add(rangedSingles.get(i));
+                group.members.add(rangedSingles.get(i));
+            }
+            groups.addAll(mixed);
+        } else if (!meleeSingles.isEmpty() || !rangedSingles.isEmpty()) {
+            // Only one category exists, so mixed groups are mathematically impossible; keep a
+            // single fallback group (melee-biased or ranged-biased) instead of dropping them.
             DefenseGroup group = new DefenseGroup(false);
+            group.meleeMembers.addAll(meleeSingles);
+            group.rangedMembers.addAll(rangedSingles);
+            group.members.addAll(meleeSingles);
             group.members.addAll(rangedSingles);
             groups.add(group);
         }
@@ -861,40 +900,47 @@ public final class GuardCommandService {
             double perpX = -awayZ;
             double perpZ = awayX;
 
-            if (group.members.size() == 1 && group.members.get(0).guards.size() > 1) {
+            if (group.multiBuilding) {
                 BuildingGuards bg = group.members.get(0);
                 applyGuardPost(world, colony, bg, node, anchors);
                 continue;
             }
-            // Single-guard groups: sort by class priority inside the category, then spread rows
-            // around the node. Melee rows move away from the colony centre; ranged rows toward it.
-            List<BuildingGuards> members = new ArrayList<>(group.members);
-            members.sort(Comparator
-                .comparingInt((BuildingGuards bg) -> guardRank(bg.guards.get(0).jobKey()))
-                .thenComparing(bg -> bg.guards.get(0).citizen().getName()));
-            for (int j = 0; j < members.size(); j++) {
-                int row = j / 3;
-                int column = j % 3;
-                double radial = 2.0D + row * 2.0D;
-                double lateral = (column - 1) * 2.5D;
-                double sign = group.melee ? 1.0D : -1.0D;
-                double x = node.getX() + 0.5D + awayX * radial * sign + perpX * lateral;
-                double z = node.getZ() + 0.5D + awayZ * radial * sign + perpZ * lateral;
-                BlockPos post = new BlockPos((int) Math.floor(x), 0, (int) Math.floor(z));
-                post = surface(world, post);
-                post = correctInside(colony, world, post, node);
-                applyGuardPost(world, colony, members.get(j), post, anchors);
-            }
+            // Mixed single-guard groups: melee rows move away from the colony centre, ranged rows
+            // toward it; each category has its own rows/lateral stagger around the same node.
+            assignCategoryPosts(world, colony, group.meleeMembers, node,
+                awayX, awayZ, perpX, perpZ, 1.0D, anchors);
+            assignCategoryPosts(world, colony, group.rangedMembers, node,
+                awayX, awayZ, perpX, perpZ, -1.0D, anchors);
         }
     }
 
     private static final class DefenseGroup {
-        private final boolean melee;
+        private final boolean multiBuilding;
         private final List<BuildingGuards> members = new ArrayList<>();
+        private final List<BuildingGuards> meleeMembers = new ArrayList<>();
+        private final List<BuildingGuards> rangedMembers = new ArrayList<>();
         private double centerFraction;
 
-        private DefenseGroup(boolean melee) {
-            this.melee = melee;
+        private DefenseGroup(boolean multiBuilding) {
+            this.multiBuilding = multiBuilding;
+        }
+    }
+
+    private static void assignCategoryPosts(
+        ServerLevel world, IColony colony, List<BuildingGuards> members, BlockPos node,
+        double awayX, double awayZ, double perpX, double perpZ, double sign, List<BlockPos> anchors
+    ) {
+        for (int j = 0; j < members.size(); j++) {
+            int row = j / 3;
+            int column = j % 3;
+            double radial = 2.0D + row * 2.0D;
+            double lateral = (column - 1) * 2.5D;
+            double x = node.getX() + 0.5D + awayX * radial * sign + perpX * lateral;
+            double z = node.getZ() + 0.5D + awayZ * radial * sign + perpZ * lateral;
+            BlockPos post = new BlockPos((int) Math.floor(x), 0, (int) Math.floor(z));
+            post = surface(world, post);
+            post = correctInside(colony, world, post, node);
+            applyGuardPost(world, colony, members.get(j), post, anchors);
         }
     }
 
