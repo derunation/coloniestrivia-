@@ -11,7 +11,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
-/** Shift+right-click adds a native manual patrol node; Ctrl+right-click restores/cancels it. */
+/** Plain right-click sets/appends a native manual patrol node; Ctrl+right-click clears nodes + AUTO. */
 public final class RemoteGuardPatrolMessage extends AbstractServerPlayMessage {
     public static final PlayMessageType<RemoteGuardPatrolMessage> TYPE =
         PlayMessageType.forServer(ColoniesTrivia.MODID, "remote_guard_patrol", RemoteGuardPatrolMessage::new);

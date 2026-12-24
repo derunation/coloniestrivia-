@@ -11,4 +11,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 public interface GuardPatrolAccessor {
     @Accessor("patrolTargets")
     List<BlockPos> coloniestrivia$getPatrolTargets();
+
+    @Accessor("guardPos")
+    BlockPos coloniestrivia$getGuardPos();
 }

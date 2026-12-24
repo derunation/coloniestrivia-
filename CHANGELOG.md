@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.3.2 — 2026-12-25
+
+### 中文
+
+- 部署辅助键全部改为 **CTRL**：移动 `CTRL+右键` 追加路径点；驻守 `CTRL+右键拖动` 设置防线；巡逻 `CTRL+右键` 清空节点并设自动巡逻。`SHIFT+右键拖动` 恢复为框选删除。Tooltip 改为鼠标位于地图区域时按当前子模式显示；合法下达显示 `指令下达至 X 名卫兵` 1 秒（客户端估算 X），非法区域显示 `太远` 1 秒。
+- MOVE 轨道升级为路径点队列（`GuardCommandService` 的 `MoveGroup` / `WaypointState`）：普通右键替换路线，CTRL 追加；每路径点独立槽位；非终点首个到达启动 10 秒门控（全部到达则立即前进，否则 10 秒后已到达者继续，落后者到达后继续）；最终点全部到达后 10 秒等待寻敌期后释放；最终/整组超时兜底。
+- HOLD 在写入原生 `GUARD_TASK=GUARD` / `setGuardPos` / `markDirty` 后，同时建立一个单路径点临时 MOVE 组（槽位即驻守点）加速应答；临时组 10 秒等待结束后释放，原生驻守持久化不受影响。
+- PATROL 去除快照/撤销：普通右键在所选建筑没有共同非空原生 `patrolTargets` 时清空旧路线并开始新路线，有共同显示节点时追加；CTRL+右键清空并设 `PATROL_MODE=AUTO`。不再使用 `PATROL_SNAPSHOTS`。
+- 新增 `RemoteGuardDefenseLineMessage`：CTRL+右键拖动期间用 Diorama `DrawingOverlay` 临时预览，每约 3 GUI 像素采样，松手后 RDP 简化并经 `RemoteGuardDefenseLineMessage` 发给服务端。服务端分组：多卫兵建筑各自成组/节点；单卫兵建筑分近战组（骑士/首领侍卫/骑兵）与远程组（弓箭手/神射手/德鲁伊）各占一个节点；各组按折线投影排序，节点取等长分段中点 `(i+0.5)/N`（中点内缩）；单卫兵组内近战沿远离殖民地中心偏移、远程沿靠近殖民地中心偏移（分行 + 横向错开）。
+- 重新用 Diorama `DrawingOverlay` 绘制折线/任务线：移动连接路径点、巡逻按序闭合成环、驻守/防线绘制折线，实体→下一目的地按 32 GUI 像素聚类取离目的地最近者；标记 PNG 在线条之后绘制（位于上方）。
+- 新增 `RemoteDeployStateRequestMessage` / `RemoteDeployStateResponseMessage` 与 `RemoteGuardState` 状态：每 20 tick 或选择变化时请求所选建筑状态（moveWaypoints、nextMoveAnchor、holdAnchor、defenseLine、guardPos），切回子模式时显示共同目标/防线/驻守点；巡逻共同节点来自原生 `View#getPatrolTargets()`。
+- `GuardPatrolAccessor` 增加 `guardPos` accessor 以供状态显示读取原生守护点；`nudgeAll` 仅尝试停止当前寻路（不修改原生 guardMovement 概率）。
+
+### English
+
+- All Deploy auxiliary shortcuts moved to **CTRL**: Move `CTRL+right-click` appends a waypoint; Hold `CTRL+right-drag` sketches a defence line; Patrol `CTRL+right-click` clears nodes and enables native auto patrol. `SHIFT+right-drag` is selection-delete again. Tooltips are shown over the map for the active sub-mode instead of on tabs; valid orders show `Order sent to X guards` (client estimate) for 1 s; invalid territory shows `Too far` for 1 s.
+- MOVE is now a waypoint queue: plain right-click replaces the route, CTRL appends; independent slots per waypoint; non-final gate waits 10 s after the first guard arrives (advances immediately if all arrived, otherwise arrived guards continue after 10 s and laggards continue when they arrive); final waypoint waits 10 s for enemy search after everyone arrived; safety timeouts apply.
+- HOLD writes native `GUARD_TASK=GUARD` / `setGuardPos` / `markDirty`, then also creates a one-waypoint transient MOVE assist with slots equal to the guard posts to avoid the long native guardMovement random delay. Once the assist waits/finishes, native persistent guard behaviour remains.
+- PATROL snapshot/undo removed: plain right-click resets old routes and starts a new one if selected buildings have no common non-empty native `patrolTargets`, otherwise appends; CTRL+right-click clears nodes and sets `PATROL_MODE=AUTO`. `PATROL_SNAPSHOTS` removed.
+- Added `RemoteGuardDefenseLineMessage`: Diorama `DrawingOverlay` live preview during CTRL+right-drag, samples about every 3 GUI pixels, RDP-simplifies on release and sends anchors. Server groups: each multi-guard building is its own group/node; single-guard buildings form one melee group (knight/huscarl/cavalry) and one ranged group (ranger/marksman/druid), each on one node. Groups are ordered by projection onto the polyline and placed at midpoints of equal sections `(i+0.5)/N`; inside single-guard groups melee offsets away from colony centre, ranged offsets toward it (rows plus lateral stagger).
+- Diorama `DrawingOverlay` restored for routes: Move connects waypoints; Patrol connects nodes in a closed cycle; Hold/defence draws the defence polyline and entity→destination links. When entities are within 32 GUI pixels, the closest entity to the destination represents the cluster. PNG markers render after lines (above them).
+- Added `RemoteDeployStateRequestMessage` / `RemoteDeployStateResponseMessage`: polls selected building state every 20 ticks or on selection changes (`moveWaypoints`, `nextMoveAnchor`, `holdAnchor`, `defenseLine`, `guardPos`) so shared targets/defence/hold posts display when switching sub-modes; shared patrol nodes come from native `View#getPatrolTargets()`. `GuardPatrolAccessor` now also exposes `guardPos`.
+
 ## 0.3.1 — 2026-12-24
 
 ### 中文

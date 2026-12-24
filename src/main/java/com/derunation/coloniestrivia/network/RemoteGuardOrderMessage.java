@@ -11,19 +11,25 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
-/** Client asks the server to give the selected guard buildings a transient move/hold order. */
+/** Client asks the server for a MOVE (new route or appended waypoint) or a native HOLD. */
 public final class RemoteGuardOrderMessage extends AbstractServerPlayMessage {
     public static final PlayMessageType<RemoteGuardOrderMessage> TYPE =
         PlayMessageType.forServer(ColoniesTrivia.MODID, "remote_guard_order", RemoteGuardOrderMessage::new);
     private static final int MAX_BUILDINGS = 256;
 
     private final boolean hold;
+    private final boolean appendWaypoint;
     private final BlockPos target;
     private final List<BlockPos> buildings;
 
     public RemoteGuardOrderMessage(boolean hold, BlockPos target, List<BlockPos> buildings) {
+        this(hold, false, target, buildings);
+    }
+
+    public RemoteGuardOrderMessage(boolean hold, boolean appendWaypoint, BlockPos target, List<BlockPos> buildings) {
         super(TYPE);
         this.hold = hold;
+        this.appendWaypoint = appendWaypoint;
         this.target = target.immutable();
         this.buildings = List.copyOf(buildings);
     }
@@ -31,6 +37,7 @@ public final class RemoteGuardOrderMessage extends AbstractServerPlayMessage {
     protected RemoteGuardOrderMessage(RegistryFriendlyByteBuf buf, PlayMessageType<?> type) {
         super(buf, type);
         this.hold = buf.readBoolean();
+        this.appendWaypoint = buf.readBoolean();
         this.target = buf.readBlockPos();
         int size = Math.min(buf.readVarInt(), MAX_BUILDINGS);
         List<BlockPos> list = new ArrayList<>(size);
@@ -43,6 +50,7 @@ public final class RemoteGuardOrderMessage extends AbstractServerPlayMessage {
     @Override
     protected void toBytes(RegistryFriendlyByteBuf buf) {
         buf.writeBoolean(this.hold);
+        buf.writeBoolean(this.appendWaypoint);
         buf.writeBlockPos(this.target);
         buf.writeVarInt(this.buildings.size());
         for (BlockPos pos : this.buildings) {
@@ -55,8 +63,10 @@ public final class RemoteGuardOrderMessage extends AbstractServerPlayMessage {
         if (player == null) {
             return;
         }
-        GuardCommandService.issue(player, this.target,
-            this.hold ? GuardCommandService.OrderMode.HOLD : GuardCommandService.OrderMode.MOVE,
-            this.buildings);
+        if (this.hold) {
+            GuardCommandService.issue(player, this.target, GuardCommandService.OrderMode.HOLD, this.buildings);
+        } else {
+            GuardCommandService.issueMove(player, this.target, this.buildings, this.appendWaypoint);
+        }
     }
 }

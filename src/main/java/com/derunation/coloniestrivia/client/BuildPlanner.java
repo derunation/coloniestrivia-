@@ -40,6 +40,9 @@ import com.minecolonies.core.colony.buildingextensions.PlantationField;
 import com.derunation.coloniestrivia.network.RemoteDecorationsResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteGuardOrderMessage;
 import com.derunation.coloniestrivia.network.RemoteGuardPatrolMessage;
+import com.derunation.coloniestrivia.network.RemoteGuardDefenseLineMessage;
+import com.derunation.coloniestrivia.network.RemoteDeployStateRequestMessage;
+import com.derunation.coloniestrivia.network.RemoteDeployStateResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteRepairStatusResponseMessage;
 import dev.diorama.MapScreen;
 import dev.diorama.Projection;
@@ -182,7 +185,13 @@ public final class BuildPlanner {
     private static double leftDragY;
     private static HiringPopup hiringPopup;
     private static DeployOrderMode deployOrderMode = DeployOrderMode.MOVE;
-    private static GuardCommandView activeGuardCommand;
+    private static final Map<BlockPos, RemoteDeployStateResponseMessage.BuildingState> deployStates = new HashMap<>();
+    private static int nextDeployStateRequestId;
+    private static int latestDeployStateRequestId = -1;
+    private static long lastDeployStateRequestTick;
+    private static String lastDeployStateSignature = "";
+    private static boolean defenseDragActive;
+    private static final List<double[]> defenseDragPoints = new ArrayList<>();
     private static Component deployNotice;
     private static long deployNoticeUntilTick;
     private static int upgradeTarget = 1;
@@ -238,9 +247,6 @@ public final class BuildPlanner {
     }
 
     private record GuardRef(int colonyId, int citizenId) {
-    }
-
-    private record GuardCommandView(BlockPos target, DeployOrderMode mode, List<GuardRef> guards) {
     }
 
     private enum UpgradeKind {
@@ -682,7 +688,6 @@ public final class BuildPlanner {
         hoveredBuilder = -1;
         upgradeTarget = 1;
         deployOrderMode = DeployOrderMode.MOVE;
-        activeGuardCommand = null;
         capturedPress = false;
         HutPicker.close();
         // Build pages must not depend on the ordinary decoration on/off filter for metadata.
@@ -733,6 +738,11 @@ public final class BuildPlanner {
         hoveredBuilder = -1;
         builderScrollOffset = 0;
         draggingBuilderScrollbar = false;
+        defenseDragActive = false;
+        defenseDragPoints.clear();
+        deployStates.clear();
+        latestDeployStateRequestId = -1;
+        lastDeployStateSignature = "";
     }
 
     private static void clearSelection() {
@@ -750,9 +760,10 @@ public final class BuildPlanner {
         pressedLeftEntry = null;
         leftDragActive = false;
         hiringPopup = null;
-        activeGuardCommand = null;
         deployNotice = null;
         deployNoticeUntilTick = 0L;
+        defenseDragActive = false;
+        defenseDragPoints.clear();
     }
 
     /** Called when the map screen is removed/replaced. */
@@ -1701,9 +1712,18 @@ public final class BuildPlanner {
         }
         // Minecraft's Screen mouse API uses GLFW numbering: 0 = left, 1 = right, 2 = middle.
         if (button == 1) {
+            if (mode == Mode.DEPLOY && deployOrderMode == DeployOrderMode.HOLD
+                && Screen.hasControlDown()) {
+                defenseDragActive = true;
+                defenseDragPoints.clear();
+                addDefenseDragPoint(mouseX, mouseY);
+                draggingSelection = false;
+                selectionErase = false;
+                capturedPress = false;
+                return true;
+            }
             draggingSelection = true;
-            selectionErase = isSneakHeld()
-                && !(mode == Mode.DEPLOY && deployOrderMode == DeployOrderMode.PATROL);
+            selectionErase = isSneakHeld();
             capturedPress = true;
             dragStartX = mouseX;
             dragStartY = mouseY;
@@ -1718,6 +1738,10 @@ public final class BuildPlanner {
     public static boolean mouseDragged(MapScreen screen, double mouseX, double mouseY, int button) {
         if (!isActive() || owner != screen) {
             return false;
+        }
+        if (defenseDragActive && button == 1) {
+            addDefenseDragPoint(mouseX, mouseY);
+            return true;
         }
         if (pressedLeftEntry != null && button == 0) {
             leftDragX = mouseX;
@@ -1756,6 +1780,12 @@ public final class BuildPlanner {
         if (!isActive() || owner != screen) {
             return false;
         }
+        if (defenseDragActive && button == 1) {
+            addDefenseDragPoint(mouseX, mouseY);
+            defenseDragActive = false;
+            finishDefenseDrag(screen);
+            return true;
+        }
         if (pressedLeftEntry != null && button == 0) {
             BuilderChoice dragged = pressedLeftEntry;
             boolean wasDragging = leftDragActive;
@@ -1788,14 +1818,13 @@ public final class BuildPlanner {
             capturedPress = false;
             if (tinyClick && mode == Mode.DEPLOY && !selectionErase
                 && deployOrderMode != DeployOrderMode.FORMATION) {
+                boolean ctrl = Screen.hasControlDown();
                 if (deployOrderMode == DeployOrderMode.PATROL) {
-                    if (Screen.hasControlDown()) {
-                        issuePatrolOrder(screen, mouseX, mouseY, true);
-                    } else if (Screen.hasShiftDown()) {
-                        issuePatrolOrder(screen, mouseX, mouseY, false);
-                    }
+                    issuePatrolOrder(screen, mouseX, mouseY, ctrl);
+                } else if (deployOrderMode == DeployOrderMode.MOVE) {
+                    issueMoveOrder(screen, mouseX, mouseY, ctrl);
                 } else {
-                    issueDeployOrder(screen, mouseX, mouseY);
+                    issueHoldOrder(screen, mouseX, mouseY);
                 }
             } else {
                 finishRectangleSelection(screen);
@@ -2247,36 +2276,91 @@ public final class BuildPlanner {
         return List.copyOf(refs.values());
     }
 
-    private static void issueDeployOrder(MapScreen screen, double mouseX, double mouseY) {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.player == null || minecraft.level == null || mode != Mode.DEPLOY
-            || deployOrderMode == DeployOrderMode.FORMATION || selected.isEmpty()) {
-            return;
-        }
-        BlockPos rawTarget = ((MapScreenAccessor) (Object) screen).coloniestrivia$roughSpot(mouseX, mouseY);
-        if (rawTarget == null) {
-            showDeployNotice("coloniestrivia.guardorder.too_far");
-            return;
-        }
+    private static List<BlockPos> selectedGuardBuildingPositions() {
         List<BlockPos> buildings = new ArrayList<>();
+        for (MapIcon marker : selected.values()) {
+            if (marker.kind() == MapIcon.Kind.HUT) {
+                buildings.add(marker.pos().immutable());
+            }
+        }
+        return buildings;
+    }
+
+    private static Map<BlockPos, List<GuardRef>> collectGuardRefsByBuilding() {
+        Map<BlockPos, List<GuardRef>> result = new LinkedHashMap<>();
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level == null) {
+            return result;
+        }
+        for (MapIcon marker : selected.values()) {
+            if (marker.kind() != MapIcon.Kind.HUT) {
+                continue;
+            }
+            IBuildingView building = IconLookup.building(marker);
+            if (building == null || building.getColony() == null) {
+                continue;
+            }
+            IColonyView colony = building.getColony();
+            List<GuardRef> refs = new ArrayList<>();
+            for (int citizenId : building.getAllAssignedCitizens()) {
+                ICitizenDataView citizen = colony.getCitizen(citizenId);
+                if (citizen == null) {
+                    continue;
+                }
+                IJobView job = citizen.getJobView();
+                if (job == null || job.getEntry() == null || !GUARD_JOBS.contains(job.getEntry().getKey())) {
+                    continue;
+                }
+                refs.add(new GuardRef(colony.getID(), citizenId));
+            }
+            if (!refs.isEmpty()) {
+                result.put(marker.pos().immutable(), List.copyOf(refs));
+            }
+        }
+        return result;
+    }
+
+    private static BlockPos validatedMapTarget(MapScreen screen, double mouseX, double mouseY) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level == null) {
+            return null;
+        }
+        BlockPos raw = ((MapScreenAccessor) (Object) screen).coloniestrivia$roughSpot(mouseX, mouseY);
+        if (raw == null) {
+            showDeployNotice("coloniestrivia.guardorder.too_far");
+            return null;
+        }
         boolean inAnySelectedColony = false;
         for (MapIcon marker : selected.values()) {
             if (marker.kind() != MapIcon.Kind.HUT) {
                 continue;
             }
-            buildings.add(marker.pos().immutable());
             IBuildingView building = IconLookup.building(marker);
             if (building != null && building.getColony() != null
-                && building.getColony().isCoordInColony(minecraft.level, rawTarget)) {
+                && building.getColony().isCoordInColony(minecraft.level, raw)) {
                 inAnySelectedColony = true;
+                break;
             }
         }
+        if (!inAnySelectedColony || !minecraft.level.hasChunk(raw.getX() >> 4, raw.getZ() >> 4)) {
+            showDeployNotice("coloniestrivia.guardorder.too_far");
+            return null;
+        }
+        return raw.immutable();
+    }
+
+    private static void issueMoveOrder(MapScreen screen, double mouseX, double mouseY, boolean append) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player == null || minecraft.level == null || mode != Mode.DEPLOY
+            || deployOrderMode != DeployOrderMode.MOVE || selected.isEmpty()) {
+            return;
+        }
+        List<BlockPos> buildings = selectedGuardBuildingPositions();
         if (buildings.isEmpty()) {
             return;
         }
-        if (!inAnySelectedColony
-            || !minecraft.level.hasChunk(rawTarget.getX() >> 4, rawTarget.getZ() >> 4)) {
-            showDeployNotice("coloniestrivia.guardorder.too_far");
+        BlockPos target = validatedMapTarget(screen, mouseX, mouseY);
+        if (target == null) {
             return;
         }
         List<GuardRef> guards = collectSelectedGuardRefs();
@@ -2284,58 +2368,72 @@ public final class BuildPlanner {
             showDeployNotice("coloniestrivia.guardorder.no_guards");
             return;
         }
-        new RemoteGuardOrderMessage(
-            deployOrderMode == DeployOrderMode.HOLD, rawTarget.immutable(), buildings
-        ).sendToServer();
-        activeGuardCommand = new GuardCommandView(
-            rawTarget.immutable(), deployOrderMode, List.copyOf(guards)
-        );
+        new RemoteGuardOrderMessage(false, append, target, buildings).sendToServer();
+        showCommandSuccess(guards.size());
+        requestDeployStateSoon();
     }
 
-    private static void issuePatrolOrder(MapScreen screen, double mouseX, double mouseY, boolean cancel) {
+    private static void issueHoldOrder(MapScreen screen, double mouseX, double mouseY) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player == null || minecraft.level == null || mode != Mode.DEPLOY
+            || deployOrderMode != DeployOrderMode.HOLD || selected.isEmpty()) {
+            return;
+        }
+        List<BlockPos> buildings = selectedGuardBuildingPositions();
+        if (buildings.isEmpty()) {
+            return;
+        }
+        BlockPos target = validatedMapTarget(screen, mouseX, mouseY);
+        if (target == null) {
+            return;
+        }
+        List<GuardRef> guards = collectSelectedGuardRefs();
+        if (guards.isEmpty()) {
+            showDeployNotice("coloniestrivia.guardorder.no_guards");
+            return;
+        }
+        new RemoteGuardOrderMessage(true, false, target, buildings).sendToServer();
+        showCommandSuccess(guards.size());
+        requestDeployStateSoon();
+    }
+
+    private static void issuePatrolOrder(MapScreen screen, double mouseX, double mouseY, boolean clearAuto) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.level == null || mode != Mode.DEPLOY
             || deployOrderMode != DeployOrderMode.PATROL || selected.isEmpty()) {
             return;
         }
-        List<BlockPos> buildings = new ArrayList<>();
-        boolean inAnySelectedColony = false;
-        BlockPos rawTarget = null;
-        if (!cancel) {
-            rawTarget = ((MapScreenAccessor) (Object) screen).coloniestrivia$roughSpot(mouseX, mouseY);
-            if (rawTarget == null) {
-                showDeployNotice("coloniestrivia.guardorder.too_far");
-                return;
-            }
-        }
-        for (MapIcon marker : selected.values()) {
-            if (marker.kind() != MapIcon.Kind.HUT) {
-                continue;
-            }
-            buildings.add(marker.pos().immutable());
-            if (!cancel) {
-                IBuildingView building = IconLookup.building(marker);
-                if (building != null && building.getColony() != null
-                    && building.getColony().isCoordInColony(minecraft.level, rawTarget)) {
-                    inAnySelectedColony = true;
-                }
-            }
-        }
+        List<BlockPos> buildings = selectedGuardBuildingPositions();
         if (buildings.isEmpty()) {
             return;
         }
-        if (cancel) {
+        List<GuardRef> guards = collectSelectedGuardRefs();
+        if (guards.isEmpty()) {
+            showDeployNotice("coloniestrivia.guardorder.no_guards");
+            return;
+        }
+        if (clearAuto) {
             new RemoteGuardPatrolMessage(true, BlockPos.ZERO, buildings).sendToServer();
-            activeGuardCommand = null;
+            showCommandSuccess(guards.size());
+            requestDeployStateSoon();
             return;
         }
-        if (!inAnySelectedColony || rawTarget == null
-            || !minecraft.level.hasChunk(rawTarget.getX() >> 4, rawTarget.getZ() >> 4)) {
-            showDeployNotice("coloniestrivia.guardorder.too_far");
+        BlockPos target = validatedMapTarget(screen, mouseX, mouseY);
+        if (target == null) {
             return;
         }
-        new RemoteGuardPatrolMessage(false, rawTarget.immutable(), buildings).sendToServer();
-        activeGuardCommand = null;
+        new RemoteGuardPatrolMessage(false, target, buildings).sendToServer();
+        showCommandSuccess(guards.size());
+        requestDeployStateSoon();
+    }
+
+    private static void showCommandSuccess(int guardCount) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level == null) {
+            return;
+        }
+        deployNotice = Component.translatable("coloniestrivia.guardorder.issued_count", guardCount);
+        deployNoticeUntilTick = minecraft.level.getGameTime() + 20L;
     }
 
     private static void showDeployNotice(String key) {
@@ -2347,10 +2445,457 @@ public final class BuildPlanner {
         deployNoticeUntilTick = minecraft.level.getGameTime() + 20L;
     }
 
+    private static void requestDeployStateSoon() {
+        lastDeployStateSignature = "";
+        lastDeployStateRequestTick = 0L;
+    }
+
+    private static String selectedHutSignature() {
+        List<String> keys = new ArrayList<>();
+        for (MapIcon marker : selected.values()) {
+            if (marker.kind() == MapIcon.Kind.HUT) {
+                keys.add(marker.pos().asLong() + ":" + marker.pos().getX() + "," + marker.pos().getZ());
+            }
+        }
+        keys.sort(String::compareTo);
+        return String.join("|", keys);
+    }
+
+    private static void pollDeployState(Minecraft minecraft, long now) {
+        if (minecraft.level == null || !isActive() || owner == null || mode != Mode.DEPLOY) {
+            return;
+        }
+        String signature = selectedHutSignature();
+        if (signature.isEmpty()) {
+            if (!lastDeployStateSignature.isEmpty()) {
+                deployStates.clear();
+                lastDeployStateSignature = "";
+            }
+            return;
+        }
+        if (!signature.equals(lastDeployStateSignature) || now - lastDeployStateRequestTick >= 20L) {
+            List<BlockPos> buildings = selectedGuardBuildingPositions();
+            if (buildings.isEmpty()) {
+                return;
+            }
+            int requestId = ++nextDeployStateRequestId;
+            latestDeployStateRequestId = requestId;
+            lastDeployStateRequestTick = now;
+            lastDeployStateSignature = signature;
+            new RemoteDeployStateRequestMessage(requestId, buildings).sendToServer();
+        }
+    }
+
+    public static void handleDeployStateResponse(
+        int requestId, List<RemoteDeployStateResponseMessage.BuildingState> states
+    ) {
+        if (requestId != latestDeployStateRequestId || !isActive() || mode != Mode.DEPLOY) {
+            return;
+        }
+        deployStates.clear();
+        for (RemoteDeployStateResponseMessage.BuildingState state : states) {
+            deployStates.put(state.buildingPos().immutable(), state);
+        }
+    }
+
+    private static List<RemoteDeployStateResponseMessage.BuildingState> selectedDeployStates() {
+        List<RemoteDeployStateResponseMessage.BuildingState> states = new ArrayList<>();
+        for (MapIcon marker : selected.values()) {
+            if (marker.kind() != MapIcon.Kind.HUT) {
+                continue;
+            }
+            RemoteDeployStateResponseMessage.BuildingState state = deployStates.get(marker.pos());
+            if (state == null) {
+                return null;
+            }
+            states.add(state);
+        }
+        return states.isEmpty() ? null : states;
+    }
+
+    private static List<BlockPos> commonMoveRoute() {
+        List<RemoteDeployStateResponseMessage.BuildingState> states = selectedDeployStates();
+        if (states == null) {
+            return List.of();
+        }
+        List<BlockPos> first = states.get(0).moveWaypoints();
+        if (first.isEmpty()) {
+            return List.of();
+        }
+        for (int i = 1; i < states.size(); i++) {
+            if (!first.equals(states.get(i).moveWaypoints())) {
+                return List.of();
+            }
+        }
+        return first;
+    }
+
+    private static BlockPos commonNextMoveAnchor() {
+        List<RemoteDeployStateResponseMessage.BuildingState> states = selectedDeployStates();
+        if (states == null) {
+            return null;
+        }
+        BlockPos first = states.get(0).nextMoveAnchor();
+        if (first == null) {
+            return null;
+        }
+        for (int i = 1; i < states.size(); i++) {
+            if (!first.equals(states.get(i).nextMoveAnchor())) {
+                return null;
+            }
+        }
+        return first;
+    }
+
+    private static List<BlockPos> commonDefenseLine() {
+        List<RemoteDeployStateResponseMessage.BuildingState> states = selectedDeployStates();
+        if (states == null) {
+            return List.of();
+        }
+        List<BlockPos> first = states.get(0).defenseLine();
+        if (first.isEmpty()) {
+            return List.of();
+        }
+        for (int i = 1; i < states.size(); i++) {
+            if (!first.equals(states.get(i).defenseLine())) {
+                return List.of();
+            }
+        }
+        return first;
+    }
+
+    private static Set<BlockPos> selectedGuardPosts() {
+        Set<BlockPos> posts = new LinkedHashSet<>();
+        List<RemoteDeployStateResponseMessage.BuildingState> states = selectedDeployStates();
+        if (states != null) {
+            for (RemoteDeployStateResponseMessage.BuildingState state : states) {
+                if (state.guardPos() != null) {
+                    posts.add(state.guardPos());
+                }
+            }
+        }
+        return posts;
+    }
+
+    private static List<BlockPos> commonPatrolTargets() {
+        List<BlockPos> first = null;
+        for (MapIcon marker : selected.values()) {
+            if (marker.kind() != MapIcon.Kind.HUT) {
+                continue;
+            }
+            IBuildingView building = IconLookup.building(marker);
+            if (!(building instanceof AbstractBuildingGuards.View guardView)) {
+                continue;
+            }
+            List<BlockPos> targets = guardView.getPatrolTargets();
+            if (first == null) {
+                first = targets;
+            } else if (!first.equals(targets)) {
+                return List.of();
+            }
+        }
+        return first == null ? List.of() : first;
+    }
+
+    private static void addDefenseDragPoint(double mouseX, double mouseY) {
+        if (!defenseDragPoints.isEmpty()) {
+            double[] last = defenseDragPoints.get(defenseDragPoints.size() - 1);
+            if (Math.hypot(mouseX - last[0], mouseY - last[1]) < 3.0D) {
+                return;
+            }
+        }
+        defenseDragPoints.add(new double[]{mouseX, mouseY});
+    }
+
+    private static void finishDefenseDrag(MapScreen screen) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player == null || minecraft.level == null || defenseDragPoints.isEmpty()) {
+            defenseDragPoints.clear();
+            return;
+        }
+        List<double[]> simplified = simplifyDefensePoints(defenseDragPoints, 1.25D);
+        if (simplified.size() > 128) {
+            List<double[]> reduced = new ArrayList<>();
+            for (int i = 0; i < 128; i++) {
+                reduced.add(simplified.get((int) Math.round(i * (simplified.size() - 1) / 127.0D)));
+            }
+            simplified = reduced;
+        }
+        List<BlockPos> buildings = selectedGuardBuildingPositions();
+        List<GuardRef> guards = collectSelectedGuardRefs();
+        List<BlockPos> anchors = new ArrayList<>();
+        boolean inAnySelectedColony = false;
+        for (double[] point : simplified) {
+            BlockPos raw = ((MapScreenAccessor) (Object) screen)
+                .coloniestrivia$roughSpot(point[0], point[1]);
+            if (raw == null) {
+                continue;
+            }
+            if (anchors.isEmpty() || !anchors.get(anchors.size() - 1).equals(raw)) {
+                anchors.add(raw.immutable());
+            }
+            for (MapIcon marker : selected.values()) {
+                if (marker.kind() != MapIcon.Kind.HUT) {
+                    continue;
+                }
+                IBuildingView building = IconLookup.building(marker);
+                if (building != null && building.getColony() != null
+                    && building.getColony().isCoordInColony(minecraft.level, raw)) {
+                    inAnySelectedColony = true;
+                    break;
+                }
+            }
+        }
+        defenseDragPoints.clear();
+        if (buildings.isEmpty() || guards.isEmpty()) {
+            if (guards.isEmpty() && !buildings.isEmpty()) {
+                showDeployNotice("coloniestrivia.guardorder.no_guards");
+            }
+            return;
+        }
+        if (anchors.isEmpty() || !inAnySelectedColony) {
+            showDeployNotice("coloniestrivia.guardorder.too_far");
+            return;
+        }
+        new RemoteGuardDefenseLineMessage(anchors, buildings).sendToServer();
+        showCommandSuccess(guards.size());
+        requestDeployStateSoon();
+    }
+
+    private static List<double[]> simplifyDefensePoints(List<double[]> points, double tolerance) {
+        if (points.size() <= 2) {
+            return new ArrayList<>(points);
+        }
+        boolean[] keep = new boolean[points.size()];
+        keep[0] = true;
+        keep[points.size() - 1] = true;
+        simplifyDefenseSegment(points, 0, points.size() - 1, tolerance, keep);
+        List<double[]> result = new ArrayList<>();
+        for (int i = 0; i < points.size(); i++) {
+            if (keep[i]) {
+                result.add(points.get(i));
+            }
+        }
+        return result;
+    }
+
+    private static void simplifyDefenseSegment(
+        List<double[]> points, int start, int end, double tolerance, boolean[] keep
+    ) {
+        if (end <= start + 1) {
+            return;
+        }
+        double ax = points.get(start)[0];
+        double ay = points.get(start)[1];
+        double bx = points.get(end)[0];
+        double by = points.get(end)[1];
+        double dx = bx - ax;
+        double dy = by - ay;
+        double lengthSqr = dx * dx + dy * dy;
+        double maxDistance = -1.0D;
+        int maxIndex = -1;
+        for (int i = start + 1; i < end; i++) {
+            double px = points.get(i)[0];
+            double py = points.get(i)[1];
+            double t = lengthSqr <= 0.0D ? 0.0D
+                : Math.max(0.0D, Math.min(1.0D, ((px - ax) * dx + (py - ay) * dy) / lengthSqr));
+            double qx = ax + dx * t;
+            double qy = ay + dy * t;
+            double distance = Math.hypot(px - qx, py - qy);
+            if (distance > maxDistance) {
+                maxDistance = distance;
+                maxIndex = i;
+            }
+        }
+        if (maxDistance > tolerance && maxIndex > start) {
+            keep[maxIndex] = true;
+            simplifyDefenseSegment(points, start, maxIndex, tolerance, keep);
+            simplifyDefenseSegment(points, maxIndex, end, tolerance, keep);
+        }
+    }
+
     private static double[] worldPointToScreen(MapViewport.View view, double x, double y, double z) {
         double u = Projection.u(x, z);
         double v = Projection.v(x, y, z);
         return new double[]{view.screenX(u, v), view.screenY(u, v)};
+    }
+
+    private static Drawing mapLine(
+        MapScreen screen, MapViewport.View view, int color, double[] start, double[] end
+    ) {
+        return new Drawing(
+            Drawing.Kind.STROKE, screen.dimension(), color,
+            new double[]{
+                mapU(view, start[0]), mapV(view, start[1]),
+                mapU(view, end[0]), mapV(view, end[1])
+            },
+            ""
+        );
+    }
+
+    private static void addWorldLine(
+        List<Drawing> lines, MapScreen screen, MapViewport.View view, int color,
+        double x1, double y1, double z1, double x2, double y2, double z2
+    ) {
+        double[] start = worldPointToScreen(view, x1, y1, z1);
+        double[] end = worldPointToScreen(view, x2, y2, z2);
+        lines.add(mapLine(screen, view, color, start, end));
+    }
+
+    private static List<double[]> representativeEntityPoints(
+        MapViewport.View view, List<GuardRef> refs, double destinationX, double destinationY
+    ) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level == null || refs == null || refs.isEmpty()) {
+            return List.of();
+        }
+        List<double[]> points = new ArrayList<>();
+        for (GuardRef ref : refs) {
+            for (var entity : minecraft.level.entitiesForRendering()) {
+                if (!(entity instanceof AbstractEntityCitizen citizen)) {
+                    continue;
+                }
+                ICitizenDataView data = citizen.getCitizenDataView();
+                if (data == null || data.getColonyId() != ref.colonyId() || data.getId() != ref.citizenId()) {
+                    continue;
+                }
+                points.add(worldPointToScreen(view, citizen.getX(), citizen.getY() + 0.8D, citizen.getZ()));
+                break;
+            }
+        }
+        if (points.size() <= 1) {
+            return points;
+        }
+        boolean[] used = new boolean[points.size()];
+        List<double[]> representatives = new ArrayList<>();
+        for (int i = 0; i < points.size(); i++) {
+            if (used[i]) {
+                continue;
+            }
+            List<Integer> cluster = new ArrayList<>();
+            List<Integer> queue = new ArrayList<>();
+            cluster.add(i);
+            queue.add(i);
+            used[i] = true;
+            for (int q = 0; q < queue.size(); q++) {
+                double[] point = points.get(queue.get(q));
+                for (int j = 0; j < points.size(); j++) {
+                    if (used[j]) {
+                        continue;
+                    }
+                    double[] other = points.get(j);
+                    if (Math.hypot(point[0] - other[0], point[1] - other[1]) <= 32.0D) {
+                        used[j] = true;
+                        cluster.add(j);
+                        queue.add(j);
+                    }
+                }
+            }
+            int best = cluster.get(0);
+            double bestDistance = Double.MAX_VALUE;
+            for (int index : cluster) {
+                double[] point = points.get(index);
+                double distance = Math.hypot(point[0] - destinationX, point[1] - destinationY);
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = index;
+                }
+            }
+            representatives.add(points.get(best));
+        }
+        return representatives;
+    }
+
+    private static void addEntityDestinationLines(
+        List<Drawing> lines, MapScreen screen, MapViewport.View view, List<GuardRef> refs,
+        BlockPos destination, int color
+    ) {
+        if (refs == null || refs.isEmpty()) {
+            return;
+        }
+        double[] dest = worldPointToScreen(view,
+            destination.getX() + 0.5D, destination.getY() + 0.5D, destination.getZ() + 0.5D);
+        for (double[] source : representativeEntityPoints(view, refs, dest[0], dest[1])) {
+            if (Math.hypot(source[0] - dest[0], source[1] - dest[1]) < 1.0D) {
+                continue;
+            }
+            lines.add(mapLine(screen, view, color, source, dest));
+        }
+    }
+
+    /** Diorama stroke overlay for route/patrol/defence lines and entity->next-destination links. */
+    private static void renderDeployLines(MapScreen screen, GuiGraphics graphics) {
+        if (mode != Mode.DEPLOY) {
+            return;
+        }
+        Minecraft minecraft = Minecraft.getInstance();
+        MapViewport.View view = screen.view();
+        if (minecraft.level == null || view == null) {
+            return;
+        }
+        List<Drawing> lines = new ArrayList<>();
+        final int moveColor = 0xFFFFD24D;
+        final int holdColor = 0xFFFF9A4D;
+        final int patrolColor = 0xFF54E0FF;
+        if (defenseDragActive && defenseDragPoints.size() >= 2) {
+            double[] previous = defenseDragPoints.get(0);
+            for (int i = 1; i < defenseDragPoints.size(); i++) {
+                double[] current = defenseDragPoints.get(i);
+                lines.add(mapLine(screen, view, holdColor, previous, current));
+                previous = current;
+            }
+        }
+        if (deployOrderMode == DeployOrderMode.MOVE) {
+            List<BlockPos> route = commonMoveRoute();
+            for (int i = 1; i < route.size(); i++) {
+                BlockPos a = route.get(i - 1);
+                BlockPos b = route.get(i);
+                addWorldLine(lines, screen, view, moveColor,
+                    a.getX() + 0.5D, a.getY() + 0.5D, a.getZ() + 0.5D,
+                    b.getX() + 0.5D, b.getY() + 0.5D, b.getZ() + 0.5D);
+            }
+            if (!route.isEmpty()) {
+                BlockPos next = commonNextMoveAnchor();
+                if (next == null) {
+                    next = route.get(0);
+                }
+                addEntityDestinationLines(lines, screen, view, collectSelectedGuardRefs(), next, moveColor);
+            }
+        } else if (deployOrderMode == DeployOrderMode.HOLD) {
+            List<RemoteDeployStateResponseMessage.BuildingState> states = selectedDeployStates();
+            if (states != null) {
+                Map<BlockPos, List<GuardRef>> refsByBuilding = collectGuardRefsByBuilding();
+                for (RemoteDeployStateResponseMessage.BuildingState state : states) {
+                    if (state.guardPos() == null) {
+                        continue;
+                    }
+                    List<GuardRef> refs = refsByBuilding.get(state.buildingPos());
+                    addEntityDestinationLines(lines, screen, view, refs, state.guardPos(), holdColor);
+                }
+            }
+            List<BlockPos> defense = commonDefenseLine();
+            for (int i = 1; i < defense.size(); i++) {
+                BlockPos a = defense.get(i - 1);
+                BlockPos b = defense.get(i);
+                addWorldLine(lines, screen, view, holdColor,
+                    a.getX() + 0.5D, a.getY() + 0.5D, a.getZ() + 0.5D,
+                    b.getX() + 0.5D, b.getY() + 0.5D, b.getZ() + 0.5D);
+            }
+        } else if (deployOrderMode == DeployOrderMode.PATROL) {
+            List<BlockPos> route = commonPatrolTargets();
+            if (route.size() >= 2) {
+                for (int i = 0; i < route.size(); i++) {
+                    BlockPos a = route.get(i);
+                    BlockPos b = route.get((i + 1) % route.size());
+                    addWorldLine(lines, screen, view, patrolColor,
+                        a.getX() + 0.5D, a.getY() + 0.5D, a.getZ() + 0.5D,
+                        b.getX() + 0.5D, b.getY() + 0.5D, b.getZ() + 0.5D);
+                }
+            }
+        }
+        if (!lines.isEmpty()) {
+            DRAWING_OVERLAY.draw(graphics, minecraft.font, view, lines, null, null, false);
+        }
     }
 
     private static void renderDeployMarkers(MapScreen screen, GuiGraphics graphics) {
@@ -2362,39 +2907,41 @@ public final class BuildPlanner {
         if (minecraft.level == null || view == null) {
             return;
         }
+        List<BlockPos> markers;
+        ResourceLocation texture;
         if (deployOrderMode == DeployOrderMode.PATROL) {
-            Set<BlockPos> patrolPoints = new LinkedHashSet<>();
-            for (MapIcon marker : selected.values()) {
-                if (marker.kind() != MapIcon.Kind.HUT) {
-                    continue;
-                }
-                IBuildingView building = IconLookup.building(marker);
-                if (building instanceof AbstractBuildingGuards.View guardView) {
-                    patrolPoints.addAll(guardView.getPatrolTargets());
+            markers = commonPatrolTargets();
+            texture = PATROL_MARKER;
+        } else if (deployOrderMode == DeployOrderMode.MOVE) {
+            markers = commonMoveRoute();
+            texture = TARGET_MARKER;
+        } else if (deployOrderMode == DeployOrderMode.HOLD) {
+            markers = new ArrayList<>(selectedGuardPosts());
+            if (markers.isEmpty()) {
+                List<RemoteDeployStateResponseMessage.BuildingState> states = selectedDeployStates();
+                if (states != null) {
+                    Set<BlockPos> anchors = new LinkedHashSet<>();
+                    for (RemoteDeployStateResponseMessage.BuildingState state : states) {
+                        if (state.holdAnchor() != null) {
+                            anchors.add(state.holdAnchor());
+                        }
+                    }
+                    markers = new ArrayList<>(anchors);
                 }
             }
-            if (patrolPoints.isEmpty()) {
-                return;
-            }
-            graphics.enableScissor(view.x(), view.y() + 16,
-                view.x() + view.width(), view.y() + view.height() - 14);
-            try {
-                for (BlockPos point : patrolPoints) {
-                    drawDeployMarker(graphics, view, point, PATROL_MARKER);
-                }
-            } finally {
-                graphics.disableScissor();
-            }
+            texture = GUARD_MARKER;
+        } else {
             return;
         }
-        if (activeGuardCommand == null || activeGuardCommand.mode() != deployOrderMode) {
+        if (markers.isEmpty()) {
             return;
         }
         graphics.enableScissor(view.x(), view.y() + 16,
             view.x() + view.width(), view.y() + view.height() - 14);
         try {
-            drawDeployMarker(graphics, view, activeGuardCommand.target(),
-                activeGuardCommand.mode() == DeployOrderMode.HOLD ? GUARD_MARKER : TARGET_MARKER);
+            for (BlockPos point : markers) {
+                drawDeployMarker(graphics, view, point, texture);
+            }
         } finally {
             graphics.disableScissor();
         }
@@ -2418,6 +2965,7 @@ public final class BuildPlanner {
         }
         ensurePendingUpgradesLoaded();
         long now = minecraft.level.getGameTime();
+        pollDeployState(minecraft, now);
         RECENT_ASSIGNMENTS.entrySet().removeIf(entry -> now - entry.getValue() > 300L);
         if (PENDING_UPGRADES.isEmpty()) {
             return;
@@ -2871,6 +3419,7 @@ public final class BuildPlanner {
             graphics.fill(x1 - 1, y0, x1, y1, rectangleColor);
         }
         renderBuilderGuide(screen, graphics);
+        renderDeployLines(screen, graphics);
         renderDeployMarkers(screen, graphics);
         return true;
     }
@@ -2999,20 +3548,19 @@ public final class BuildPlanner {
                     if (deployNotice != null) {
                         deployNotice = null;
                     }
-                    if (mode == Mode.DEPLOY) {
-                        MenuLayout deployLayout = menuLayout(screen, currentEntries());
-                        if (inside(deployLayout, mouseX, mouseY) && mouseY < deployLayout.rowsTop) {
-                            int tabIndex = topButtonIndex(deployLayout,
-                                DeployOrderMode.values().length, mouseX, mouseY);
-                            String tooltipKey = switch (tabIndex) {
-                                case 0 -> "coloniestrivia.deploy.tooltip.move";
-                                case 1 -> "coloniestrivia.deploy.tooltip.hold";
-                                case 2 -> "coloniestrivia.deploy.tooltip.patrol";
-                                default -> null;
-                            };
-                            if (tooltipKey != null) {
-                                screen.setTooltipForNextRenderPass(Component.translatable(tooltipKey));
-                            }
+                    if (mode == Mode.DEPLOY && mouseY < screen.height - 14
+                        && !overPlannerUi(screen, mouseX, mouseY)
+                        && !MapFilterButtons.isOver(screen, mouseX, mouseY)
+                        && !((MapScreenAccessor) (Object) screen)
+                            .coloniestrivia$overControls(mouseX, mouseY)) {
+                        String tooltipKey = switch (deployOrderMode) {
+                            case MOVE -> "coloniestrivia.deploy.tooltip.move";
+                            case HOLD -> "coloniestrivia.deploy.tooltip.hold";
+                            case PATROL -> "coloniestrivia.deploy.tooltip.patrol";
+                            default -> null;
+                        };
+                        if (tooltipKey != null) {
+                            screen.setTooltipForNextRenderPass(Component.translatable(tooltipKey));
                         }
                     }
                 }

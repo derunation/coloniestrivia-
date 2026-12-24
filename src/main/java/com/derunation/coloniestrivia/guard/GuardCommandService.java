@@ -1,15 +1,14 @@
 package com.derunation.coloniestrivia.guard;
 
+import com.derunation.coloniestrivia.mixin.GuardPatrolAccessor;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
 import com.minecolonies.api.colony.IColonyManager;
 import com.minecolonies.api.colony.buildings.IBuilding;
 import com.minecolonies.api.colony.jobs.IJob;
-import com.minecolonies.api.colony.jobs.ModJobs;
 import com.minecolonies.api.colony.permissions.Action;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import com.minecolonies.core.colony.buildings.AbstractBuildingGuards;
-import com.derunation.coloniestrivia.mixin.GuardPatrolAccessor;
 import com.minecolonies.core.colony.buildings.modules.settings.GuardPatrolModeSetting;
 import com.minecolonies.core.colony.buildings.modules.settings.GuardTaskSetting;
 import java.util.ArrayList;
@@ -22,20 +21,18 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.levelgen.Heightmap;
 
 /**
- * Server-side, transient RTS movement orders for MineColonies guards.
+ * Server-side RTS guard commands.
  *
- * <p>The guard AI mixin calls {@link #targetFor(AbstractEntityCitizen)} at the head of
- * {@code AbstractEntityAIGuard.decide}; a returned target overrides the normal guard/patrol
- * decision for that tick. Combat remains in MineColonies' own state machine. MOVE orders expire
- * ten seconds after all guards reach their slots (or after a 60 second safety timeout); HOLD
- * orders stay until replaced by a newer order or the server stops. Nothing is teleported.</p>
+ * MOVE uses a transient, per-guard waypoint queue (our AI decide mixin drives movement).
+ * HOLD writes the native MineColonies GUARD task and guard posts (persistent in building NBT).
+ * DEFENSE writes native GUARD posts distributed along a polyline with mixed grouping.
+ * PATROL writes native manual patrol targets or switches to native automatic patrol.
  */
 public final class GuardCommandService {
     public enum OrderMode {
@@ -43,13 +40,31 @@ public final class GuardCommandService {
         HOLD
     }
 
+    public record BuildingState(
+        BlockPos buildingPos,
+        List<BlockPos> moveWaypoints,
+        BlockPos nextMoveAnchor,
+        BlockPos holdAnchor,
+        List<BlockPos> defenseLine,
+        BlockPos guardPos
+    ) {
+    }
+
     private static final int ARRIVE_DISTANCE = 5;
-    private static final int MOVE_HOLD_TICKS = 200;
-    private static final int MOVE_MAX_TICKS = 1200;
+    private static final int ARRIVAL_SQR = ARRIVE_DISTANCE * ARRIVE_DISTANCE;
     private static final int SLOT_RADIUS = 8;
     private static final int MAX_BUILDINGS = 256;
+    private static final int MAX_DEFENSE_ANCHORS = 256;
+    private static final int WAYPOINT_WAIT_TICKS = 200;
+    private static final int FINAL_TIMEOUT_TICKS = 1200;
+    private static final int GROUP_MAX_TICKS = 6000;
+
+    /** Transient MOVE orders, one per guard. */
     private static final Map<GuardKey, OrderEntry> ORDERS = new HashMap<>();
-    private static final Map<BuildingKey, PatrolSnapshot> PATROL_SNAPSHOTS = new HashMap<>();
+    /** Last plain HOLD click centre per building (for displaying a shared hold anchor). */
+    private static final Map<BuildingKey, BlockPos> HOLD_ANCHORS = new HashMap<>();
+    /** Defence polyline assigned to each building (same for every building in a colony group). */
+    private static final Map<BuildingKey, List<BlockPos>> DEFENSE_LINES = new HashMap<>();
 
     private GuardCommandService() {
     }
@@ -63,44 +78,59 @@ public final class GuardCommandService {
     private record GuardInfo(ICitizenData citizen, ResourceLocation jobKey, BlockPos buildingPos) {
     }
 
-    private static final class PatrolSnapshot {
-        private final String task;
-        private final String patrolMode;
-        private final List<BlockPos> targets;
+    private static final class BuildingGuards {
+        private final BuildingKey key;
+        private final IColony colony;
+        private final AbstractBuildingGuards building;
+        private final List<GuardInfo> guards;
 
-        private PatrolSnapshot(String task, String patrolMode, List<BlockPos> targets) {
-            this.task = task;
-            this.patrolMode = patrolMode;
-            this.targets = List.copyOf(targets);
+        private BuildingGuards(BuildingKey key, IColony colony, AbstractBuildingGuards building, List<GuardInfo> guards) {
+            this.key = key;
+            this.colony = colony;
+            this.building = building;
+            this.guards = guards;
         }
     }
 
-    private static final class OrderGroup {
-        private final OrderMode mode;
-        private final long createdTick;
-        private final int expected;
-        private int arrived;
-        private long releaseAtTick = -1L;
+    private static final class WaypointState {
+        private final BlockPos anchor;
+        private final Map<GuardKey, BlockPos> slots;
+        private final Set<GuardKey> arrived = new HashSet<>();
+        private long firstArrivalTick = -1L;
+        private boolean released;
 
-        private OrderGroup(OrderMode mode, long createdTick, int expected) {
-            this.mode = mode;
+        private WaypointState(BlockPos anchor, Map<GuardKey, BlockPos> slots) {
+            this.anchor = anchor;
+            this.slots = slots;
+        }
+    }
+
+    private static final class MoveGroup {
+        private final List<WaypointState> waypoints = new ArrayList<>();
+        private final Set<GuardKey> members = new HashSet<>();
+        private final long createdTick;
+        private long finalWaitStart = -1L;
+
+        private MoveGroup(long createdTick) {
             this.createdTick = createdTick;
-            this.expected = expected;
         }
     }
 
     private static final class OrderEntry {
-        private final OrderGroup group;
-        private final BlockPos target;
-        private boolean arrived;
+        private final MoveGroup group;
+        private int index;
 
-        private OrderEntry(OrderGroup group, BlockPos target) {
+        private OrderEntry(MoveGroup group, int index) {
             this.group = group;
-            this.target = target;
+            this.index = index;
         }
     }
 
-    /** Called by the server-bound guard order packet. */
+    // ---------------------------------------------------------------------
+    // Public command entry points
+    // ---------------------------------------------------------------------
+
+    /** MOVE (replace route) or HOLD (native random-offset post). Kept for the existing packet. */
     public static void issue(
         ServerPlayer player, BlockPos requestedTarget, OrderMode mode, List<BlockPos> buildingPositions
     ) {
@@ -108,110 +138,570 @@ public final class GuardCommandService {
             || buildingPositions == null || buildingPositions.isEmpty()) {
             return;
         }
+        if (mode == OrderMode.HOLD) {
+            holdPoint(player, requestedTarget, buildingPositions);
+        } else {
+            issueMove(player, requestedTarget, buildingPositions, false);
+        }
+    }
+
+    /** MOVE: replace=true starts a new route, replace=false (CTRL+right-click) appends a waypoint. */
+    public static void issueMove(
+        ServerPlayer player, BlockPos requestedTarget, List<BlockPos> buildingPositions, boolean append
+    ) {
+        if (player == null || requestedTarget == null || buildingPositions == null || buildingPositions.isEmpty()) {
+            return;
+        }
         ServerLevel world = player.serverLevel();
         if (!world.hasChunk(requestedTarget.getX() >> 4, requestedTarget.getZ() >> 4)) {
             return;
         }
-        int groundY = world.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-            requestedTarget.getX(), requestedTarget.getZ());
-        BlockPos target = new BlockPos(requestedTarget.getX(), groundY, requestedTarget.getZ());
+        BlockPos target = surface(world, requestedTarget);
+        List<BuildingGuards> all = collectSelected(player, world, buildingPositions);
+        List<BuildingGuards> valid = new ArrayList<>();
+        for (BuildingGuards bg : all) {
+            if (bg.colony.isCoordInColony(world, target)) {
+                valid.add(bg);
+            }
+        }
+        if (valid.isEmpty()) {
+            return;
+        }
+        int total = totalGuards(valid);
+        if (total == 0) {
+            return;
+        }
+        Set<GuardKey> selectedKeys = guardKeys(valid);
+        if (append) {
+            MoveGroup common = null;
+            boolean shares = true;
+            for (GuardKey key : selectedKeys) {
+                OrderEntry entry = ORDERS.get(key);
+                if (entry == null || entry.group == null) {
+                    shares = false;
+                    break;
+                }
+                if (common == null) {
+                    common = entry.group;
+                } else if (common != entry.group) {
+                    shares = false;
+                    break;
+                }
+            }
+            if (shares && common != null && common.members.equals(selectedKeys)) {
+                common.waypoints.add(buildWaypoint(world, valid, target, total));
+                common.finalWaitStart = -1L;
+                return;
+            }
+        }
+        MoveGroup group = new MoveGroup(world.getGameTime());
+        group.waypoints.add(buildWaypoint(world, valid, target, total));
+        for (GuardKey key : selectedKeys) {
+            detachGuard(key);
+            group.members.add(key);
+            ORDERS.put(key, new OrderEntry(group, 0));
+        }
+    }
 
-        Map<Integer, IColony> colonies = new LinkedHashMap<>();
-        Map<Integer, List<GuardInfo>> guardsByColony = new LinkedHashMap<>();
-        Map<BuildingKey, AbstractBuildingGuards> buildingsByKey = new LinkedHashMap<>();
-        Map<BuildingKey, List<GuardInfo>> guardsByBuilding = new LinkedHashMap<>();
-        Set<BuildingKey> seenBuildings = new HashSet<>();
-        int inspected = 0;
-        for (BlockPos rawPos : buildingPositions) {
-            if (rawPos == null || ++inspected > MAX_BUILDINGS) {
+    /** HOLD: native GUARD mode with one offset post per building. Replaces any MOVE route. */
+    public static void holdPoint(ServerPlayer player, BlockPos requestedTarget, List<BlockPos> buildingPositions) {
+        if (player == null || requestedTarget == null || buildingPositions == null || buildingPositions.isEmpty()) {
+            return;
+        }
+        ServerLevel world = player.serverLevel();
+        if (!world.hasChunk(requestedTarget.getX() >> 4, requestedTarget.getZ() >> 4)) {
+            return;
+        }
+        BlockPos target = surface(world, requestedTarget);
+        List<BuildingGuards> all = collectSelected(player, world, buildingPositions);
+        List<BuildingGuards> valid = new ArrayList<>();
+        for (BuildingGuards bg : all) {
+            if (bg.colony.isCoordInColony(world, target)) {
+                valid.add(bg);
+            }
+        }
+        int total = totalGuards(valid);
+        if (total == 0) {
+            return;
+        }
+        Map<Integer, IColony> colonies = coloniesOf(valid);
+        for (BuildingGuards bg : valid) {
+            for (GuardInfo guard : bg.guards) {
+                detachGuard(key(bg.colony, guard));
+            }
+        }
+        Map<BuildingKey, BlockPos> allPosts = new LinkedHashMap<>();
+        for (Map.Entry<Integer, List<GuardInfo>> entry : guardsByColony(valid).entrySet()) {
+            IColony colony = colonies.get(entry.getKey());
+            if (colony == null) {
                 continue;
             }
-            BlockPos pos = rawPos.immutable();
+            List<GuardInfo> guards = sortedGuards(entry.getValue());
+            List<BlockPos> slots = buildSlots(world, colony, target, guards.size(), total);
+            Map<BuildingKey, BlockPos> postByBuilding = new LinkedHashMap<>();
+            for (int i = 0; i < guards.size(); i++) {
+                postByBuilding.putIfAbsent(
+                    new BuildingKey(colony.getID(), guards.get(i).buildingPos()), slots.get(i)
+                );
+            }
+            for (Map.Entry<BuildingKey, BlockPos> post : postByBuilding.entrySet()) {
+                AbstractBuildingGuards guardBuilding = buildingFor(valid, post.getKey());
+                if (guardBuilding == null) {
+                    continue;
+                }
+                guardBuilding.<GuardTaskSetting, String>getSetting(AbstractBuildingGuards.GUARD_TASK)
+                    .set(GuardTaskSetting.GUARD);
+                guardBuilding.setGuardPos(post.getValue());
+                guardBuilding.markDirty();
+                HOLD_ANCHORS.put(post.getKey(), target.immutable());
+                DEFENSE_LINES.remove(post.getKey());
+                allPosts.put(post.getKey(), post.getValue());
+            }
+        }
+        // #5: issue one transient MOVE assist immediately, so the guards do not wait for the native
+        // guardMovement 10% roll (expected ~50 s). The native GUARD task + guardPos remain the
+        // persistent state; after this assist reaches/finishes its 10 s wait the mixin releases them.
+        Set<GuardKey> guardKeys = new HashSet<>();
+        Map<GuardKey, BlockPos> assistSlots = new HashMap<>();
+        for (BuildingGuards bg : valid) {
+            BlockPos post = allPosts.get(bg.key);
+            if (post == null) {
+                continue;
+            }
+            for (GuardInfo guard : bg.guards) {
+                GuardKey guardKey = key(bg.colony, guard);
+                guardKeys.add(guardKey);
+                assistSlots.put(guardKey, post);
+            }
+        }
+        if (!guardKeys.isEmpty()) {
+            MoveGroup assist = new MoveGroup(world.getGameTime());
+            assist.members.addAll(guardKeys);
+            assist.waypoints.add(new WaypointState(target.immutable(), assistSlots));
+            for (GuardKey guardKey : guardKeys) {
+                ORDERS.put(guardKey, new OrderEntry(assist, 0));
+            }
+        }
+        nudgeAll(valid);
+    }
+
+    /** PATROL: clearAuto=true clears nodes and switches to native AUTO; false adds a manual node. */
+    public static void patrol(
+        ServerPlayer player, BlockPos requestedTarget, List<BlockPos> buildingPositions, boolean clearAuto
+    ) {
+        if (player == null || buildingPositions == null || buildingPositions.isEmpty()) {
+            return;
+        }
+        ServerLevel world = player.serverLevel();
+        List<BuildingGuards> all = collectSelected(player, world, buildingPositions);
+        if (all.isEmpty()) {
+            return;
+        }
+        if (clearAuto) {
+            for (BuildingGuards bg : all) {
+                bg.building.resetPatrolTargets();
+                bg.building.<GuardTaskSetting, String>getSetting(AbstractBuildingGuards.GUARD_TASK)
+                    .set(GuardTaskSetting.PATROL);
+                bg.building.<GuardPatrolModeSetting, String>getSetting(AbstractBuildingGuards.PATROL_MODE)
+                    .set(GuardPatrolModeSetting.AUTO);
+                bg.building.markDirty();
+                for (GuardInfo guard : bg.guards) {
+                    detachGuard(key(bg.colony, guard));
+                }
+                HOLD_ANCHORS.remove(bg.key);
+                DEFENSE_LINES.remove(bg.key);
+            }
+            nudgeAll(all);
+            return;
+        }
+        if (requestedTarget == null
+            || !world.hasChunk(requestedTarget.getX() >> 4, requestedTarget.getZ() >> 4)) {
+            return;
+        }
+        BlockPos target = surface(world, requestedTarget);
+        List<BuildingGuards> valid = new ArrayList<>();
+        for (BuildingGuards bg : all) {
+            if (bg.colony.isCoordInColony(world, target)) {
+                valid.add(bg);
+            }
+        }
+        if (valid.isEmpty()) {
+            return;
+        }
+        // The route is "displayed" when every selected building already shares the same non-empty route.
+        // If no nodes are displayed, start a fresh route (clear old ones); otherwise append.
+        List<BlockPos> common = null;
+        boolean append = true;
+        for (BuildingGuards bg : valid) {
+            List<BlockPos> targets = patrolTargets(bg.building);
+            if (targets.isEmpty()) {
+                append = false;
+                break;
+            }
+            if (common == null) {
+                common = targets;
+            } else if (!common.equals(targets)) {
+                append = false;
+                break;
+            }
+        }
+        for (BuildingGuards bg : valid) {
+            if (!append) {
+                bg.building.resetPatrolTargets();
+            }
+            bg.building.<GuardTaskSetting, String>getSetting(AbstractBuildingGuards.GUARD_TASK)
+                .set(GuardTaskSetting.PATROL);
+            bg.building.<GuardPatrolModeSetting, String>getSetting(AbstractBuildingGuards.PATROL_MODE)
+                .set(GuardPatrolModeSetting.MANUAL);
+            bg.building.addPatrolTarget(target);
+            bg.building.markDirty();
+            for (GuardInfo guard : bg.guards) {
+                detachGuard(key(bg.colony, guard));
+            }
+            HOLD_ANCHORS.remove(bg.key);
+            DEFENSE_LINES.remove(bg.key);
+        }
+        nudgeAll(valid);
+    }
+
+    /**
+     * DEFENCE LINE: multi-guard buildings each get their own node; the other (single-guard) buildings
+     * are split into one melee group and one ranged group, each occupying a node. Groups are ordered
+     * by their nearest point on the polyline and placed at the midpoints of equal-length sections.
+     * Inside single-guard groups, melee posts are biased away from the colony centre and ranged
+     * posts toward it. Native GUARD_TASK=GUARD and building-level guardPos are used.
+     */
+    public static void defenseLine(ServerPlayer player, List<BlockPos> rawAnchors, List<BlockPos> buildingPositions) {
+        if (player == null || rawAnchors == null || rawAnchors.isEmpty()
+            || buildingPositions == null || buildingPositions.isEmpty()) {
+            return;
+        }
+        ServerLevel world = player.serverLevel();
+        List<BuildingGuards> all = collectSelected(player, world, buildingPositions);
+        if (all.isEmpty()) {
+            return;
+        }
+        List<BlockPos> cleanRaw = new ArrayList<>();
+        int inspected = 0;
+        for (BlockPos anchor : rawAnchors) {
+            if (anchor == null || ++inspected > MAX_DEFENSE_ANCHORS) {
+                continue;
+            }
+            BlockPos immutable = anchor.immutable();
+            if (cleanRaw.isEmpty() || !cleanRaw.get(cleanRaw.size() - 1).equals(immutable)) {
+                cleanRaw.add(immutable);
+            }
+        }
+        if (cleanRaw.isEmpty()) {
+            return;
+        }
+        Map<Integer, IColony> colonies = coloniesOf(all);
+        Map<Integer, List<BuildingGuards>> buildingsByColony = new LinkedHashMap<>();
+        for (BuildingGuards bg : all) {
+            buildingsByColony.computeIfAbsent(bg.colony.getID(), ignored -> new ArrayList<>()).add(bg);
+        }
+        for (Map.Entry<Integer, List<BuildingGuards>> entry : buildingsByColony.entrySet()) {
+            IColony colony = colonies.get(entry.getKey());
+            if (colony == null) {
+                continue;
+            }
+            List<BlockPos> anchors = new ArrayList<>();
+            for (BlockPos raw : cleanRaw) {
+                // A drawn line can leave the territory; only anchors inside this colony are usable.
+                if (colony.isCoordInColony(world, raw)) {
+                    BlockPos grounded = surface(world, raw);
+                    anchors.add(grounded);
+                }
+            }
+            if (anchors.isEmpty()) {
+                continue;
+            }
+            assignDefenseForColony(world, colony, anchors, entry.getValue());
+        }
+        nudgeAll(all);
+    }
+
+    // ---------------------------------------------------------------------
+    // AI target lookup (MOVE only)
+    // ---------------------------------------------------------------------
+
+    /** Returns the next move target for the guard, or null to let native AI run. */
+    public static BlockPos targetFor(AbstractEntityCitizen worker) {
+        if (worker == null || worker.getCivilianData() == null) {
+            return null;
+        }
+        int colonyId;
+        int citizenId;
+        try {
+            colonyId = worker.getCivilianData().getColony().getID();
+            citizenId = worker.getCivilianID();
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+        GuardKey key = new GuardKey(colonyId, citizenId);
+        OrderEntry entry = ORDERS.get(key);
+        if (entry == null || entry.group == null) {
+            return null;
+        }
+        MoveGroup group = entry.group;
+        if (!group.members.contains(key)) {
+            ORDERS.remove(key);
+            return null;
+        }
+        if (!(worker.level() instanceof ServerLevel world)) {
+            return null;
+        }
+        long now = world.getGameTime();
+        if (now - group.createdTick > GROUP_MAX_TICKS) {
+            releaseGroup(group);
+            return null;
+        }
+        if (entry.index < 0 || entry.index >= group.waypoints.size()) {
+            entry.index = Math.max(0, group.waypoints.size() - 1);
+        }
+        while (entry.index < group.waypoints.size()) {
+            int index = entry.index;
+            WaypointState waypoint = group.waypoints.get(index);
+            BlockPos target = waypoint.slots.get(key);
+            if (target == null) {
+                ORDERS.remove(key);
+                return null;
+            }
+            if (!withinArrival(worker, target)) {
+                return target;
+            }
+            if (waypoint.arrived.add(key)) {
+                if (waypoint.firstArrivalTick < 0L) {
+                    waypoint.firstArrivalTick = now;
+                }
+            }
+            boolean isFinal = index == group.waypoints.size() - 1;
+            if (isFinal) {
+                if (waypoint.arrived.size() >= group.members.size()) {
+                    if (group.finalWaitStart < 0L) {
+                        group.finalWaitStart = now;
+                    }
+                    if (now - group.finalWaitStart >= WAYPOINT_WAIT_TICKS) {
+                        releaseGroup(group);
+                        return null;
+                    }
+                } else if (waypoint.firstArrivalTick >= 0L
+                    && now - waypoint.firstArrivalTick >= FINAL_TIMEOUT_TICKS) {
+                    releaseGroup(group);
+                    return null;
+                }
+                return target;
+            }
+            if (!waypoint.released) {
+                if (waypoint.arrived.size() >= group.members.size()) {
+                    waypoint.released = true;
+                } else if (waypoint.firstArrivalTick >= 0L
+                    && now - waypoint.firstArrivalTick >= WAYPOINT_WAIT_TICKS) {
+                    waypoint.released = true;
+                }
+            }
+            if (!waypoint.released) {
+                return target;
+            }
+            entry.index = index + 1;
+            if (entry.index >= group.waypoints.size()) {
+                ORDERS.remove(key);
+                return null;
+            }
+            // Return the next slot immediately; the next decide will negotiate its arrival gate.
+            return group.waypoints.get(entry.index).slots.get(key);
+        }
+        ORDERS.remove(key);
+        return null;
+    }
+
+    private static boolean withinArrival(AbstractEntityCitizen worker, BlockPos target) {
+        double dx = worker.getX() - (target.getX() + 0.5D);
+        double dz = worker.getZ() - (target.getZ() + 0.5D);
+        return dx * dx + dz * dz <= ARRIVAL_SQR;
+    }
+
+    private static void releaseGroup(MoveGroup group) {
+        ORDERS.entrySet().removeIf(entry -> entry.getValue().group == group);
+    }
+
+    private static void detachGuard(GuardKey key) {
+        OrderEntry old = ORDERS.remove(key);
+        if (old == null || old.group == null) {
+            return;
+        }
+        MoveGroup group = old.group;
+        group.members.remove(key);
+        for (WaypointState waypoint : group.waypoints) {
+            waypoint.slots.remove(key);
+            waypoint.arrived.remove(key);
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Read-only state for the client HUD/markers/lines
+    // ---------------------------------------------------------------------
+
+    public static List<BuildingState> displayStates(ServerPlayer player, List<BlockPos> buildingPositions) {
+        if (player == null || buildingPositions == null || buildingPositions.isEmpty()) {
+            return List.of();
+        }
+        ServerLevel world = player.serverLevel();
+        List<BuildingState> states = new ArrayList<>();
+        for (BuildingGuards bg : collectSelected(player, world, buildingPositions)) {
+            List<BlockPos> waypoints = List.of();
+            BlockPos nextAnchor = null;
+            MoveGroup common = null;
+            boolean sameGroup = !bg.guards.isEmpty();
+            int minIndex = Integer.MAX_VALUE;
+            for (GuardInfo guard : bg.guards) {
+                OrderEntry entry = ORDERS.get(key(bg.colony, guard));
+                if (entry == null || entry.group == null) {
+                    sameGroup = false;
+                    break;
+                }
+                if (common == null) {
+                    common = entry.group;
+                } else if (common != entry.group) {
+                    sameGroup = false;
+                    break;
+                }
+                minIndex = Math.min(minIndex, entry.index);
+            }
+            if (sameGroup && common != null) {
+                List<BlockPos> anchors = new ArrayList<>();
+                for (WaypointState waypoint : common.waypoints) {
+                    anchors.add(waypoint.anchor);
+                }
+                waypoints = List.copyOf(anchors);
+                if (minIndex >= 0 && minIndex < common.waypoints.size()) {
+                    nextAnchor = common.waypoints.get(minIndex).anchor;
+                }
+            }
+            boolean guarding;
+            try {
+                guarding = GuardTaskSetting.GUARD.equals(
+                    bg.building.<GuardTaskSetting, String>getSetting(AbstractBuildingGuards.GUARD_TASK).getValue()
+                );
+            } catch (RuntimeException ignored) {
+                guarding = false;
+            }
+            BlockPos guardPos = guarding
+                ? ((GuardPatrolAccessor) (Object) bg.building).coloniestrivia$getGuardPos() : null;
+            BlockPos holdAnchor = guarding ? HOLD_ANCHORS.get(bg.key) : null;
+            List<BlockPos> defense = guarding
+                ? DEFENSE_LINES.getOrDefault(bg.key, List.of()) : List.of();
+            states.add(new BuildingState(bg.key.pos(), waypoints, nextAnchor, holdAnchor,
+                List.copyOf(defense), guardPos));
+        }
+        return states;
+    }
+
+    // ---------------------------------------------------------------------
+    // Collection / validation helpers
+    // ---------------------------------------------------------------------
+
+    private static BlockPos surface(ServerLevel world, BlockPos pos) {
+        int y = world.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, pos.getX(), pos.getZ());
+        return new BlockPos(pos.getX(), y, pos.getZ());
+    }
+
+    private static List<BuildingGuards> collectSelected(
+        ServerPlayer player, ServerLevel world, List<BlockPos> buildingPositions
+    ) {
+        Map<BuildingKey, BuildingGuards> result = new LinkedHashMap<>();
+        int inspected = 0;
+        for (BlockPos raw : buildingPositions) {
+            if (raw == null || ++inspected > MAX_BUILDINGS) {
+                continue;
+            }
+            BlockPos pos = raw.immutable();
             IColony colony = IColonyManager.getInstance().getColonyByPosFromWorld(world, pos);
-            if (colony == null || !colony.isCoordInColony(world, target)
-                || !colony.getPermissions().hasPermission(player, Action.RALLY_GUARDS)) {
+            if (colony == null || !colony.getPermissions().hasPermission(player, Action.RALLY_GUARDS)) {
                 continue;
             }
             BuildingKey buildingKey = new BuildingKey(colony.getID(), pos);
-            if (!seenBuildings.add(buildingKey)) {
+            if (result.containsKey(buildingKey)) {
                 continue;
             }
             IBuilding building = colony.getServerBuildingManager().getBuilding(pos);
             if (!(building instanceof AbstractBuildingGuards guardBuilding)) {
                 continue;
             }
-            buildingsByKey.put(buildingKey, guardBuilding);
-            Set<Integer> seenCitizens = new HashSet<>();
-            for (ICitizenData citizen : building.getAllAssignedCitizen()) {
-                if (citizen == null || !seenCitizens.add(citizen.getId())) {
+            List<GuardInfo> guards = new ArrayList<>();
+            Set<Integer> seen = new HashSet<>();
+            for (ICitizenData citizen : guardBuilding.getAllAssignedCitizen()) {
+                if (citizen == null || !seen.add(citizen.getId())) {
                     continue;
                 }
                 IJob<?> job = citizen.getJob();
                 if (job == null || job.getJobRegistryEntry() == null) {
                     continue;
                 }
-                ResourceLocation key = job.getJobRegistryEntry().getKey();
-                if (guardRank(key) < 0) {
+                ResourceLocation jobKey = job.getJobRegistryEntry().getKey();
+                if (guardRank(jobKey) < 0) {
                     continue;
                 }
-                GuardInfo info = new GuardInfo(citizen, key, pos);
-                guardsByColony.computeIfAbsent(colony.getID(), ignored -> new ArrayList<>()).add(info);
-                guardsByBuilding.computeIfAbsent(buildingKey, ignored -> new ArrayList<>()).add(info);
-                colonies.putIfAbsent(colony.getID(), colony);
+                guards.add(new GuardInfo(citizen, jobKey, pos));
+            }
+            if (!guards.isEmpty()) {
+                result.put(buildingKey, new BuildingGuards(buildingKey, colony, guardBuilding, guards));
             }
         }
-        int total = guardsByColony.values().stream().mapToInt(List::size).sum();
-        if (total == 0) {
-            return;
-        }
+        return new ArrayList<>(result.values());
+    }
 
-        if (mode == OrderMode.HOLD) {
-            // Native guard mode: switch each building to GUARD and set its (single) guard post to
-            // the slot of its highest-priority guard. This is saved in building NBT and survives
-            // relogging; native walkToUnSafePos(..., 5) spreads multiple guards around the post.
-            for (Map.Entry<Integer, List<GuardInfo>> entry : guardsByColony.entrySet()) {
-                IColony colony = colonies.get(entry.getKey());
-                if (colony == null || entry.getValue().isEmpty()) {
-                    continue;
-                }
-                List<GuardInfo> guards = sortedGuards(entry.getValue());
-                List<BlockPos> slots = buildSlots(world, colony, target, guards.size(), total);
-                Map<BuildingKey, BlockPos> postByBuilding = new LinkedHashMap<>();
-                for (int i = 0; i < guards.size(); i++) {
-                    postByBuilding.putIfAbsent(
-                        new BuildingKey(colony.getID(), guards.get(i).buildingPos()), slots.get(i)
-                    );
-                }
-                for (Map.Entry<BuildingKey, BlockPos> post : postByBuilding.entrySet()) {
-                    AbstractBuildingGuards guardBuilding = buildingsByKey.get(post.getKey());
-                    if (guardBuilding == null) {
-                        continue;
-                    }
-                    guardBuilding.<GuardTaskSetting, String>getSetting(AbstractBuildingGuards.GUARD_TASK)
-                        .set(GuardTaskSetting.GUARD);
-                    guardBuilding.setGuardPos(post.getValue());
-                    guardBuilding.markDirty();
-                    removeOrdersForBuilding(post.getKey(), guardsByBuilding.get(post.getKey()));
-                    PATROL_SNAPSHOTS.remove(post.getKey());
-                }
-            }
-            return;
+    private static Map<Integer, IColony> coloniesOf(List<BuildingGuards> buildings) {
+        Map<Integer, IColony> map = new LinkedHashMap<>();
+        for (BuildingGuards bg : buildings) {
+            map.putIfAbsent(bg.colony.getID(), bg.colony);
         }
+        return map;
+    }
 
-        OrderGroup group = new OrderGroup(mode, world.getGameTime(), total);
-        for (Map.Entry<Integer, List<GuardInfo>> entry : guardsByColony.entrySet()) {
-            IColony colony = colonies.get(entry.getKey());
-            if (colony == null || entry.getValue().isEmpty()) {
-                continue;
-            }
-            List<GuardInfo> guards = sortedGuards(entry.getValue());
-            List<BlockPos> slots = buildSlots(world, colony, target, guards.size(), total);
-            for (int i = 0; i < guards.size(); i++) {
-                ICitizenData citizen = guards.get(i).citizen();
-                ORDERS.put(new GuardKey(colony.getID(), citizen.getId()),
-                    new OrderEntry(group, slots.get(i)));
+    private static Map<Integer, List<GuardInfo>> guardsByColony(List<BuildingGuards> buildings) {
+        Map<Integer, List<GuardInfo>> map = new LinkedHashMap<>();
+        for (BuildingGuards bg : buildings) {
+            map.computeIfAbsent(bg.colony.getID(), ignored -> new ArrayList<>()).addAll(bg.guards);
+        }
+        return map;
+    }
+
+    private static int totalGuards(List<BuildingGuards> buildings) {
+        int total = 0;
+        for (BuildingGuards bg : buildings) {
+            total += bg.guards.size();
+        }
+        return total;
+    }
+
+    private static Set<GuardKey> guardKeys(List<BuildingGuards> buildings) {
+        Set<GuardKey> keys = new HashSet<>();
+        for (BuildingGuards bg : buildings) {
+            for (GuardInfo guard : bg.guards) {
+                keys.add(key(bg.colony, guard));
             }
         }
+        return keys;
+    }
+
+    private static GuardKey key(IColony colony, GuardInfo guard) {
+        return new GuardKey(colony.getID(), guard.citizen.getId());
+    }
+
+    private static AbstractBuildingGuards buildingFor(List<BuildingGuards> buildings, BuildingKey key) {
+        for (BuildingGuards bg : buildings) {
+            if (bg.key.equals(key)) {
+                return bg.building;
+            }
+        }
+        return null;
+    }
+
+    private static List<BlockPos> patrolTargets(AbstractBuildingGuards building) {
+        List<BlockPos> targets =
+            ((GuardPatrolAccessor) (Object) building).coloniestrivia$getPatrolTargets();
+        return new ArrayList<>(targets);
     }
 
     private static List<GuardInfo> sortedGuards(List<GuardInfo> source) {
@@ -221,114 +711,58 @@ public final class GuardCommandService {
         return guards;
     }
 
-    private static void removeOrdersForBuilding(BuildingKey buildingKey, List<GuardInfo> guards) {
-        if (guards == null) {
-            return;
+    private static int guardRank(ResourceLocation key) {
+        if (key == null) {
+            return -1;
         }
-        for (GuardInfo guard : guards) {
-            ORDERS.remove(new GuardKey(buildingKey.colonyId(), guard.citizen().getId()));
-        }
+        return switch (key.getPath()) {
+            case "knight" -> 0;
+            case "huscarl" -> 1;
+            case "ranger" -> 2;
+            case "druid" -> 3;
+            case "marksman" -> 4;
+            case "cavalry" -> 5;
+            default -> -1;
+        };
     }
 
-    /**
-     * Native manual patrol integration. Shift+right-click adds a patrol node; Ctrl+right-click
-     * restores the snapshot taken on the first node of a patrol session. Uses
-     * AbstractBuildingGuards GUARD_TASK=PATROL, PATROL_MODE=MANUAL and patrolTargets exactly as
-     * the scepterguard item does; NBT persistence makes patrol routes survive relogging.
-     */
-    public static void patrol(
-        ServerPlayer player, BlockPos requestedTarget, List<BlockPos> buildingPositions, boolean cancel
+    /** True for melee single-guard classes: knight, huscarl, cavalry. */
+    private static boolean isMelee(ResourceLocation key) {
+        if (key == null) {
+            return false;
+        }
+        return switch (key.getPath()) {
+            case "knight", "huscarl", "cavalry" -> true;
+            default -> false;
+        };
+    }
+
+    private static WaypointState buildWaypoint(
+        ServerLevel world, List<BuildingGuards> buildings, BlockPos target, int total
     ) {
-        if (player == null || buildingPositions == null || buildingPositions.isEmpty()) {
-            return;
-        }
-        ServerLevel world = player.serverLevel();
-        BlockPos target = null;
-        if (!cancel) {
-            if (requestedTarget == null
-                || !world.hasChunk(requestedTarget.getX() >> 4, requestedTarget.getZ() >> 4)) {
-                return;
-            }
-            int y = world.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                requestedTarget.getX(), requestedTarget.getZ());
-            target = new BlockPos(requestedTarget.getX(), y, requestedTarget.getZ());
-        }
-        int inspected = 0;
-        Set<BuildingKey> seen = new HashSet<>();
-        for (BlockPos rawPos : buildingPositions) {
-            if (rawPos == null || ++inspected > MAX_BUILDINGS) {
+        Map<GuardKey, BlockPos> slots = new HashMap<>();
+        Map<Integer, IColony> colonies = coloniesOf(buildings);
+        for (Map.Entry<Integer, List<GuardInfo>> entry : guardsByColony(buildings).entrySet()) {
+            IColony colony = colonies.get(entry.getKey());
+            if (colony == null) {
                 continue;
             }
-            BlockPos pos = rawPos.immutable();
-            IColony colony = IColonyManager.getInstance().getColonyByPosFromWorld(world, pos);
-            if (colony == null || !colony.getPermissions().hasPermission(player, Action.RALLY_GUARDS)) {
-                continue;
-            }
-            if (!cancel && (target == null || !colony.isCoordInColony(world, target))) {
-                continue;
-            }
-            BuildingKey key = new BuildingKey(colony.getID(), pos);
-            if (!seen.add(key)) {
-                continue;
-            }
-            IBuilding building = colony.getServerBuildingManager().getBuilding(pos);
-            if (!(building instanceof AbstractBuildingGuards guardBuilding)) {
-                continue;
-            }
-            if (cancel) {
-                PatrolSnapshot snapshot = PATROL_SNAPSHOTS.remove(key);
-                if (snapshot != null) {
-                    guardBuilding.<GuardTaskSetting, String>getSetting(AbstractBuildingGuards.GUARD_TASK).set(snapshot.task);
-                    guardBuilding.<GuardPatrolModeSetting, String>getSetting(AbstractBuildingGuards.PATROL_MODE).set(snapshot.patrolMode);
-                    guardBuilding.resetPatrolTargets();
-                    for (BlockPos previous : snapshot.targets) {
-                        guardBuilding.addPatrolTarget(previous);
-                    }
-                } else {
-                    guardBuilding.resetPatrolTargets();
-                    guardBuilding.<GuardTaskSetting, String>getSetting(AbstractBuildingGuards.GUARD_TASK)
-                        .set(GuardTaskSetting.GUARD);
-                }
-                guardBuilding.markDirty();
-                // Stop any transient MOVE override on this building's guards.
-                for (ICitizenData citizen : guardBuilding.getAllAssignedCitizen()) {
-                    ORDERS.remove(new GuardKey(colony.getID(), citizen.getId()));
-                }
-                continue;
-            }
-            if (!PATROL_SNAPSHOTS.containsKey(key)) {
-                String task = guardBuilding.<GuardTaskSetting, String>getSetting(AbstractBuildingGuards.GUARD_TASK).getValue();
-                String patrolMode = guardBuilding.<GuardPatrolModeSetting, String>getSetting(AbstractBuildingGuards.PATROL_MODE).getValue();
-                List<BlockPos> previousTargets =
-                    ((GuardPatrolAccessor) (Object) guardBuilding).coloniestrivia$getPatrolTargets();
-                PATROL_SNAPSHOTS.put(key, new PatrolSnapshot(task, patrolMode, previousTargets));
-                guardBuilding.resetPatrolTargets();
-            }
-            guardBuilding.<GuardTaskSetting, String>getSetting(AbstractBuildingGuards.GUARD_TASK)
-                .set(GuardTaskSetting.PATROL);
-            guardBuilding.<GuardPatrolModeSetting, String>getSetting(AbstractBuildingGuards.PATROL_MODE)
-                .set(GuardPatrolModeSetting.MANUAL);
-            guardBuilding.addPatrolTarget(target);
-            guardBuilding.markDirty();
-            for (ICitizenData citizen : guardBuilding.getAllAssignedCitizen()) {
-                ORDERS.remove(new GuardKey(colony.getID(), citizen.getId()));
+            List<GuardInfo> guards = sortedGuards(entry.getValue());
+            List<BlockPos> generated = buildSlots(world, colony, target, guards.size(), total);
+            for (int i = 0; i < guards.size(); i++) {
+                slots.put(new GuardKey(colony.getID(), guards.get(i).citizen().getId()), generated.get(i));
             }
         }
+        return new WaypointState(target.immutable(), slots);
     }
 
-    /**
-     * Slot generation: random offsets in an 8-block radius, sorted by distance from the colony
-     * centre descending. The guard list is sorted knight -> huscarl -> ranger -> druid -> marksman
-     * (cavalry last), so melee guards take the outermost slots and marksmen the innermost.
-     */
+    /** Build distinct random slots; radius scales with command size; out-of-colony slots are pulled inward. */
     private static List<BlockPos> buildSlots(
         ServerLevel world, IColony colony, BlockPos target, int count, int totalCommandSize
     ) {
         List<BlockPos> slots = new ArrayList<>(count);
         Set<Long> used = new HashSet<>();
         Random random = new Random(world.getRandom().nextLong());
-        // 40 guards -> radius 8 (the previous tuning); one guard -> zero offset. Area grows with
-        // the command size so random slots keep roughly the same density.
         int radius = totalCommandSize <= 1
             ? 0
             : Math.max(1, (int) Math.round(SLOT_RADIUS * Math.sqrt(totalCommandSize / 40.0D)));
@@ -340,8 +774,6 @@ public final class GuardCommandService {
                 continue;
             }
             BlockPos candidate = target.offset(dx, 0, dz);
-            // Command legality is checked at the clicked centre only. Offsets that leave the
-            // colony are corrected by pulling them toward the centre while preserving direction.
             double scale = 1.0D;
             if (!colony.isCoordInColony(world, candidate)) {
                 while (scale > 0.01D && !colony.isCoordInColony(world, candidate)) {
@@ -354,109 +786,259 @@ public final class GuardCommandService {
                     candidate = target;
                 }
             }
-            long key = ((long) candidate.getX() << 32) ^ (candidate.getZ() & 0xFFFFFFFFL);
-            if (!used.add(key)) {
-                continue;
+            long packed = BlockPos.asLong(candidate.getX(), 0, candidate.getZ());
+            if (used.add(packed)) {
+                slots.add(candidate.immutable());
             }
-            int y = world.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, candidate.getX(), candidate.getZ());
-            slots.add(new BlockPos(candidate.getX(), y, candidate.getZ()));
         }
         while (slots.size() < count) {
             slots.add(target);
         }
-        BlockPos centre = colony.getCenter();
-        slots.sort(Comparator.comparingLong((BlockPos pos) -> distanceSq(pos, centre)).reversed());
+        slots.sort(Comparator
+            .comparingDouble((BlockPos pos) -> pos.distSqr(colony.getCenter())).reversed());
         return slots;
     }
 
-    private static long distanceSq(BlockPos pos, BlockPos centre) {
-        long dx = pos.getX() - centre.getX();
-        long dz = pos.getZ() - centre.getZ();
-        return dx * dx + dz * dz;
-    }
+    // ---------------------------------------------------------------------
+    // Defence line assignment
+    // ---------------------------------------------------------------------
 
-    /** -1 means "not a guard job"; lower ranks get farther slots. */
-    private static int guardRank(ResourceLocation key) {
-        if (ModJobs.KNIGHT_ID.equals(key)) {
-            return 0;
-        }
-        if (ModJobs.HUSCARL_ID.equals(key)) {
-            return 1;
-        }
-        if (ModJobs.ARCHER_ID.equals(key)) {
-            return 2;
-        }
-        if (ModJobs.DRUID_ID.equals(key)) {
-            return 3;
-        }
-        if (ModJobs.MARKSMAN_ID.equals(key)) {
-            return 4;
-        }
-        if (ModJobs.CAVALRY_ID.equals(key)) {
-            return 5;
-        }
-        return -1;
-    }
-
-    /**
-     * Called from the guard AI mixin on the server. A non-null result means the normal
-     * guard/patrol/follow decision is temporarily overridden for this guard.
-     */
-    public static BlockPos targetFor(AbstractEntityCitizen worker) {
-        if (worker == null || worker.isDeadOrDying() || worker.getCivilianData() == null
-            || worker.getCivilianData().getColony() == null) {
-            return null;
-        }
-        int colonyId = worker.getCivilianData().getColony().getID();
-        GuardKey key = new GuardKey(colonyId, worker.getCivilianID());
-        OrderEntry entry = ORDERS.get(key);
-        if (entry == null) {
-            return null;
-        }
-        if (!(worker.level() instanceof ServerLevel world)) {
-            return null;
-        }
-        long now = world.getGameTime();
-        OrderGroup group = entry.group;
-        if (group.mode == OrderMode.HOLD) {
-            return entry.target;
-        }
-        if (group.releaseAtTick > 0L) {
-            if (now >= group.releaseAtTick) {
-                releaseGroup(group);
-                return null;
-            }
-            return entry.target;
-        }
-        if (now - group.createdTick > MOVE_MAX_TICKS) {
-            releaseGroup(group);
-            return null;
-        }
-        if (!entry.arrived) {
-            int dx = worker.getBlockX() - entry.target.getX();
-            int dz = worker.getBlockZ() - entry.target.getZ();
-            if (dx * dx + dz * dz <= ARRIVE_DISTANCE * ARRIVE_DISTANCE) {
-                entry.arrived = true;
-                group.arrived++;
-                if (group.arrived >= group.expected) {
-                    group.releaseAtTick = now + MOVE_HOLD_TICKS;
+    private static void assignDefenseForColony(
+        ServerLevel world, IColony colony, List<BlockPos> anchors, List<BuildingGuards> buildings
+    ) {
+        List<DefenseGroup> groups = new ArrayList<>();
+        List<BuildingGuards> meleeSingles = new ArrayList<>();
+        List<BuildingGuards> rangedSingles = new ArrayList<>();
+        for (BuildingGuards bg : buildings) {
+            if (bg.guards.size() > 1) {
+                DefenseGroup group = new DefenseGroup(false);
+                group.members.add(bg);
+                groups.add(group);
+            } else if (bg.guards.size() == 1) {
+                if (isMelee(bg.guards.get(0).jobKey())) {
+                    meleeSingles.add(bg);
+                } else {
+                    rangedSingles.add(bg);
                 }
             }
         }
-        return entry.target;
+        if (!meleeSingles.isEmpty()) {
+            DefenseGroup group = new DefenseGroup(true);
+            group.members.addAll(meleeSingles);
+            groups.add(group);
+        }
+        if (!rangedSingles.isEmpty()) {
+            DefenseGroup group = new DefenseGroup(false);
+            group.members.addAll(rangedSingles);
+            groups.add(group);
+        }
+        if (groups.isEmpty()) {
+            return;
+        }
+        Polyline line = new Polyline(anchors);
+        for (DefenseGroup group : groups) {
+            group.centerFraction = groupCenterFraction(group, line);
+        }
+        groups.sort(Comparator.comparingDouble(group -> group.centerFraction));
+        int groupCount = groups.size();
+        for (int gi = 0; gi < groupCount; gi++) {
+            DefenseGroup group = groups.get(gi);
+            double fraction = (gi + 0.5D) / groupCount;
+            double[] nodeXZ = line.at(fraction);
+            BlockPos node = new BlockPos((int) Math.round(nodeXZ[0]), 0, (int) Math.round(nodeXZ[1]));
+            node = surface(world, node);
+            node = correctInside(colony, world, node, anchors.get(0));
+            double awayX = node.getX() - colony.getCenter().getX();
+            double awayZ = node.getZ() - colony.getCenter().getZ();
+            double length = Math.sqrt(awayX * awayX + awayZ * awayZ);
+            if (length < 1.0E-4D) {
+                awayX = 0.0D;
+                awayZ = 1.0D;
+                length = 1.0D;
+            }
+            awayX /= length;
+            awayZ /= length;
+            double perpX = -awayZ;
+            double perpZ = awayX;
+
+            if (group.members.size() == 1 && group.members.get(0).guards.size() > 1) {
+                BuildingGuards bg = group.members.get(0);
+                applyGuardPost(world, colony, bg, node, anchors);
+                continue;
+            }
+            // Single-guard groups: sort by class priority inside the category, then spread rows
+            // around the node. Melee rows move away from the colony centre; ranged rows toward it.
+            List<BuildingGuards> members = new ArrayList<>(group.members);
+            members.sort(Comparator
+                .comparingInt((BuildingGuards bg) -> guardRank(bg.guards.get(0).jobKey()))
+                .thenComparing(bg -> bg.guards.get(0).citizen().getName()));
+            for (int j = 0; j < members.size(); j++) {
+                int row = j / 3;
+                int column = j % 3;
+                double radial = 2.0D + row * 2.0D;
+                double lateral = (column - 1) * 2.5D;
+                double sign = group.melee ? 1.0D : -1.0D;
+                double x = node.getX() + 0.5D + awayX * radial * sign + perpX * lateral;
+                double z = node.getZ() + 0.5D + awayZ * radial * sign + perpZ * lateral;
+                BlockPos post = new BlockPos((int) Math.floor(x), 0, (int) Math.floor(z));
+                post = surface(world, post);
+                post = correctInside(colony, world, post, node);
+                applyGuardPost(world, colony, members.get(j), post, anchors);
+            }
+        }
     }
 
-    private static void releaseGroup(OrderGroup group) {
-        ORDERS.values().removeIf(entry -> entry.group == group);
+    private static final class DefenseGroup {
+        private final boolean melee;
+        private final List<BuildingGuards> members = new ArrayList<>();
+        private double centerFraction;
+
+        private DefenseGroup(boolean melee) {
+            this.melee = melee;
+        }
     }
 
-    private static void message(ServerPlayer player, String key, Object... args) {
-        player.displayClientMessage(Component.translatable(key, args), true);
+    private static void applyGuardPost(
+        ServerLevel world, IColony colony, BuildingGuards bg, BlockPos post, List<BlockPos> anchors
+    ) {
+        bg.building.<GuardTaskSetting, String>getSetting(AbstractBuildingGuards.GUARD_TASK)
+            .set(GuardTaskSetting.GUARD);
+        bg.building.setGuardPos(post.immutable());
+        bg.building.markDirty();
+        HOLD_ANCHORS.remove(bg.key);
+        DEFENSE_LINES.put(bg.key, List.copyOf(anchors));
+        for (GuardInfo guard : bg.guards) {
+            detachGuard(key(colony, guard));
+        }
     }
 
-    /** Server stop: guards must not keep stale orders in memory for the next world. */
+    private static double groupCenterFraction(DefenseGroup group, Polyline line) {
+        double sum = 0.0D;
+        int count = 0;
+        for (BuildingGuards bg : group.members) {
+            BlockPos center = bg.building.getID();
+            sum += line.nearestFraction(center.getX() + 0.5D, center.getZ() + 0.5D);
+            count++;
+        }
+        return count == 0 ? 0.0D : sum / count;
+    }
+
+    private static BlockPos correctInside(IColony colony, ServerLevel world, BlockPos candidate, BlockPos fallback) {
+        if (colony.isCoordInColony(world, candidate)) {
+            return candidate;
+        }
+        double dx = candidate.getX() - fallback.getX();
+        double dz = candidate.getZ() - fallback.getZ();
+        double scale = 1.0D;
+        BlockPos corrected = candidate;
+        while (scale > 0.01D) {
+            scale *= 0.75D;
+            corrected = surface(world, fallback.offset(
+                (int) Math.round(dx * scale), 0, (int) Math.round(dz * scale)
+            ));
+            if (colony.isCoordInColony(world, corrected)) {
+                return corrected;
+            }
+        }
+        return fallback;
+    }
+
+    private static final class Polyline {
+        private final List<BlockPos> points;
+        private final double[] cumulative;
+        private final double total;
+
+        private Polyline(List<BlockPos> points) {
+            this.points = points;
+            this.cumulative = new double[points.size()];
+            double sum = 0.0D;
+            for (int i = 1; i < points.size(); i++) {
+                BlockPos a = points.get(i - 1);
+                BlockPos b = points.get(i);
+                sum += Math.hypot(b.getX() - a.getX(), b.getZ() - a.getZ());
+                cumulative[i] = sum;
+            }
+            this.total = sum;
+        }
+
+        private double[] at(double fraction) {
+            if (points.size() == 1 || total <= 0.0D) {
+                BlockPos only = points.get(0);
+                return new double[]{only.getX() + 0.5D, only.getZ() + 0.5D};
+            }
+            double distance = Math.max(0.0D, Math.min(1.0D, fraction)) * total;
+            for (int i = 1; i < points.size(); i++) {
+                if (distance <= cumulative[i] || i == points.size() - 1) {
+                    double segment = cumulative[i] - cumulative[i - 1];
+                    double t = segment <= 0.0D ? 0.0D : (distance - cumulative[i - 1]) / segment;
+                    t = Math.max(0.0D, Math.min(1.0D, t));
+                    BlockPos a = points.get(i - 1);
+                    BlockPos b = points.get(i);
+                    return new double[]{
+                        a.getX() + 0.5D + (b.getX() - a.getX()) * t,
+                        a.getZ() + 0.5D + (b.getZ() - a.getZ()) * t
+                    };
+                }
+            }
+            BlockPos last = points.get(points.size() - 1);
+            return new double[]{last.getX() + 0.5D, last.getZ() + 0.5D};
+        }
+
+        private double nearestFraction(double x, double z) {
+            if (points.size() == 1 || total <= 0.0D) {
+                return 0.0D;
+            }
+            double bestDistance = Double.MAX_VALUE;
+            double bestArc = 0.0D;
+            for (int i = 1; i < points.size(); i++) {
+                BlockPos a = points.get(i - 1);
+                BlockPos b = points.get(i);
+                double ax = a.getX() + 0.5D;
+                double az = a.getZ() + 0.5D;
+                double bx = b.getX() + 0.5D;
+                double bz = b.getZ() + 0.5D;
+                double vx = bx - ax;
+                double vz = bz - az;
+                double lengthSqr = vx * vx + vz * vz;
+                double t = lengthSqr <= 0.0D ? 0.0D : ((x - ax) * vx + (z - az) * vz) / lengthSqr;
+                t = Math.max(0.0D, Math.min(1.0D, t));
+                double px = ax + vx * t;
+                double pz = az + vz * t;
+                double dist = (px - x) * (px - x) + (pz - z) * (pz - z);
+                if (dist < bestDistance) {
+                    bestDistance = dist;
+                    double seg = cumulative[i] - cumulative[i - 1];
+                    bestArc = cumulative[i - 1] + seg * t;
+                }
+            }
+            return bestArc / total;
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Command response nudge: ask native guard AI to re-evaluate soon.
+    // The native guardMovement still has its own 10% roll each decide; this
+    // only avoids waiting for an unrelated state transition first.
+    // ---------------------------------------------------------------------
+
+    private static void nudgeAll(List<BuildingGuards> buildings) {
+        for (BuildingGuards bg : buildings) {
+            for (GuardInfo guard : bg.guards) {
+                try {
+                    if (guard.citizen().getEntity().isPresent()) {
+                        AbstractEntityCitizen worker = guard.citizen().getEntity().get();
+                        worker.getNavigation().stop();
+                    }
+                } catch (RuntimeException ignored) {
+                    // Best-effort only; never let a guard entity lookup fail a command.
+                }
+            }
+        }
+    }
+
     public static void clearAll() {
         ORDERS.clear();
-        PATROL_SNAPSHOTS.clear();
+        HOLD_ANCHORS.clear();
+        DEFENSE_LINES.clear();
     }
 }
