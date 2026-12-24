@@ -23,6 +23,7 @@ import com.minecolonies.api.colony.jobs.ModJobs;
 import com.minecolonies.api.colony.workorders.IWorkOrderView;
 import com.minecolonies.api.colony.workorders.WorkOrderType;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
+import com.minecolonies.api.entity.citizen.Skill;
 import com.minecolonies.api.entity.mobs.AbstractEntityMinecoloniesRaider;
 import com.minecolonies.api.util.Utils;
 import com.minecolonies.api.util.MessageUtils;
@@ -36,6 +37,7 @@ import com.minecolonies.core.network.messages.server.colony.building.BuildReques
 import com.minecolonies.core.network.messages.server.colony.building.home.AssignUnassignMessage;
 import com.minecolonies.core.colony.buildings.moduleviews.CombinedHiringLimitModuleView;
 import com.minecolonies.core.colony.buildings.moduleviews.SettingsModuleView;
+import com.minecolonies.core.colony.buildings.moduleviews.WorkerBuildingModuleView;
 import com.minecolonies.core.colony.buildings.views.LivingBuildingView;
 import com.minecolonies.core.colony.buildingextensions.PlantationField;
 import com.derunation.coloniestrivia.network.RemoteDecorationsResponseMessage;
@@ -69,6 +71,7 @@ import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
@@ -234,8 +237,14 @@ public final class BuildPlanner {
 
     private record BuilderChoice(
         int colonyId, int citizenId, BlockPos hutPos, Component name, boolean builder, boolean draggable,
-        int sortRank
+        int sortRank, String groupLabelKey
     ) {
+    }
+
+    private record BuilderMenuRow(int builderIndex, Component groupTitle) {
+        private boolean isHeader() {
+            return this.builderIndex < 0;
+        }
     }
 
     private record BuilderLayout(
@@ -245,6 +254,9 @@ public final class BuildPlanner {
     }
 
     private record HiringOption(IAssignmentModuleView module, Component label) {
+    }
+
+    private record DragLine(String text, int color) {
     }
 
     private record HiringPopup(BuilderChoice citizen, List<HiringOption> options, double anchorX, double anchorY) {
@@ -891,6 +903,9 @@ public final class BuildPlanner {
                 continue;
             }
             for (ICitizenDataView citizen : colony.getCitizens().values()) {
+                if (mode == Mode.HIRE && citizen.isChild()) {
+                    continue;
+                }
                 IJobView job = citizen.getJobView();
                 ResourceLocation jobKey = job == null || job.getEntry() == null ? null : job.getEntry().getKey();
                 if (mode == Mode.HIRE) {
@@ -910,16 +925,26 @@ public final class BuildPlanner {
                         : ModJobs.STUDENT_ID.equals(jobKey) ? 1
                             : ModJobs.KNIGHT_TRAINING_ID.equals(jobKey) ? 2 : 3;
                     result.add(new BuilderChoice(
-                        colony.getID(), citizen.getId(), null,
-                        labeled(labelKey, citizen.getName()), false, true, hireRank
+                        colony.getID(), citizen.getId(), citizen.getWorkBuilding(),
+                        Component.literal(citizen.getName()), true, true, hireRank, labelKey
                     ));
                 } else if (mode == Mode.HOUSING) {
-                    if (citizen.getHomeBuilding() != null) {
+                    BlockPos home = citizen.getHomeBuilding();
+                    BlockPos work = citizen.getWorkBuilding();
+                    String groupKey;
+                    int housingRank;
+                    if (home == null) {
+                        groupKey = "coloniestrivia.citizen.homeless";
+                        housingRank = 0;
+                    } else if (work != null && Math.sqrt(home.distSqr(work)) > 80.0D) {
+                        groupKey = "coloniestrivia.citizen.long_commute";
+                        housingRank = 1;
+                    } else {
                         continue;
                     }
                     result.add(new BuilderChoice(
-                        colony.getID(), citizen.getId(), null,
-                        labeled("coloniestrivia.citizen.homeless", citizen.getName()), false, true, 0
+                        colony.getID(), citizen.getId(), work,
+                        Component.literal(citizen.getName()), true, true, housingRank, groupKey
                     ));
                 } else if (mode == Mode.UPGRADE || mode == Mode.REPAIR) {
                     if (!ModJobs.BUILDER_ID.equals(jobKey)) {
@@ -934,22 +959,18 @@ public final class BuildPlanner {
                     int builderRank = queueLength == 0 ? 0 : queueLength < 5 ? 1 : 2;
                     result.add(new BuilderChoice(
                         colony.getID(), citizen.getId(), citizen.getWorkBuilding(),
-                        labeled(statusKey, citizen.getName()), true, true, builderRank
+                        Component.literal(citizen.getName()), true, true, builderRank, statusKey
                     ));
                 }
             }
         }
-        if (mode == Mode.UPGRADE || mode == Mode.REPAIR || mode == Mode.HIRE) {
+        if (mode == Mode.UPGRADE || mode == Mode.REPAIR || mode == Mode.HIRE || mode == Mode.HOUSING) {
             result.sort(Comparator.comparingInt(BuilderChoice::sortRank)
                 .thenComparing(choice -> choice.name().getString(), String.CASE_INSENSITIVE_ORDER)
                 .thenComparingInt(BuilderChoice::colonyId)
                 .thenComparingInt(BuilderChoice::citizenId));
         }
         return result;
-    }
-
-    private static Component labeled(String labelKey, String name) {
-        return Component.translatable(labelKey).append(Component.literal("·" + name));
     }
 
     private static int builderQueueLength(IColonyView colony, BlockPos builderHut) {
@@ -995,9 +1016,9 @@ public final class BuildPlanner {
                 }
                 String key = colony.getID() + ":" + citizenId;
                 result.putIfAbsent(key, new BuilderChoice(
-                    colony.getID(), citizenId, null,
-                    labeled("coloniestrivia.job." + jobKey.getPath(), citizen.getName()), false, false,
-                    guardJobSortRank(jobKey)
+                    colony.getID(), citizenId, building.getID().immutable(),
+                    Component.literal(citizen.getName()), true, false,
+                    guardJobSortRank(jobKey), "coloniestrivia.job." + jobKey.getPath()
                 ));
             }
         }
@@ -1049,17 +1070,42 @@ public final class BuildPlanner {
         };
     }
 
+    private static List<BuilderMenuRow> builderMenuRows(List<BuilderChoice> builders) {
+        List<BuilderMenuRow> rows = new ArrayList<>();
+        String currentGroup = null;
+        for (int i = 0; i < builders.size(); i++) {
+            BuilderChoice builder = builders.get(i);
+            if (!builder.groupLabelKey().equals(currentGroup)) {
+                currentGroup = builder.groupLabelKey();
+                rows.add(new BuilderMenuRow(-1, Component.translatable(currentGroup)));
+            }
+            rows.add(new BuilderMenuRow(i, null));
+        }
+        return rows;
+    }
+
+    private static int builderTotalRows(List<BuilderChoice> builders) {
+        return builders.isEmpty() ? 1 : builderMenuRows(builders).size();
+    }
+
     private static BuilderLayout builderLayout(MapScreen screen, List<BuilderChoice> builders) {
         Font font = Minecraft.getInstance().font;
         int titleWidth = font.width(leftMenuTitle());
         int width = Math.max(108, titleWidth + PADDING * 2 + 4 + BUILDER_COLLAPSE_SIZE);
+        List<BuilderMenuRow> menuRows = builderMenuRows(builders);
         for (BuilderChoice builder : builders) {
             width = Math.max(width, Math.min(220, font.width(builder.name()) + PADDING * 2 + 6));
         }
+        for (BuilderMenuRow row : menuRows) {
+            if (row.isHeader()) {
+                width = Math.max(width, Math.min(220, font.width(row.groupTitle()) + PADDING * 2 + 10));
+            }
+        }
         int available = screen.height - PANEL_TOP - 16 - PADDING * 2 - BUILDER_TITLE_HEIGHT;
         int maxRows = Math.max(1, available / BUILDER_ROW_HEIGHT);
-        boolean scrollable = builders.size() > maxRows;
-        int visibleRows = Math.max(1, Math.min(maxRows, builders.size()));
+        int totalRows = builders.isEmpty() ? 1 : menuRows.size();
+        boolean scrollable = totalRows > maxRows;
+        int visibleRows = Math.max(1, Math.min(maxRows, totalRows));
         int scrollbarSpace = scrollable ? SCROLLBAR_GAP + SCROLLBAR_WIDTH + 2 : 0;
         width += scrollbarSpace;
         int rowsTop = PANEL_TOP + PADDING + BUILDER_TITLE_HEIGHT;
@@ -1114,11 +1160,15 @@ public final class BuildPlanner {
             return -1;
         }
         int index = builderScrollOffset + row;
-        return index < builders.size() ? index : -1;
+        List<BuilderMenuRow> rows = builderMenuRows(builders);
+        if (index < 0 || index >= rows.size()) {
+            return -1;
+        }
+        return rows.get(index).builderIndex();
     }
 
     private static int builderMaxScroll(List<BuilderChoice> builders, BuilderLayout layout) {
-        return Math.max(0, builders.size() - layout.visibleRows());
+        return Math.max(0, builderTotalRows(builders) - layout.visibleRows());
     }
 
     private static void clampBuilderScroll(List<BuilderChoice> builders, BuilderLayout layout) {
@@ -1132,11 +1182,12 @@ public final class BuildPlanner {
     }
 
     private static int builderThumbHeight(List<BuilderChoice> builders, BuilderLayout layout) {
-        if (builders.isEmpty() || layout.trackHeight() <= 0) {
+        if (layout.trackHeight() <= 0) {
             return 0;
         }
+        int totalRows = builderTotalRows(builders);
         return Math.max(12, Math.min(layout.trackHeight(),
-            layout.trackHeight() * layout.visibleRows() / builders.size()));
+            layout.trackHeight() * layout.visibleRows() / totalRows));
     }
 
     private static void builderScrollFromMouse(BuilderLayout layout, List<BuilderChoice> builders, double mouseY) {
@@ -1197,13 +1248,23 @@ public final class BuildPlanner {
         }
         int contentWidth = w - PADDING * 2 - 5
             - (layout.scrollable() ? SCROLLBAR_GAP + SCROLLBAR_WIDTH : 0);
+        List<BuilderMenuRow> menuRows = builderMenuRows(builders);
+        int nameIndent = font.width(" ");
         for (int row = 0; row < layout.visibleRows(); row++) {
-            int builderIndex = builderScrollOffset + row;
-            if (builderIndex >= builders.size()) {
+            int displayIndex = builderScrollOffset + row;
+            if (displayIndex >= menuRows.size()) {
                 break;
             }
-            BuilderChoice builder = builders.get(builderIndex);
+            BuilderMenuRow menuRow = menuRows.get(displayIndex);
             int rowY = layout.rowsTop() + row * BUILDER_ROW_HEIGHT;
+            if (menuRow.isHeader()) {
+                String groupTitle = font.plainSubstrByWidth(
+                    menuRow.groupTitle().getString(), Math.max(8, contentWidth - 2));
+                graphics.drawString(font, groupTitle, x + PADDING + 1, rowY + 5, TEXT_HOVER, false);
+                continue;
+            }
+            int builderIndex = menuRow.builderIndex();
+            BuilderChoice builder = builders.get(builderIndex);
             boolean selectedRow = sameBuilder(builder, selectedBuilder);
             boolean hoveredRow = builderIndex == hoveredBuilder;
             if (selectedRow) {
@@ -1215,7 +1276,8 @@ public final class BuildPlanner {
                 graphics.fill(x + 1, rowY, x + 3, rowY + BUILDER_ROW_HEIGHT, 0xFF35D06A);
             }
             String name = font.plainSubstrByWidth(builder.name().getString(), Math.max(8, contentWidth));
-            graphics.drawString(font, name, x + PADDING + 3, rowY + 5, selectedRow || hoveredRow ? TEXT_HOVER : TEXT, false);
+            graphics.drawString(font, name, x + PADDING + 3 + nameIndent, rowY + 5,
+                selectedRow || hoveredRow ? TEXT_HOVER : TEXT, false);
         }
         if (layout.scrollable()) {
             int trackTop = layout.rowsTop();
@@ -1245,16 +1307,93 @@ public final class BuildPlanner {
         graphics.drawString(font, glyph, gx, by + 2, hovered ? TEXT_HOVER : TEXT, false);
     }
 
-    private static void renderLeftDragGhost(GuiGraphics graphics, int mouseX, int mouseY) {
+    private static void renderLeftDragGhost(
+        MapScreen screen, GuiGraphics graphics, int mouseX, int mouseY
+    ) {
         Font font = Minecraft.getInstance().font;
-        String text = pressedLeftEntry.name().getString();
+        List<DragLine> lines = new ArrayList<>();
+        if (mode == Mode.HIRE) {
+            lines.addAll(hiringDragAttributeLines(screen, pressedLeftEntry, mouseX, mouseY));
+        }
+        if (lines.isEmpty()) {
+            lines.add(new DragLine(pressedLeftEntry.name().getString(), TEXT_HOVER));
+        }
+        int textHeight = lines.size() * font.lineHeight;
         int x = mouseX + 8;
         int y = mouseY - 6;
-        int width = Math.min(220, font.width(text));
-        graphics.fill(x - 3, y - 3, x + width + 3, y + 11, 0xD0181825);
+        // When a building tooltip is visible, place the dragged entry above its top edge
+        // instead of overlapping it. This applies to every citizen drag (builder/citizen).
+        var tooltipLines = MapTooltips.tooltipAt(screen, mouseX, mouseY);
+        if (tooltipLines != null && !tooltipLines.isEmpty()) {
+            int tooltipHeight = tooltipLines.size() * (font.lineHeight + 2) + 12;
+            int guiHeight = Minecraft.getInstance().getWindow().getGuiScaledHeight();
+            int tooltipTop = mouseY - 12;
+            if (tooltipTop + tooltipHeight > guiHeight) {
+                tooltipTop = guiHeight - tooltipHeight - 3;
+            }
+            y = Math.max(2, tooltipTop - textHeight - 6);
+        }
+        int width = 0;
+        for (DragLine line : lines) {
+            width = Math.max(width, font.width(line.text()));
+        }
+        width = Math.min(220, width);
+        int bottom = y + textHeight + 2;
+        graphics.fill(x - 3, y - 3, x + width + 3, bottom, 0xD0181825);
         graphics.fill(x - 3, y - 3, x + width + 3, y - 2, HutPicker.HOVER_BORDER);
-        graphics.fill(x - 3, y + 10, x + width + 3, y + 11, HutPicker.HOVER_BORDER);
-        graphics.drawString(font, font.plainSubstrByWidth(text, width), x, y, TEXT_HOVER, false);
+        graphics.fill(x - 3, bottom - 1, x + width + 3, bottom, HutPicker.HOVER_BORDER);
+        for (int i = 0; i < lines.size(); i++) {
+            DragLine line = lines.get(i);
+            graphics.drawString(font, font.plainSubstrByWidth(line.text(), Math.max(8, width)),
+                x, y + i * font.lineHeight, line.color(), false);
+        }
+    }
+
+    /** HIRE drag ghost: only the target hut's primary (green) and secondary (yellow) skills. */
+    private static List<DragLine> hiringDragAttributeLines(
+        MapScreen screen, BuilderChoice entry, double mouseX, double mouseY
+    ) {
+        MapIcon target = leftDropTarget(screen, mouseX, mouseY);
+        if (target == null || target.kind() != MapIcon.Kind.HUT) {
+            return List.of();
+        }
+        IBuildingView building = IconLookup.building(target);
+        if (building == null || building.getColony() == null
+            || building.getColony().getID() != entry.colonyId() || !isHiringOpen(building)) {
+            return List.of();
+        }
+        ICitizenDataView citizen = building.getColony().getCitizen(entry.citizenId());
+        if (citizen == null || citizen.isChild()) {
+            return List.of();
+        }
+        List<WorkerBuildingModuleView> modules = new ArrayList<>();
+        for (IAssignmentModuleView module : building.getModuleViews(IAssignmentModuleView.class)) {
+            if (module instanceof WorkerBuildingModuleView worker && module.getMaxInhabitants() > 0
+                && !module.isFull() && module.getJobEntry() != null) {
+                modules.add(worker);
+            }
+        }
+        if (modules.isEmpty()) {
+            return List.of();
+        }
+        WorkerBuildingModuleView chosen = modules.get(0);
+        for (WorkerBuildingModuleView module : modules) {
+            if (module.canAssign(citizen)) {
+                chosen = module;
+                break;
+            }
+        }
+        List<DragLine> lines = new ArrayList<>(2);
+        lines.add(new DragLine(skillText(citizen, chosen.getPrimarySkill()), 0xFF55FF55));
+        lines.add(new DragLine(skillText(citizen, chosen.getSecondarySkill()), 0xFFFFFF55));
+        return lines;
+    }
+
+    private static String skillText(ICitizenDataView citizen, Skill skill) {
+        String name = Component.translatable(
+            "com.minecolonies.coremod.gui.citizen.skills." + skill.name().toLowerCase(Locale.US)
+        ).getString();
+        return name + ": " + citizen.getCitizenSkillHandler().getLevel(skill);
     }
 
     private static Component labelFor(MapIcon marker) {
@@ -1724,7 +1863,7 @@ public final class BuildPlanner {
                     if (builderIndex >= 0) {
                         BuilderChoice entry = builders.get(builderIndex);
                         if (entry.builder()) {
-                            selectedBuilder = entry;
+                            selectedBuilder = sameBuilder(selectedBuilder, entry) ? null : entry;
                         }
                         if (entry.draggable()) {
                             pressedLeftEntry = entry;
@@ -2327,24 +2466,21 @@ public final class BuildPlanner {
             return;
         }
         ICitizenDataView citizen = colony.getCitizen(entry.citizenId());
-        if (citizen == null) {
+        if (citizen == null || citizen.isChild()) {
             return;
         }
-        List<HiringOption> assignable = new ArrayList<>();
-        List<HiringOption> fallback = new ArrayList<>();
+        // Job selection menu: all open job modules in a multi-job hut are offered to every
+        // adult citizen, not only the modules where MineColonies' canAssign() returns true.
+        // A single-job hut still hires directly.
+        List<HiringOption> options = new ArrayList<>();
         for (IAssignmentModuleView module : building.getModuleViews(IAssignmentModuleView.class)) {
             if (module.getMaxInhabitants() <= 0 || module.isFull() || module.getJobEntry() == null) {
                 continue;
             }
-            HiringOption option = new HiringOption(
+            options.add(new HiringOption(
                 module, Component.translatable(module.getJobEntry().getTranslationKey())
-            );
-            fallback.add(option);
-            if (module.canAssign(citizen)) {
-                assignable.add(option);
-            }
+            ));
         }
-        List<HiringOption> options = assignable.isEmpty() ? fallback : assignable;
         if (options.isEmpty()) {
             return;
         }
@@ -2426,8 +2562,11 @@ public final class BuildPlanner {
             popup.citizen().colonyId(), minecraft.level.dimension()
         );
         ICitizenDataView citizen = colony == null ? null : colony.getCitizen(popup.citizen().citizenId());
-        if (citizen != null) {
-            popup.options().get(index).module().addCitizen(citizen);
+        if (citizen != null && !citizen.isChild()) {
+            IAssignmentModuleView module = popup.options().get(index).module();
+            if (!module.isFull()) {
+                module.addCitizen(citizen);
+            }
         }
     }
 
@@ -3673,8 +3812,9 @@ public final class BuildPlanner {
     }
 
     private static void renderBuilderGuide(MapScreen screen, GuiGraphics graphics) {
-        if ((mode != Mode.UPGRADE && mode != Mode.REPAIR) || selectedBuilder == null
-            || selectedBuilder.hutPos() == null) {
+        if (selectedBuilder == null || selectedBuilder.hutPos() == null
+            || (mode != Mode.UPGRADE && mode != Mode.REPAIR && mode != Mode.DEPLOY
+                && mode != Mode.HIRE && mode != Mode.HOUSING)) {
             return;
         }
         Minecraft minecraft = Minecraft.getInstance();
@@ -3690,6 +3830,9 @@ public final class BuildPlanner {
             return;
         }
         MapIcons.renderBuilderHut(graphics, screen, hut);
+        if (mode != Mode.UPGRADE && mode != Mode.REPAIR) {
+            return;
+        }
         List<MapIcon> entries = currentEntries();
         if (entries.isEmpty()) {
             return;
@@ -3766,7 +3909,7 @@ public final class BuildPlanner {
                 renderMenu(screen, graphics, mouseX, mouseY);
                 renderBuilderMenu(screen, graphics, mouseX, mouseY);
                 if (leftDragActive && pressedLeftEntry != null) {
-                    renderLeftDragGhost(graphics, mouseX, mouseY);
+                    renderLeftDragGhost(screen, graphics, mouseX, mouseY);
                 }
                 renderHiringPopup(screen, graphics, mouseX, mouseY);
                 if (hoveredRow >= 0) {

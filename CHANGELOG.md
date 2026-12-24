@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.7 — 2026-12-25
+
+### 中文
+
+- 雇佣/住房左侧标题改为“可用公民 / 需要住房”；住房模式除无家可归者外，额外列出有家且工作地点与居住地点欧氏距离超过 80 格的“长程通勤”公民。
+- 左侧菜单取消姓名前的职业/状态前缀，改为分组小标题（完整职业名/状态名）：升级维修按 闲置→工作→繁忙；部署按 骑士→首领侍卫→弓箭手→德鲁伊→神射手→骑兵；雇佣按 无业→学生→骑士学徒→弓箭手学徒；住房按 无家可归→长程通勤。姓名缩进 1 个字符；滚动与折叠按“标题行 + 姓名行”的显示行数计算。
+- 升级/维修再次点击已选公民可取消选择；部署/雇佣/住房的公民条目同样可选中，并像升级/维修一样用绿色框高亮其工作方块（若有；部署为所属卫兵塔）。
+- 雇佣拖拽幽灵在悬停合法小屋时改为显示该小屋当前可雇模块的主属性（绿色）与副属性（黄色）及数值，不再显示姓名；拖拽任何公民条目（升级/维修、雇佣、住房）时，一旦该建筑的 Tooltip 出现，幽灵显示位置移至 Tooltip 上方避免重叠。
+- 雇佣候选过滤所有未成年公民（`ICitizenDataView.isChild()`），`assignHireDrop` 与选择职业弹窗点击处也再次拒绝儿童，修复学童被拖入工作小屋后无法管理的问题。
+- 雇佣拖入多职业小屋时，只要开放的职业模块数量 >1 就一律弹出工作选择菜单，列出该小屋所有开放职业；不再因为 `canAssign` 只命中一个职业而自动分配。单职业小屋仍直接雇佣。此规则让骑士/弓箭手学徒进入卫兵塔等多职业建筑也能选择职业。
+
+### English
+
+- Hire/Housing left titles now “Available Citizens” / “Needs Housing”; Housing also lists “Long commute” citizens whose home and work buildings are more than 80 blocks apart (Euclidean), in addition to homeless citizens.
+- Removed name prefixes from left menu rows and render small group headers with full labels instead: Upgrade/Repair Idle→Working→Busy; Deploy Knight→Huscarl→Archer→Druid→Marksman→Cavalry; Hire Unemployed→Student→Knight trainee→Archer trainee; Housing Homeless→Long commute. Names are indented by one character; scrolling/collapse count header rows plus citizen rows.
+- Clicking the selected Upgrade/Repair citizen again deselects it; Deploy/Hire/Housing rows are selectable too and green-highlight the citizen's work building when present (Deploy highlights the assigned guard tower).
+- Hire drag ghost now shows only the target hut's primary skill (green) and secondary skill (yellow) with levels instead of the citizen name; for every citizen drag (builder/worker/housing) the ghost moves above the building tooltip once that tooltip is visible, preventing overlap.
+- Hire candidates exclude all child citizens (`ICitizenDataView.isChild()`); assignHireDrop and the hiring popup click re-check to reject children, fixing schoolchildren appearing as assignable staff.
+- Dragging a citizen into a multi-job hut now always opens the job selection menu whenever more than one open job module exists, listing all open jobs instead of auto-assigning the single `canAssign` match; single-job huts still hire directly. Knight/archer trainees entering guard towers therefore get the job selection menu.
+
 ## 0.3.6 — 2026-12-25
 
 ### 中文
