@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.4 — 2026-12-25
+
+### 中文
+
+- 防线动态节点上限：设折线总长度 `L` 格，最多节点数 `X = max(1, ceil(L / 8))`；节点仍是等长分段中点 `(k+0.5)/X`。
+- 多卫兵建筑（数量 `Y`）按 `i % X` 顺序轮询占据节点；整轮可重复占用同一批 `X` 个节点。
+- 单卫兵分组数按确认公式计算：余数 `r = Y % X`；`r == 0`（含 `Y=0` 或恰为整数倍）时视为开启新一轮 `freeSlots = X`，否则 `freeSlots = X - r`；`G = min(freeSlots, max(M, R))`（`M/R` 为单卫兵近战/远程建筑数）。单卫兵分组优先填入当前轮剩余节点；若 `G` 小于剩余节点数，则在剩余节点上均匀铺开而不是全部挤在一端。
+- 单卫兵组构成改为满足“不同时存在纯近战组和纯远程组”：所有组先各放一个多数类别成员；少数类别放入 `min(G, minorityCount)` 个组；再把多余成员逐个放到当前人数最少的组平衡规模。若 `G` 大于少数类别数量，多余组为多数类别的纯组，不会同时出现两种纯组。
+- 多卫兵组和单卫兵组都使用 `(nodeIndex+0.5)/X` 对应节点；多卫兵同节点多轮共享时仍各自保留建筑级原生 guardPos；单卫兵在组内近战向外、远程向内偏移保持不变。
+
+### English
+
+- Defence node capacity is now dynamic: `X = max(1, ceil(L / 8))` for polyline length `L`; node positions remain equal-section midpoints `(k+0.5)/X`.
+- Multi-guard buildings (`Y`) occupy nodes round-robin via `i % X`; complete rounds may reuse the same `X` nodes.
+- Single-guard group count follows the confirmed formula: `r = Y % X`; if `r == 0` (including `Y=0` or an exact multiple), open a new round with `freeSlots = X`, else `freeSlots = X - r`; `G = min(freeSlots, max(M, R))` (`M/R` single-guard melee/ranged counts). Single groups fill the remaining nodes of the current round; when `G` is smaller than the free tail, they are spread evenly instead of clustering at one end.
+- Single-guard group composition now guarantees pure-melee and pure-ranged groups never coexist: every group gets one majority-category member; minority members go into `min(G, minorityCount)` groups; surplus members are repeatedly added to the currently smallest group. If `G` exceeds the minority count, extra groups are pure majority-category groups, so both pure kinds never appear together.
+- Both multi and single groups use `(nodeIndex+0.5)/X` nodes; multi buildings sharing a node across rounds keep building-level native guardPos; single-group melee-outward/ranged-inward offsets stay unchanged.
+
 ## 0.3.3 — 2026-12-25
 
 ### 中文

@@ -819,14 +819,14 @@ public final class GuardCommandService {
     private static void assignDefenseForColony(
         ServerLevel world, IColony colony, List<BlockPos> anchors, List<BuildingGuards> buildings
     ) {
-        List<DefenseGroup> groups = new ArrayList<>();
+        List<DefenseGroup> multiGroups = new ArrayList<>();
         List<BuildingGuards> meleeSingles = new ArrayList<>();
         List<BuildingGuards> rangedSingles = new ArrayList<>();
         for (BuildingGuards bg : buildings) {
             if (bg.guards.size() > 1) {
                 DefenseGroup group = new DefenseGroup(true);
                 group.members.add(bg);
-                groups.add(group);
+                multiGroups.add(group);
             } else if (bg.guards.size() == 1) {
                 if (isMelee(bg.guards.get(0).jobKey())) {
                     meleeSingles.add(bg);
@@ -840,53 +840,50 @@ public final class GuardCommandService {
             .thenComparing(bg -> bg.guards.get(0).citizen().getName());
         meleeSingles.sort(singleComparator);
         rangedSingles.sort(singleComparator);
-        if (!meleeSingles.isEmpty() && !rangedSingles.isEmpty()) {
-            // Maximum number of mixed groups: every group needs at least one melee and one ranged
-            // single-guard building. All surplus buildings of the larger category are spread
-            // round-robin so group sizes stay as even as possible.
-            int mixedCount = Math.min(meleeSingles.size(), rangedSingles.size());
-            List<DefenseGroup> mixed = new ArrayList<>(mixedCount);
-            for (int i = 0; i < mixedCount; i++) {
-                DefenseGroup group = new DefenseGroup(false);
-                mixed.add(group);
-            }
-            for (int i = 0; i < meleeSingles.size(); i++) {
-                DefenseGroup group = mixed.get(i < mixedCount ? i : (i - mixedCount) % mixedCount);
-                group.meleeMembers.add(meleeSingles.get(i));
-                group.members.add(meleeSingles.get(i));
-            }
-            for (int i = 0; i < rangedSingles.size(); i++) {
-                DefenseGroup group = mixed.get(i < mixedCount ? i : (i - mixedCount) % mixedCount);
-                group.rangedMembers.add(rangedSingles.get(i));
-                group.members.add(rangedSingles.get(i));
-            }
-            groups.addAll(mixed);
-        } else if (!meleeSingles.isEmpty() || !rangedSingles.isEmpty()) {
-            // Only one category exists, so mixed groups are mathematically impossible; keep a
-            // single fallback group (melee-biased or ranged-biased) instead of dropping them.
-            DefenseGroup group = new DefenseGroup(false);
-            group.meleeMembers.addAll(meleeSingles);
-            group.rangedMembers.addAll(rangedSingles);
-            group.members.addAll(meleeSingles);
-            group.members.addAll(rangedSingles);
-            groups.add(group);
+        Polyline line = new Polyline(anchors);
+        // Dynamic node capacity: at most one node per 8 blocks, rounded up, minimum one.
+        int maxNodes = Math.max(1, (int) Math.ceil(line.total / 8.0D));
+        int multiCount = multiGroups.size();
+        // Multi-guard buildings occupy nodes in round-robin order i % X. Complete rounds reuse
+        // the same X node positions; they do not create extra positions along the line.
+        for (int i = 0; i < multiCount; i++) {
+            multiGroups.get(i).nodeIndex = i % maxNodes;
         }
-        if (groups.isEmpty()) {
+        int remainder = multiCount % maxNodes;
+        // When Y is an exact multiple of X (including Y=0), a new full round of X nodes is opened
+        // for single-guard groups. Otherwise only the unfilled tail of the current round is free.
+        int freeSlots = remainder == 0 ? maxNodes : maxNodes - remainder;
+        int singleGroupCount = Math.min(freeSlots, Math.max(meleeSingles.size(), rangedSingles.size()));
+        List<DefenseGroup> singleGroups =
+            buildSingleDefenseGroups(meleeSingles, rangedSingles, singleGroupCount);
+        if (singleGroupCount > 1) {
+            for (DefenseGroup group : singleGroups) {
+                group.centerFraction = groupCenterFraction(group, line);
+            }
+            singleGroups.sort(Comparator.comparingDouble(group -> group.centerFraction));
+        }
+        int freeStart = remainder;
+        for (int j = 0; j < singleGroupCount; j++) {
+            // With fewer single groups than free nodes, spread them across the free tail evenly
+            // instead of leaving an uncovered end of the line. If they fill the tail, this is
+            // simply freeStart, freeStart+1, ... in order.
+            int slotOffset = (int) Math.floor((j + 0.5D) * freeSlots / singleGroupCount);
+            singleGroups.get(j).nodeIndex = freeStart + Math.min(freeSlots - 1, slotOffset);
+        }
+        if (multiGroups.isEmpty() && singleGroups.isEmpty()) {
             return;
         }
-        Polyline line = new Polyline(anchors);
-        for (DefenseGroup group : groups) {
-            group.centerFraction = groupCenterFraction(group, line);
-        }
-        groups.sort(Comparator.comparingDouble(group -> group.centerFraction));
-        int groupCount = groups.size();
-        for (int gi = 0; gi < groupCount; gi++) {
-            DefenseGroup group = groups.get(gi);
-            double fraction = (gi + 0.5D) / groupCount;
-            double[] nodeXZ = line.at(fraction);
+        BlockPos[] nodes = new BlockPos[maxNodes];
+        for (int k = 0; k < maxNodes; k++) {
+            double[] nodeXZ = line.at((k + 0.5D) / maxNodes);
             BlockPos node = new BlockPos((int) Math.round(nodeXZ[0]), 0, (int) Math.round(nodeXZ[1]));
             node = surface(world, node);
-            node = correctInside(colony, world, node, anchors.get(0));
+            nodes[k] = correctInside(colony, world, node, anchors.get(0));
+        }
+        List<DefenseGroup> allGroups = new ArrayList<>(multiGroups);
+        allGroups.addAll(singleGroups);
+        for (DefenseGroup group : allGroups) {
+            BlockPos node = nodes[group.nodeIndex];
             double awayX = node.getX() - colony.getCenter().getX();
             double awayZ = node.getZ() - colony.getCenter().getZ();
             double length = Math.sqrt(awayX * awayX + awayZ * awayZ);
@@ -899,18 +896,76 @@ public final class GuardCommandService {
             awayZ /= length;
             double perpX = -awayZ;
             double perpZ = awayX;
-
             if (group.multiBuilding) {
-                BuildingGuards bg = group.members.get(0);
-                applyGuardPost(world, colony, bg, node, anchors);
+                for (BuildingGuards bg : group.members) {
+                    applyGuardPost(world, colony, bg, node, anchors);
+                }
                 continue;
             }
-            // Mixed single-guard groups: melee rows move away from the colony centre, ranged rows
-            // toward it; each category has its own rows/lateral stagger around the same node.
+            // Single-guard groups: melee rows move away from the colony centre, ranged rows
+            // toward it. A group can be pure (only majority category) as long as pure melee and
+            // pure ranged groups never coexist.
             assignCategoryPosts(world, colony, group.meleeMembers, node,
                 awayX, awayZ, perpX, perpZ, 1.0D, anchors);
             assignCategoryPosts(world, colony, group.rangedMembers, node,
                 awayX, awayZ, perpX, perpZ, -1.0D, anchors);
+        }
+    }
+
+    /**
+     * Split single-guard buildings into groupCount non-empty groups. All groups get one majority
+     * building first; minority buildings are then placed in min(groupCount, minorityCount) groups
+     * so the remaining pure groups can only belong to the majority category. Therefore a pure
+     * melee group and a pure ranged group never coexist. Further majority/minority members are
+     * repeatedly added to the currently smallest group to keep total group sizes as even as possible.
+     */
+    private static List<DefenseGroup> buildSingleDefenseGroups(
+        List<BuildingGuards> melee, List<BuildingGuards> ranged, int groupCount
+    ) {
+        List<DefenseGroup> groups = new ArrayList<>(groupCount);
+        for (int i = 0; i < groupCount; i++) {
+            groups.add(new DefenseGroup(false));
+        }
+        if (groupCount == 0) {
+            return groups;
+        }
+        boolean majorityMelee = melee.size() >= ranged.size();
+        List<BuildingGuards> majority = majorityMelee ? melee : ranged;
+        List<BuildingGuards> minority = majorityMelee ? ranged : melee;
+        int majorityIndex = 0;
+        for (DefenseGroup group : groups) {
+            addSingleMember(group, majority.get(majorityIndex++), majorityMelee);
+        }
+        int mixedGroups = Math.min(groupCount, minority.size());
+        for (int i = 0; i < mixedGroups; i++) {
+            addSingleMember(groups.get(i), minority.get(i), !majorityMelee);
+        }
+        while (majorityIndex < majority.size()) {
+            addSingleMember(smallestGroup(groups), majority.get(majorityIndex++), majorityMelee);
+        }
+        for (int i = mixedGroups; i < minority.size(); i++) {
+            addSingleMember(smallestGroup(groups), minority.get(i), !majorityMelee);
+        }
+        return groups;
+    }
+
+    private static DefenseGroup smallestGroup(List<DefenseGroup> groups) {
+        DefenseGroup smallest = groups.get(0);
+        for (int i = 1; i < groups.size(); i++) {
+            DefenseGroup candidate = groups.get(i);
+            if (candidate.members.size() < smallest.members.size()) {
+                smallest = candidate;
+            }
+        }
+        return smallest;
+    }
+
+    private static void addSingleMember(DefenseGroup group, BuildingGuards bg, boolean melee) {
+        group.members.add(bg);
+        if (melee) {
+            group.meleeMembers.add(bg);
+        } else {
+            group.rangedMembers.add(bg);
         }
     }
 
@@ -920,6 +975,7 @@ public final class GuardCommandService {
         private final List<BuildingGuards> meleeMembers = new ArrayList<>();
         private final List<BuildingGuards> rangedMembers = new ArrayList<>();
         private double centerFraction;
+        private int nodeIndex;
 
         private DefenseGroup(boolean multiBuilding) {
             this.multiBuilding = multiBuilding;

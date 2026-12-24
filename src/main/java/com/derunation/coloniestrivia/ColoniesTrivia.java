@@ -51,7 +51,7 @@ public final class ColoniesTrivia {
             BuildPlanner.tick();
         });
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> GuardCommandService.clearAll());
-        LOGGER.info("Colonies Trivia 0.3.3 loaded: MineColonies huts and fields will be drawn on Diorama's map.");
+        LOGGER.info("Colonies Trivia 0.3.4 loaded: MineColonies huts and fields will be drawn on Diorama's map.");
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
