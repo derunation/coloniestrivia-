@@ -1,0 +1,96 @@
+package com.derunation.coloniestrivia.network;
+
+import com.derunation.coloniestrivia.ColoniesTrivia;
+import com.derunation.coloniestrivia.client.BuildPlanner;
+import com.ldtteam.common.network.AbstractClientPlayMessage;
+import com.ldtteam.common.network.PlayMessageType;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.player.Player;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
+
+/** Server snapshot of all formations and the guard names/counts they currently contain. */
+public final class RemoteFormationStateMessage extends AbstractClientPlayMessage {
+    public static final PlayMessageType<RemoteFormationStateMessage> TYPE =
+        PlayMessageType.forClient(ColoniesTrivia.MODID, "remote_formation_state", RemoteFormationStateMessage::new);
+    private static final int MAX_FORMATIONS = 64;
+    private static final int MAX_GUARDS = 1024;
+    private static final int MAX_MEMBERS = 256;
+
+    public record MemberRef(int colonyId, BlockPos pos, ResourceLocation dimension) {
+    }
+
+    public record GuardEntry(String name, String jobPath) {
+    }
+
+    public record FormationEntry(int id, String name, List<GuardEntry> guards) {
+    }
+
+    private final List<FormationEntry> formations;
+
+    public RemoteFormationStateMessage(List<FormationEntry> formations) {
+        super(TYPE);
+        this.formations = List.copyOf(formations);
+    }
+
+    protected RemoteFormationStateMessage(RegistryFriendlyByteBuf buf, PlayMessageType<?> type) {
+        super(buf, type);
+        int count = Math.min(buf.readVarInt(), MAX_FORMATIONS);
+        List<FormationEntry> decoded = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            int id = buf.readVarInt();
+            String name = buf.readUtf(128);
+            int guardCount = Math.min(buf.readVarInt(), MAX_GUARDS);
+            List<GuardEntry> guards = new ArrayList<>(guardCount);
+            for (int j = 0; j < guardCount; j++) {
+                guards.add(new GuardEntry(buf.readUtf(128), buf.readUtf(128)));
+            }
+            decoded.add(new FormationEntry(id, name, List.copyOf(guards)));
+        }
+        this.formations = List.copyOf(decoded);
+    }
+
+    @Override
+    protected void toBytes(RegistryFriendlyByteBuf buf) {
+        buf.writeVarInt(this.formations.size());
+        for (FormationEntry formation : this.formations) {
+            buf.writeVarInt(formation.id());
+            buf.writeUtf(formation.name(), 128);
+            buf.writeVarInt(formation.guards().size());
+            for (GuardEntry guard : formation.guards()) {
+                buf.writeUtf(guard.name(), 128);
+                buf.writeUtf(guard.jobPath(), 128);
+            }
+        }
+    }
+
+    @Override
+    protected void onExecute(IPayloadContext context, Player player) {
+        BuildPlanner.handleFormationState(this.formations);
+    }
+
+    public List<FormationEntry> formations() {
+        return this.formations;
+    }
+
+    public static void writeMembers(RegistryFriendlyByteBuf buf, List<MemberRef> members) {
+        buf.writeVarInt(members.size());
+        for (MemberRef member : members) {
+            buf.writeVarInt(member.colonyId());
+            buf.writeBlockPos(member.pos());
+            buf.writeResourceLocation(member.dimension());
+        }
+    }
+
+    public static List<MemberRef> readMembers(RegistryFriendlyByteBuf buf) {
+        int size = Math.min(buf.readVarInt(), MAX_MEMBERS);
+        List<MemberRef> list = new ArrayList<>(size);
+        for (int i = 0; i < size; i++) {
+            list.add(new MemberRef(buf.readVarInt(), buf.readBlockPos(), buf.readResourceLocation()));
+        }
+        return List.copyOf(list);
+    }
+}

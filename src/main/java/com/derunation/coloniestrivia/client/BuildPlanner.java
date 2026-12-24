@@ -25,6 +25,7 @@ import com.minecolonies.api.colony.workorders.WorkOrderType;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import com.minecolonies.api.entity.citizen.Skill;
 import com.minecolonies.api.entity.mobs.AbstractEntityMinecoloniesRaider;
+import com.minecolonies.api.items.ModItems;
 import com.minecolonies.api.util.Utils;
 import com.minecolonies.api.util.MessageUtils;
 import com.minecolonies.core.client.gui.WindowAssignCitizen;
@@ -47,6 +48,9 @@ import com.derunation.coloniestrivia.network.RemoteGuardDefenseLineMessage;
 import com.derunation.coloniestrivia.network.RemoteGuardFollowMessage;
 import com.derunation.coloniestrivia.network.RemoteDeployStateRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteDeployStateResponseMessage;
+import com.derunation.coloniestrivia.network.RemoteFormationActionMessage;
+import com.derunation.coloniestrivia.network.RemoteFormationRequestMessage;
+import com.derunation.coloniestrivia.network.RemoteFormationStateMessage;
 import com.derunation.coloniestrivia.network.RemoteRepairStatusResponseMessage;
 import dev.diorama.MapScreen;
 import dev.diorama.Projection;
@@ -90,6 +94,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.fml.loading.FMLPaths;
 
 /**
@@ -131,6 +136,19 @@ public final class BuildPlanner {
     private static final int BUILDER_ROW_HEIGHT = 18;
     private static final int BUILDER_TITLE_HEIGHT = 14;
     private static final int BUILDER_COLLAPSE_SIZE = 12;
+    private static final int FORMATION_ACTION_SIZE = 12;
+    private static final int FORMATION_ACTION_STEP = 14;
+    private static final int FORMATION_NAME_HEIGHT = 18;
+    private static final int FORMATION_COUNT_HEIGHT = 14;
+    private static final int FORMATION_ADD_HEIGHT = 22;
+    private static final int FORMATION_DETAIL_ROW_HEIGHT = 16;
+    private static final int FORMATION_DIALOG_WIDTH = 240;
+    private static final int KEY_ESCAPE = 256;
+    private static final int KEY_ENTER = 257;
+    private static final int KEY_BACKSPACE = 259;
+    private static final int KEY_KP_ENTER = 335;
+    private static final int MOD_SHIFT = 1;
+    private static final int MOD_CONTROL = 2;
     private static final int DECORATION_MAX_LEVEL = 5;
     private static final int BACKGROUND = 0xF0181825;
     private static final int BORDER = 0xFFB2B2D0;
@@ -163,6 +181,7 @@ public final class BuildPlanner {
     }
 
     private static Mode mode;
+    private static Mode lastPlanningMode = Mode.UPGRADE;
     private static MapScreen owner;
     private static final Map<MarkerKey, MapIcon> selected = new LinkedHashMap<>();
     private static MarkerKey focused;
@@ -203,6 +222,19 @@ public final class BuildPlanner {
     private static final List<double[]> defenseDragPoints = new ArrayList<>();
     private static Component deployNotice;
     private static long deployNoticeUntilTick;
+    private static List<RemoteFormationStateMessage.FormationEntry> formationEntries = List.of();
+    private static long lastFormationRequestTick;
+    private static int formationDetailId = -1;
+    private static int formationScrollOffset;
+    private static int hoveredFormationIndex = -1;
+    private static int hoveredFormationAction;
+    private static boolean hoveredFormationAdd;
+    private static boolean hoveredFormationBack;
+    private static boolean formationDraggingScrollbar;
+    private static long formationMissingBannerUntil;
+    private static int renameFormationId = -1;
+    private static String renameFormationInput = "";
+    private static int deleteConfirmFormationId = -1;
     private static int upgradeTarget = 1;
     private static boolean draggingUpgradeSlider;
     private static final List<PendingUpgrade> PENDING_UPGRADES = new ArrayList<>();
@@ -222,6 +254,9 @@ public final class BuildPlanner {
     private static final Set<ResourceLocation> GUARD_JOBS = Set.of(
         ModJobs.ARCHER_ID, ModJobs.KNIGHT_ID, ModJobs.MARKSMAN_ID, ModJobs.HUSCARL_ID,
         ModJobs.CAVALRY_ID, ModJobs.DRUID_ID
+    );
+    private static final List<String> GUARD_JOB_PATHS = List.of(
+        "knight", "huscarl", "ranger", "druid", "marksman", "cavalry"
     );
 
     private BuildPlanner() {
@@ -245,6 +280,21 @@ public final class BuildPlanner {
         private boolean isHeader() {
             return this.builderIndex < 0;
         }
+    }
+
+    private enum FormationRowKind {
+        DETAIL_GROUP, DETAIL_NAME, LIST_NAME, LIST_COUNT, EMPTY, DETAIL_EMPTY, ADD
+    }
+
+    private record FormationMenuRow(
+        FormationRowKind kind, int formationIndex, Component text, int height
+    ) {
+    }
+
+    private record FormationMenuLayout(
+        int x, int y, int width, int height, int rowsTop, int viewportHeight,
+        int trackX, int trackHeight, int contentHeight, boolean scrollable, int contentWidth
+    ) {
     }
 
     private record BuilderLayout(
@@ -407,6 +457,9 @@ public final class BuildPlanner {
             return true;
         }
         if (leftMenuVisible()) {
+            if (formationMenuActive()) {
+                return insideFormationLayout(formationMenuLayout(screen, formationRows()), mouseX, mouseY);
+            }
             return insideBuilder(builderLayout(screen, builderChoices()), mouseX, mouseY);
         }
         return false;
@@ -716,7 +769,7 @@ public final class BuildPlanner {
     }
 
     private static void enterPlanning(MapScreen screen) {
-        mode = Mode.UPGRADE;
+        mode = lastPlanningMode == null ? Mode.UPGRADE : lastPlanningMode;
         owner = screen;
         clearSelection();
         draggingScrollbar = false;
@@ -731,6 +784,12 @@ public final class BuildPlanner {
         HutPicker.close();
         // Build pages must not depend on the ordinary decoration on/off filter for metadata.
         MapIcons.requestDecorationsRefresh();
+        if (mode == Mode.REPAIR) {
+            requestRepairScan();
+        }
+        if (mode == Mode.UPGRADE) {
+            resetUpgradeTarget();
+        }
     }
 
     private static void setPlanningMode(MapScreen screen, Mode newMode) {
@@ -759,6 +818,9 @@ public final class BuildPlanner {
     }
 
     private static void exit() {
+        if (mode != null) {
+            lastPlanningMode = mode;
+        }
         mode = null;
         owner = null;
         clearSelection();
@@ -782,6 +844,8 @@ public final class BuildPlanner {
         deployStates.clear();
         latestDeployStateRequestId = -1;
         lastDeployStateSignature = "";
+        formationEntries = List.of();
+        lastFormationRequestTick = 0L;
     }
 
     private static void clearSelection() {
@@ -803,6 +867,18 @@ public final class BuildPlanner {
         deployNoticeUntilTick = 0L;
         defenseDragActive = false;
         defenseDragPoints.clear();
+        formationDetailId = -1;
+        formationScrollOffset = 0;
+        hoveredFormationIndex = -1;
+        hoveredFormationAction = 0;
+        hoveredFormationAdd = false;
+        hoveredFormationBack = false;
+        formationDraggingScrollbar = false;
+        formationMissingBannerUntil = 0L;
+        renameFormationId = -1;
+        renameFormationInput = "";
+        deleteConfirmFormationId = -1;
+        lastFormationRequestTick = 0L;
     }
 
     /** Called when the map screen is removed/replaced. */
@@ -1049,7 +1125,8 @@ public final class BuildPlanner {
         if (!isActive() || owner == null || owner.view() == null) {
             return false;
         }
-        return mode != Mode.DEPLOY || MapIconFilters.showCitizens(owner.view().layer());
+        return mode != Mode.DEPLOY || formationMenuActive()
+            || MapIconFilters.showCitizens(owner.view().layer());
     }
 
     private static Component leftMenuTitle() {
@@ -1219,6 +1296,10 @@ public final class BuildPlanner {
         if (!leftMenuVisible()) {
             return;
         }
+        if (formationMenuActive()) {
+            renderFormationMenu(screen, graphics, mouseX, mouseY);
+            return;
+        }
         List<BuilderChoice> builders = builderChoices();
         syncSelectedBuilder(builders);
         BuilderLayout layout = builderLayout(screen, builders);
@@ -1307,6 +1388,774 @@ public final class BuildPlanner {
         graphics.drawString(font, glyph, gx, by + 2, hovered ? TEXT_HOVER : TEXT, false);
     }
 
+    // ---------------------------------------------------------------------
+    // Formation left menu (Deploy, when no building is selected, or detail page)
+    // ---------------------------------------------------------------------
+
+    private static boolean formationMenuActive() {
+        return mode == Mode.DEPLOY && (formationDetailId >= 0 || selected.isEmpty());
+    }
+
+    private static RemoteFormationStateMessage.FormationEntry formationById(int id) {
+        for (RemoteFormationStateMessage.FormationEntry formation : formationEntries) {
+            if (formation.id() == id) {
+                return formation;
+            }
+        }
+        return null;
+    }
+
+    private static void pollFormationState(Minecraft minecraft, long now) {
+        if (minecraft.level == null || !isActive() || owner == null || mode != Mode.DEPLOY) {
+            return;
+        }
+        if (now - lastFormationRequestTick >= 20L) {
+            lastFormationRequestTick = now;
+            new RemoteFormationRequestMessage().sendToServer();
+        }
+    }
+
+    private static void requestFormationStateSoon() {
+        lastFormationRequestTick = 0L;
+    }
+
+    public static void handleFormationState(
+        List<RemoteFormationStateMessage.FormationEntry> entries
+    ) {
+        formationEntries = List.copyOf(entries == null ? List.of() : entries);
+        if (formationDetailId >= 0 && formationById(formationDetailId) == null) {
+            formationDetailId = -1;
+        }
+        if (renameFormationId >= 0 && formationById(renameFormationId) == null) {
+            renameFormationId = -1;
+            renameFormationInput = "";
+        }
+        if (deleteConfirmFormationId >= 0 && formationById(deleteConfirmFormationId) == null) {
+            deleteConfirmFormationId = -1;
+        }
+        formationScrollOffset = Math.max(0, formationScrollOffset);
+    }
+
+    private static Component formationMenuTitle() {
+        if (formationDetailId >= 0) {
+            RemoteFormationStateMessage.FormationEntry formation = formationById(formationDetailId);
+            if (formation != null) {
+                return Component.literal(formation.name());
+            }
+        }
+        return Component.translatable("coloniestrivia.formation.title");
+    }
+
+    private static List<FormationMenuRow> formationRows() {
+        List<FormationMenuRow> rows = new ArrayList<>();
+        if (formationDetailId >= 0) {
+            RemoteFormationStateMessage.FormationEntry formation = formationById(formationDetailId);
+            boolean any = false;
+            if (formation != null) {
+                for (String path : GUARD_JOB_PATHS) {
+                    List<String> names = new ArrayList<>();
+                    for (RemoteFormationStateMessage.GuardEntry guard : formation.guards()) {
+                        if (path.equals(guard.jobPath())) {
+                            names.add(guard.name());
+                        }
+                    }
+                    if (names.isEmpty()) {
+                        continue;
+                    }
+                    names.sort(String.CASE_INSENSITIVE_ORDER);
+                    any = true;
+                    rows.add(new FormationMenuRow(FormationRowKind.DETAIL_GROUP, -1,
+                        Component.translatable("coloniestrivia.job." + path), FORMATION_NAME_HEIGHT));
+                    for (String name : names) {
+                        rows.add(new FormationMenuRow(FormationRowKind.DETAIL_NAME, -1,
+                            Component.literal(name), FORMATION_DETAIL_ROW_HEIGHT));
+                    }
+                }
+            }
+            if (!any) {
+                rows.add(new FormationMenuRow(FormationRowKind.DETAIL_EMPTY, -1,
+                    Component.translatable("coloniestrivia.planner.left.guards.empty"), FORMATION_NAME_HEIGHT));
+            }
+            return rows;
+        }
+        if (formationEntries.isEmpty()) {
+            rows.add(new FormationMenuRow(FormationRowKind.EMPTY, -1,
+                Component.translatable("coloniestrivia.formation.empty"), FORMATION_NAME_HEIGHT));
+        } else {
+            for (int i = 0; i < formationEntries.size(); i++) {
+                RemoteFormationStateMessage.FormationEntry formation = formationEntries.get(i);
+                rows.add(new FormationMenuRow(FormationRowKind.LIST_NAME, i,
+                    Component.literal(formation.name()), FORMATION_NAME_HEIGHT));
+                for (Component line : formationCountLines(formation)) {
+                    rows.add(new FormationMenuRow(FormationRowKind.LIST_COUNT, i, line, FORMATION_COUNT_HEIGHT));
+                }
+            }
+        }
+        rows.add(new FormationMenuRow(FormationRowKind.ADD, -1,
+            Component.translatable("coloniestrivia.formation.add"), FORMATION_ADD_HEIGHT));
+        return rows;
+    }
+
+    private static List<Component> formationCountLines(
+        RemoteFormationStateMessage.FormationEntry formation
+    ) {
+        List<String> parts = new ArrayList<>();
+        for (String path : GUARD_JOB_PATHS) {
+            int count = 0;
+            for (RemoteFormationStateMessage.GuardEntry guard : formation.guards()) {
+                if (path.equals(guard.jobPath())) {
+                    count++;
+                }
+            }
+            if (count > 0) {
+                parts.add(Component.translatable("coloniestrivia.formation.job_count",
+                    count, Component.translatable("coloniestrivia.job." + path)).getString());
+            }
+        }
+        List<Component> lines = new ArrayList<>();
+        for (int i = 0; i < parts.size(); i += 3) {
+            lines.add(Component.literal(String.join(" ",
+                parts.subList(i, Math.min(i + 3, parts.size())))));
+        }
+        return lines;
+    }
+
+    private static FormationMenuLayout formationMenuLayout(
+        MapScreen screen, List<FormationMenuRow> rows
+    ) {
+        Font font = Minecraft.getInstance().font;
+        int contentWidth0 = 0;
+        int titleWidth = font.width(formationMenuTitle());
+        int width = Math.max(108, titleWidth + PADDING * 2 + 4 + BUILDER_COLLAPSE_SIZE);
+        for (FormationMenuRow row : rows) {
+            int extra = row.kind() == FormationRowKind.LIST_NAME
+                ? 3 * FORMATION_ACTION_SIZE + 4 + 4 : 0;
+            if (row.kind() == FormationRowKind.ADD) {
+                width = Math.max(width, font.width(row.text()) + PADDING * 2 + 12);
+            } else {
+                width = Math.max(width, Math.min(240, font.width(row.text()) + PADDING * 2 + 12 + extra));
+            }
+        }
+        int contentHeight = 0;
+        for (FormationMenuRow row : rows) {
+            contentHeight += row.height();
+        }
+        int maxContentHeight = Math.max(20,
+            screen.height - PANEL_TOP - 16 - PADDING * 2 - BUILDER_TITLE_HEIGHT);
+        boolean scrollable = contentHeight > maxContentHeight;
+        int scrollbarSpace = scrollable ? SCROLLBAR_GAP + SCROLLBAR_WIDTH + 2 : 0;
+        width += scrollbarSpace;
+        int rowsTop = PANEL_TOP + PADDING + BUILDER_TITLE_HEIGHT;
+        int trackX = 4 + width - PADDING - SCROLLBAR_WIDTH + 1;
+        if (builderMenuCollapsed) {
+            int collapsedHeight = PADDING * 2 + BUILDER_TITLE_HEIGHT;
+            return new FormationMenuLayout(4, PANEL_TOP, width, collapsedHeight, rowsTop, 0,
+                trackX, 0, contentHeight, false, width - PADDING * 2);
+        }
+        int viewportHeight = Math.min(contentHeight, maxContentHeight);
+        int height = PADDING * 2 + BUILDER_TITLE_HEIGHT + viewportHeight;
+        int contentWidth = width - PADDING * 2 - scrollbarSpace;
+        return new FormationMenuLayout(4, PANEL_TOP, width, height, rowsTop, viewportHeight,
+            trackX, viewportHeight, contentHeight, scrollable, contentWidth);
+    }
+
+    private static BuilderLayout formationCollapseAdapter(FormationMenuLayout layout) {
+        return new BuilderLayout(layout.x(), layout.y(), layout.width(), layout.height(),
+            layout.rowsTop(), 0, false, layout.trackX(), layout.trackHeight());
+    }
+
+    private static int formationContentRight(FormationMenuLayout layout) {
+        return layout.x() + layout.width() - PADDING
+            - (layout.scrollable() ? SCROLLBAR_GAP + SCROLLBAR_WIDTH : 0);
+    }
+
+    private static boolean insideFormationLayout(FormationMenuLayout layout, double mouseX, double mouseY) {
+        return mouseX >= layout.x() && mouseX < layout.x() + layout.width()
+            && mouseY >= layout.y() && mouseY < layout.y() + layout.height();
+    }
+
+    private static int formationMaxScroll(FormationMenuLayout layout) {
+        return Math.max(0, layout.contentHeight() - layout.viewportHeight());
+    }
+
+    private static void clampFormationScroll(FormationMenuLayout layout) {
+        formationScrollOffset = Math.max(0, Math.min(formationMaxScroll(layout), formationScrollOffset));
+    }
+
+    private static int formationThumbHeight(FormationMenuLayout layout) {
+        if (!layout.scrollable() || layout.trackHeight() <= 0 || layout.contentHeight() <= 0) {
+            return 0;
+        }
+        return Math.max(12, Math.min(layout.trackHeight(),
+            layout.trackHeight() * layout.viewportHeight() / layout.contentHeight()));
+    }
+
+    private static boolean formationScrollbarContains(
+        FormationMenuLayout layout, double mouseX, double mouseY
+    ) {
+        return layout.scrollable() && mouseX >= layout.trackX()
+            && mouseX < layout.trackX() + SCROLLBAR_WIDTH
+            && mouseY >= layout.rowsTop() && mouseY < layout.rowsTop() + layout.trackHeight();
+    }
+
+    private static void formationScrollFromMouse(FormationMenuLayout layout, double mouseY) {
+        int maxScroll = formationMaxScroll(layout);
+        if (maxScroll <= 0) {
+            formationScrollOffset = 0;
+            return;
+        }
+        int thumbHeight = formationThumbHeight(layout);
+        int travel = Math.max(1, layout.trackHeight() - thumbHeight);
+        double relative = (mouseY - layout.rowsTop() - thumbHeight / 2.0D) / travel;
+        formationScrollOffset = (int) Math.round(Math.max(0.0D, Math.min(1.0D, relative)) * maxScroll);
+    }
+
+    private static int formationActionX(FormationMenuLayout layout, int actionIndex) {
+        return formationContentRight(layout) - (3 * FORMATION_ACTION_SIZE + 2 * 2)
+            + actionIndex * FORMATION_ACTION_STEP;
+    }
+
+    private static int[] formationBackButtonRect(
+        FormationMenuLayout layout, List<FormationMenuRow> rows
+    ) {
+        int y = layout.rowsTop() - formationScrollOffset;
+        int[] fallback = null;
+        for (FormationMenuRow row : rows) {
+            if (row.kind() == FormationRowKind.DETAIL_GROUP || row.kind() == FormationRowKind.DETAIL_EMPTY) {
+                int bx = formationContentRight(layout) - FORMATION_ACTION_SIZE - 2;
+                int by = y + (row.height() - FORMATION_ACTION_SIZE) / 2;
+                fallback = new int[]{bx, by};
+                if (row.kind() == FormationRowKind.DETAIL_GROUP) {
+                    return fallback;
+                }
+            }
+            y += row.height();
+        }
+        return fallback;
+    }
+
+    private static int formationActionAt(
+        FormationMenuLayout layout, int nameRowY, double mouseX, double mouseY
+    ) {
+        int by = nameRowY + (FORMATION_NAME_HEIGHT - FORMATION_ACTION_SIZE) / 2;
+        if (mouseY < by || mouseY >= by + FORMATION_ACTION_SIZE) {
+            return 0;
+        }
+        for (int i = 0; i < 3; i++) {
+            int bx = formationActionX(layout, i);
+            if (mouseX >= bx && mouseX < bx + FORMATION_ACTION_SIZE) {
+                return i + 1;
+            }
+        }
+        return 0;
+    }
+
+    private static void updateFormationHover(
+        FormationMenuLayout layout, List<FormationMenuRow> rows, int mouseX, int mouseY
+    ) {
+        hoveredFormationIndex = -1;
+        hoveredFormationAction = 0;
+        hoveredFormationAdd = false;
+        hoveredFormationBack = false;
+        if (builderMenuCollapsed || !insideFormationLayout(layout, mouseX, mouseY)
+            || mouseY < layout.rowsTop() || mouseY >= layout.rowsTop() + layout.viewportHeight()) {
+            return;
+        }
+        int y = layout.rowsTop() - formationScrollOffset;
+        for (FormationMenuRow row : rows) {
+            int top = y;
+            int bottom = y + row.height();
+            y = bottom;
+            if (mouseY < top || mouseY >= bottom) {
+                continue;
+            }
+            if (row.kind() == FormationRowKind.LIST_NAME || row.kind() == FormationRowKind.LIST_COUNT) {
+                hoveredFormationIndex = row.formationIndex();
+                if (row.kind() == FormationRowKind.LIST_NAME) {
+                    hoveredFormationAction = formationActionAt(layout, top, mouseX, mouseY);
+                }
+            } else if (row.kind() == FormationRowKind.ADD) {
+                int bx = layout.x() + PADDING;
+                int by = top + 3;
+                hoveredFormationAdd = mouseX >= bx && mouseX < bx + layout.contentWidth()
+                    && mouseY >= by && mouseY < by + TAB_HEIGHT;
+            }
+            break;
+        }
+        int[] back = formationBackButtonRect(layout, rows);
+        if (back != null && back[1] >= layout.rowsTop()
+            && back[1] + FORMATION_ACTION_SIZE <= layout.rowsTop() + layout.viewportHeight()
+            && mouseX >= back[0] && mouseX < back[0] + FORMATION_ACTION_SIZE
+            && mouseY >= back[1] && mouseY < back[1] + FORMATION_ACTION_SIZE) {
+            hoveredFormationBack = true;
+        }
+    }
+
+    private static void renderFormationMenu(
+        MapScreen screen, GuiGraphics graphics, int mouseX, int mouseY
+    ) {
+        List<FormationMenuRow> rows = formationRows();
+        FormationMenuLayout layout = formationMenuLayout(screen, rows);
+        clampFormationScroll(layout);
+        Font font = Minecraft.getInstance().font;
+        int x = layout.x();
+        int y = layout.y();
+        int w = layout.width();
+        int h = layout.height();
+        graphics.fill(x, y, x + w, y + h, BACKGROUND);
+        graphics.fill(x, y, x + w, y + 1, BORDER);
+        graphics.fill(x, y + h - 1, x + w, y + h, BORDER);
+        graphics.fill(x, y, x + 1, y + h, BORDER);
+        graphics.fill(x + w - 1, y, x + w, y + h, BORDER);
+        BuilderLayout collapseAdapter = formationCollapseAdapter(layout);
+        int titleRight = builderCollapseX(collapseAdapter) - 3;
+        graphics.drawString(font, font.plainSubstrByWidth(formationMenuTitle().getString(),
+            Math.max(8, titleRight - (x + PADDING))), x + PADDING, y + PADDING, TEXT_HOVER, false);
+        renderBuilderCollapseButton(graphics, font, collapseAdapter, mouseX, mouseY);
+        if (builderMenuCollapsed) {
+            return;
+        }
+        graphics.fill(x + PADDING, layout.rowsTop() - 2, x + w - PADDING, layout.rowsTop() - 1, TAB_BORDER);
+        int contentRight = formationContentRight(layout);
+        int indent = font.width(" ");
+        graphics.enableScissor(x, layout.rowsTop(), x + w, layout.rowsTop() + layout.viewportHeight());
+        try {
+            int rowY = layout.rowsTop() - formationScrollOffset;
+            for (FormationMenuRow row : rows) {
+                int top = rowY;
+                rowY += row.height();
+                if (rowY <= layout.rowsTop() || top >= layout.rowsTop() + layout.viewportHeight()) {
+                    continue;
+                }
+                switch (row.kind()) {
+                    case LIST_NAME -> {
+                        boolean hovered = row.formationIndex() == hoveredFormationIndex;
+                        if (hovered) {
+                            graphics.fill(x + 1, top, contentRight, top + row.height(), 0x803E3E86);
+                        }
+                        int textX = x + PADDING + 1;
+                        int maxText = Math.max(8, contentRight - textX - 3 * FORMATION_ACTION_SIZE - 8);
+                        graphics.drawString(font, font.plainSubstrByWidth(row.text().getString(), maxText),
+                            textX, top + 5, hovered ? TEXT_HOVER : TEXT, false);
+                        if (hovered) {
+                            RemoteFormationStateMessage.FormationEntry formation =
+                                formationEntries.get(row.formationIndex());
+                            renderFormationActions(graphics, font, layout, top, formation);
+                        }
+                    }
+                    case LIST_COUNT -> {
+                        boolean hovered = row.formationIndex() == hoveredFormationIndex;
+                        graphics.drawString(font, font.plainSubstrByWidth(row.text().getString(),
+                            Math.max(8, layout.contentWidth() - indent - 4)),
+                            x + PADDING + 3 + indent, top + 3, hovered ? TEXT_HOVER : TEXT, false);
+                    }
+                    case DETAIL_GROUP -> {
+                        graphics.drawString(font, font.plainSubstrByWidth(row.text().getString(),
+                            Math.max(8, layout.contentWidth() - FORMATION_ACTION_SIZE - 8)),
+                            x + PADDING + 1, top + 5, TEXT_HOVER, false);
+                    }
+                    case DETAIL_NAME -> graphics.drawString(font,
+                        font.plainSubstrByWidth(row.text().getString(), Math.max(8, layout.contentWidth() - indent - 4)),
+                        x + PADDING + 3 + indent, top + 4, TEXT, false);
+                    case EMPTY, DETAIL_EMPTY -> graphics.drawString(font,
+                        font.plainSubstrByWidth(row.text().getString(), Math.max(8, layout.contentWidth() - 4)),
+                        x + PADDING + 3, top + 5, HINT, false);
+                    case ADD -> drawTab(graphics, font, x + PADDING, top + 3, layout.contentWidth(),
+                        row.text(), hoveredFormationAdd);
+                }
+            }
+            if (formationDetailId >= 0) {
+                int[] back = formationBackButtonRect(layout, rows);
+                if (back != null && back[1] >= layout.rowsTop()
+                    && back[1] + FORMATION_ACTION_SIZE <= layout.rowsTop() + layout.viewportHeight()) {
+                    graphics.fill(back[0], back[1], back[0] + FORMATION_ACTION_SIZE,
+                        back[1] + FORMATION_ACTION_SIZE, hoveredFormationBack ? 0xFFFFE04D : 0xFFD8A31A);
+                    String arrow = "←";
+                    graphics.drawString(font, arrow,
+                        back[0] + (FORMATION_ACTION_SIZE - font.width(arrow)) / 2,
+                        back[1] + (FORMATION_ACTION_SIZE - 8) / 2, 0xFF201800, false);
+                }
+            }
+        } finally {
+            graphics.disableScissor();
+        }
+        if (layout.scrollable()) {
+            int trackTop = layout.rowsTop();
+            graphics.fill(layout.trackX(), trackTop, layout.trackX() + SCROLLBAR_WIDTH,
+                trackTop + layout.trackHeight(), 0xFF303044);
+            int thumbHeight = formationThumbHeight(layout);
+            int maxScroll = formationMaxScroll(layout);
+            int thumbY = trackTop + (maxScroll == 0 ? 0
+                : (layout.trackHeight() - thumbHeight) * formationScrollOffset / maxScroll);
+            graphics.fill(layout.trackX(), thumbY, layout.trackX() + SCROLLBAR_WIDTH,
+                thumbY + thumbHeight, formationDraggingScrollbar ? 0xFFFFFFFF : 0xFFB2B2D0);
+        }
+        if (hoveredFormationAdd) {
+            Minecraft minecraft = Minecraft.getInstance();
+            long now = minecraft.level == null ? 0L : minecraft.level.getGameTime();
+            screen.setTooltipForNextRenderPass(Component.translatable(
+                now < formationMissingBannerUntil
+                    ? "coloniestrivia.formation.missing_banner"
+                    : "coloniestrivia.formation.add.tooltip"));
+        }
+    }
+
+    private static void renderFormationActions(
+        GuiGraphics graphics, Font font, FormationMenuLayout layout, int rowTop,
+        RemoteFormationStateMessage.FormationEntry formation
+    ) {
+        int by = rowTop + (FORMATION_NAME_HEIGHT - FORMATION_ACTION_SIZE) / 2;
+        boolean empty = formation.guards().isEmpty();
+        int arrowX = formationActionX(layout, 0);
+        boolean arrowHovered = hoveredFormationAction == 1 && !empty;
+        graphics.fill(arrowX, by, arrowX + FORMATION_ACTION_SIZE, by + FORMATION_ACTION_SIZE,
+            empty ? 0xFF1B4D22 : (arrowHovered ? 0xFF39A64A : 0xFF2E7D32));
+        String arrow = "→";
+        graphics.drawString(font, arrow,
+            arrowX + (FORMATION_ACTION_SIZE - font.width(arrow)) / 2,
+            by + (FORMATION_ACTION_SIZE - 8) / 2, empty ? 0xFF86A88C : TEXT_HOVER, false);
+        int renameX = formationActionX(layout, 1);
+        graphics.fill(renameX, by, renameX + FORMATION_ACTION_SIZE, by + FORMATION_ACTION_SIZE,
+            hoveredFormationAction == 2 ? 0xFFFFD24D : 0xFFD8A31A);
+        graphics.drawString(font, "R",
+            renameX + (FORMATION_ACTION_SIZE - font.width("R")) / 2,
+            by + (FORMATION_ACTION_SIZE - 8) / 2, 0xFF201800, false);
+        int deleteX = formationActionX(layout, 2);
+        graphics.fill(deleteX, by, deleteX + FORMATION_ACTION_SIZE, by + FORMATION_ACTION_SIZE,
+            hoveredFormationAction == 3 ? 0xFFB03A3A : DELETE_BACKGROUND);
+        graphics.drawString(font, "×",
+            deleteX + (FORMATION_ACTION_SIZE - font.width("×")) / 2,
+            by + (FORMATION_ACTION_SIZE - 8) / 2, TEXT_HOVER, false);
+    }
+
+    private static boolean formationMouseClicked(
+        MapScreen screen, double mouseX, double mouseY, int button
+    ) {
+        List<FormationMenuRow> rows = formationRows();
+        FormationMenuLayout layout = formationMenuLayout(screen, rows);
+        clampFormationScroll(layout);
+        if (button != 0) {
+            return true;
+        }
+        BuilderLayout collapseAdapter = formationCollapseAdapter(layout);
+        if (overBuilderCollapse(collapseAdapter, mouseX, mouseY)) {
+            builderMenuCollapsed = !builderMenuCollapsed;
+            formationDraggingScrollbar = false;
+            formationScrollOffset = 0;
+            hoveredFormationIndex = -1;
+            hoveredFormationAction = 0;
+            hoveredFormationAdd = false;
+            hoveredFormationBack = false;
+            return true;
+        }
+        if (builderMenuCollapsed) {
+            return true;
+        }
+        if (formationScrollbarContains(layout, mouseX, mouseY)) {
+            formationDraggingScrollbar = true;
+            formationScrollFromMouse(layout, mouseY);
+            return true;
+        }
+        if (!insideFormationLayout(layout, mouseX, mouseY)
+            || mouseY < layout.rowsTop() || mouseY >= layout.rowsTop() + layout.viewportHeight()) {
+            return true;
+        }
+        int rowY = layout.rowsTop() - formationScrollOffset;
+        for (FormationMenuRow row : rows) {
+            int top = rowY;
+            int bottom = rowY + row.height();
+            rowY = bottom;
+            if (mouseY < top || mouseY >= bottom) {
+                continue;
+            }
+            if (row.kind() == FormationRowKind.ADD) {
+                int bx = layout.x() + PADDING;
+                int by = top + 3;
+                if (mouseX >= bx && mouseX < bx + layout.contentWidth()
+                    && mouseY >= by && mouseY < by + TAB_HEIGHT) {
+                    handleFormationAdd();
+                }
+                return true;
+            }
+            if (row.kind() == FormationRowKind.LIST_NAME) {
+                int action = formationActionAt(layout, top, mouseX, mouseY);
+                if (action == 0) {
+                    return true;
+                }
+                RemoteFormationStateMessage.FormationEntry formation = formationEntries.get(row.formationIndex());
+                if (action == 1) {
+                    if (!formation.guards().isEmpty()) {
+                        formationDetailId = formation.id();
+                        formationScrollOffset = 0;
+                        hoveredFormationIndex = -1;
+                        hoveredFormationAction = 0;
+                    }
+                } else if (action == 2) {
+                    renameFormationId = formation.id();
+                    renameFormationInput = formation.name();
+                    deleteConfirmFormationId = -1;
+                } else if (action == 3) {
+                    deleteConfirmFormationId = formation.id();
+                    renameFormationId = -1;
+                    renameFormationInput = "";
+                }
+                return true;
+            }
+            if (row.kind() == FormationRowKind.DETAIL_GROUP || row.kind() == FormationRowKind.DETAIL_EMPTY) {
+                int[] back = formationBackButtonRect(layout, rows);
+                if (back != null && mouseX >= back[0] && mouseX < back[0] + FORMATION_ACTION_SIZE
+                    && mouseY >= back[1] && mouseY < back[1] + FORMATION_ACTION_SIZE) {
+                    formationDetailId = -1;
+                    formationScrollOffset = 0;
+                    hoveredFormationIndex = -1;
+                    hoveredFormationAction = 0;
+                    hoveredFormationBack = false;
+                }
+                return true;
+            }
+            return true;
+        }
+        return true;
+    }
+
+    private static List<RemoteFormationStateMessage.MemberRef> formationMembersFromSelection() {
+        List<RemoteFormationStateMessage.MemberRef> members = new ArrayList<>();
+        for (MapIcon marker : selected.values()) {
+            if (marker.kind() != MapIcon.Kind.HUT) {
+                continue;
+            }
+            members.add(new RemoteFormationStateMessage.MemberRef(
+                marker.colonyId(), marker.pos().immutable(), marker.dimension().location()
+            ));
+        }
+        return members;
+    }
+
+    private static boolean hasFormationBanner() {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player == null) {
+            return false;
+        }
+        var inventory = minecraft.player.getInventory();
+        for (int i = 0; i < inventory.getContainerSize(); i++) {
+            ItemStack stack = inventory.getItem(i);
+            if (!stack.isEmpty() && stack.is(ModItems.bannerRallyGuards)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void handleFormationAdd() {
+        if (!hasFormationBanner()) {
+            Minecraft minecraft = Minecraft.getInstance();
+            long now = minecraft.level == null ? 0L : minecraft.level.getGameTime();
+            formationMissingBannerUntil = now + 20L;
+            return;
+        }
+        sendFormationAction(FormationAction.CREATE, 0, "", List.of());
+    }
+
+    private static void sendFormationAction(
+        int action, int formationId, String name,
+        List<RemoteFormationStateMessage.MemberRef> members
+    ) {
+        new RemoteFormationActionMessage(action, formationId, name, members).sendToServer();
+        requestFormationStateSoon();
+    }
+
+    private static final class FormationAction {
+        private static final int CREATE = 0;
+        private static final int RENAME = 1;
+        private static final int DELETE = 2;
+        private static final int SET_MEMBERS = 3;
+        private static final int ADD_MEMBERS = 4;
+    }
+
+    private static void applyFormationHotkey(int zeroBasedIndex, boolean append) {
+        if (zeroBasedIndex < 0 || zeroBasedIndex >= formationEntries.size()) {
+            return;
+        }
+        RemoteFormationStateMessage.FormationEntry formation = formationEntries.get(zeroBasedIndex);
+        List<RemoteFormationStateMessage.MemberRef> members = formationMembersFromSelection();
+        if (append && members.isEmpty()) {
+            return;
+        }
+        sendFormationAction(append ? FormationAction.ADD_MEMBERS : FormationAction.SET_MEMBERS,
+            formation.id(), "", members);
+    }
+
+    /** Dialog keyboard input (rename/delete confirmation). Called from MapScreen keyPressed. */
+    public static boolean handleKeyPressed(int key, int scanCode, int modifiers) {
+        if (renameFormationId >= 0) {
+            if (key == KEY_ESCAPE) {
+                renameFormationId = -1;
+                renameFormationInput = "";
+            } else if (key == KEY_ENTER || key == KEY_KP_ENTER) {
+                confirmFormationRename();
+            } else if (key == KEY_BACKSPACE && !renameFormationInput.isEmpty()) {
+                renameFormationInput = renameFormationInput.substring(0,
+                    renameFormationInput.offsetByCodePoints(renameFormationInput.length(), -1));
+            }
+            return true;
+        }
+        if (deleteConfirmFormationId >= 0) {
+            if (key == KEY_ESCAPE) {
+                deleteConfirmFormationId = -1;
+            } else if (key == KEY_ENTER || key == KEY_KP_ENTER) {
+                confirmFormationDelete();
+            }
+            return true;
+        }
+        if (isActive() && mode == Mode.DEPLOY && hiringPopup == null
+            && key >= 49 && key <= 57) {
+            int index = key - 49;
+            boolean ctrl = (modifiers & MOD_CONTROL) != 0;
+            boolean shift = (modifiers & MOD_SHIFT) != 0;
+            if (ctrl && !shift) {
+                applyFormationHotkey(index, false);
+                return true;
+            }
+            if (shift && !ctrl) {
+                applyFormationHotkey(index, true);
+                return true;
+            }
+        }
+        return handleEscape(key);
+    }
+
+    /** Character input while the rename dialog is open. Registered via ScreenEvent.CharacterTyped.Pre. */
+    public static boolean handleCharTyped(char character) {
+        if (renameFormationId >= 0) {
+            if (!Character.isISOControl(character) && renameFormationInput.length() < 48) {
+                renameFormationInput += character;
+            }
+            return true;
+        }
+        return deleteConfirmFormationId >= 0;
+    }
+
+    private static void confirmFormationRename() {
+        int id = renameFormationId;
+        String name = renameFormationInput.trim();
+        renameFormationId = -1;
+        renameFormationInput = "";
+        if (id >= 0 && !name.isEmpty()) {
+            sendFormationAction(FormationAction.RENAME, id, name, List.of());
+        }
+    }
+
+    private static void confirmFormationDelete() {
+        int id = deleteConfirmFormationId;
+        deleteConfirmFormationId = -1;
+        if (id >= 0) {
+            sendFormationAction(FormationAction.DELETE, id, "", List.of());
+        }
+    }
+
+    private static boolean formationDialogOpen() {
+        return renameFormationId >= 0 || deleteConfirmFormationId >= 0;
+    }
+
+    private static int formationDialogHeight() {
+        return 86;
+    }
+
+    private static int[] formationDialogConfirmRect(MapScreen screen) {
+        int x = (screen.width - FORMATION_DIALOG_WIDTH) / 2;
+        int y = (screen.height - formationDialogHeight()) / 2;
+        int confirmWidth = renameFormationId >= 0 ? 48 : 60;
+        int cancelX = x + FORMATION_DIALOG_WIDTH - 12 - 48;
+        int confirmX = cancelX - 4 - confirmWidth;
+        int buttonY = y + formationDialogHeight() - 26;
+        return new int[]{confirmX, buttonY, confirmWidth, 16};
+    }
+
+    private static int[] formationDialogCancelRect(MapScreen screen) {
+        int x = (screen.width - FORMATION_DIALOG_WIDTH) / 2;
+        int y = (screen.height - formationDialogHeight()) / 2;
+        return new int[]{x + FORMATION_DIALOG_WIDTH - 12 - 48, y + formationDialogHeight() - 26, 48, 16};
+    }
+
+    private static void renderFormationDialog(
+        MapScreen screen, GuiGraphics graphics, int mouseX, int mouseY
+    ) {
+        if (!formationDialogOpen()) {
+            return;
+        }
+        Font font = Minecraft.getInstance().font;
+        graphics.fill(0, 0, screen.width, screen.height, 0x66000000);
+        int x = (screen.width - FORMATION_DIALOG_WIDTH) / 2;
+        int y = (screen.height - formationDialogHeight()) / 2;
+        int w = FORMATION_DIALOG_WIDTH;
+        int h = formationDialogHeight();
+        graphics.fill(x, y, x + w, y + h, BACKGROUND);
+        graphics.fill(x, y, x + w, y + 1, BORDER);
+        graphics.fill(x, y + h - 1, x + w, y + h, BORDER);
+        graphics.fill(x, y, x + 1, y + h, BORDER);
+        graphics.fill(x + w - 1, y, x + w, y + h, BORDER);
+        Component title;
+        if (renameFormationId >= 0) {
+            title = Component.translatable("coloniestrivia.formation.dialog.rename");
+        } else {
+            title = Component.translatable("coloniestrivia.formation.dialog.delete");
+        }
+        graphics.drawString(font, title, x + 12, y + 10, TEXT_HOVER, false);
+        if (renameFormationId >= 0) {
+            int fx = x + 12;
+            int fy = y + 27;
+            int fw = w - 24;
+            graphics.fill(fx, fy, fx + fw, fy + 16, 0xFF10101A);
+            graphics.fill(fx, fy, fx + fw, fy + 1, TAB_BORDER);
+            graphics.fill(fx, fy + 15, fx + fw, fy + 16, TAB_BORDER);
+            graphics.fill(fx, fy, fx + 1, fy + 16, TAB_BORDER);
+            graphics.fill(fx + fw - 1, fy, fx + fw, fy + 16, TAB_BORDER);
+            String shown = renameFormationInput + "_";
+            graphics.drawString(font, font.plainSubstrByWidth(shown, fw - 8),
+                fx + 4, fy + 4, TEXT_HOVER, false);
+        } else {
+            RemoteFormationStateMessage.FormationEntry formation = formationById(deleteConfirmFormationId);
+            String name = formation == null ? "?" : formation.name();
+            graphics.drawString(font, Component.translatable("coloniestrivia.formation.delete.confirm", name),
+                x + 12, y + 29, TEXT, false);
+        }
+        int[] confirm = formationDialogConfirmRect(screen);
+        int[] cancel = formationDialogCancelRect(screen);
+        boolean confirmHover = mouseX >= confirm[0] && mouseX < confirm[0] + confirm[2]
+            && mouseY >= confirm[1] && mouseY < confirm[1] + 16;
+        boolean cancelHover = mouseX >= cancel[0] && mouseX < cancel[0] + cancel[2]
+            && mouseY >= cancel[1] && mouseY < cancel[1] + 16;
+        drawTab(graphics, font, confirm[0], confirm[1], confirm[2],
+            Component.translatable(renameFormationId >= 0
+                ? "coloniestrivia.formation.dialog.confirm" : "coloniestrivia.formation.dialog.confirm_delete"),
+            confirmHover);
+        drawTab(graphics, font, cancel[0], cancel[1], cancel[2],
+            Component.translatable("coloniestrivia.formation.dialog.cancel"), cancelHover);
+    }
+
+    private static void handleFormationDialogClick(
+        MapScreen screen, double mouseX, double mouseY, int button
+    ) {
+        if (!formationDialogOpen() || button != 0) {
+            return;
+        }
+        int[] confirm = formationDialogConfirmRect(screen);
+        int[] cancel = formationDialogCancelRect(screen);
+        if (mouseX >= confirm[0] && mouseX < confirm[0] + confirm[2]
+            && mouseY >= confirm[1] && mouseY < confirm[1] + 16) {
+            if (renameFormationId >= 0) {
+                confirmFormationRename();
+            } else {
+                confirmFormationDelete();
+            }
+        } else if (mouseX >= cancel[0] && mouseX < cancel[0] + cancel[2]
+            && mouseY >= cancel[1] && mouseY < cancel[1] + 16) {
+            renameFormationId = -1;
+            renameFormationInput = "";
+            deleteConfirmFormationId = -1;
+        }
+    }
+
     private static void renderLeftDragGhost(
         MapScreen screen, GuiGraphics graphics, int mouseX, int mouseY
     ) {
@@ -1314,6 +2163,18 @@ public final class BuildPlanner {
         List<DragLine> lines = new ArrayList<>();
         if (mode == Mode.HIRE) {
             lines.addAll(hiringDragAttributeLines(screen, pressedLeftEntry, mouseX, mouseY));
+        }
+        if (lines.isEmpty() && (mode == Mode.UPGRADE || mode == Mode.REPAIR)) {
+            String distance = builderDropDistanceText(screen, pressedLeftEntry, mouseX, mouseY);
+            if (distance != null) {
+                lines.add(new DragLine(distance, TEXT_HOVER));
+            }
+        }
+        if (lines.isEmpty() && mode == Mode.HOUSING) {
+            String distance = housingDropDistanceText(screen, pressedLeftEntry, mouseX, mouseY);
+            if (distance != null) {
+                lines.add(new DragLine(distance, TEXT_HOVER));
+            }
         }
         if (lines.isEmpty()) {
             lines.add(new DragLine(pressedLeftEntry.name().getString(), TEXT_HOVER));
@@ -1394,6 +2255,52 @@ public final class BuildPlanner {
             "com.minecolonies.coremod.gui.citizen.skills." + skill.name().toLowerCase(Locale.US)
         ).getString();
         return name + ": " + citizen.getCitizenSkillHandler().getLevel(skill);
+    }
+
+    private static String builderDropDistanceText(
+        MapScreen screen, BuilderChoice entry, double mouseX, double mouseY
+    ) {
+        if (entry.hutPos() == null) {
+            return null;
+        }
+        MapIcon target = leftDropTarget(screen, mouseX, mouseY);
+        if (target == null) {
+            return null;
+        }
+        double distance = Math.sqrt(entry.hutPos().distSqr(target.pos()));
+        return Component.translatable("coloniestrivia.drag.distance",
+            (int) Math.round(distance)).getString();
+    }
+
+    private static String housingDropDistanceText(
+        MapScreen screen, BuilderChoice entry, double mouseX, double mouseY
+    ) {
+        MapIcon target = leftDropTarget(screen, mouseX, mouseY);
+        if (target == null || target.kind() != MapIcon.Kind.HUT) {
+            return null;
+        }
+        IBuildingView building = IconLookup.building(target);
+        if (!(building instanceof LivingBuildingView)) {
+            return null;
+        }
+        ICitizenDataView citizen = findClientCitizen(entry);
+        if (citizen == null || citizen.getWorkBuilding() == null) {
+            return null;
+        }
+        double distance = Math.sqrt(citizen.getWorkBuilding().distSqr(target.pos()));
+        return Component.translatable("coloniestrivia.drag.distance",
+            (int) Math.round(distance)).getString();
+    }
+
+    private static ICitizenDataView findClientCitizen(BuilderChoice entry) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level == null) {
+            return null;
+        }
+        IColonyView colony = IColonyManager.getInstance().getColonyView(
+            entry.colonyId(), minecraft.level.dimension()
+        );
+        return colony == null ? null : colony.getCitizen(entry.citizenId());
     }
 
     private static Component labelFor(MapIcon marker) {
@@ -1747,10 +2654,28 @@ public final class BuildPlanner {
             return;
         }
         hoveredBuilder = -1;
+        hoveredFormationIndex = -1;
+        hoveredFormationAction = 0;
+        hoveredFormationAdd = false;
+        hoveredFormationBack = false;
         pruneSelection();
         List<MapIcon> entries = currentEntries();
         MenuLayout layout = menuLayout(screen, entries);
         if (leftMenuVisible()) {
+            if (formationMenuActive()) {
+                List<FormationMenuRow> rows = formationRows();
+                FormationMenuLayout formationLayout = formationMenuLayout(screen, rows);
+                if (insideFormationLayout(formationLayout, mouseX, mouseY)) {
+                    clampFormationScroll(formationLayout);
+                    updateFormationHover(formationLayout, rows, mouseX, mouseY);
+                    hoveredRow = -1;
+                    hoveredDelete = false;
+                    hoveredArrow = false;
+                    hoveredVisibility = false;
+                    hoveredMarker = null;
+                    return;
+                }
+            } else {
             List<BuilderChoice> builders = builderChoices();
             syncSelectedBuilder(builders);
             BuilderLayout builderLayout = builderLayout(screen, builders);
@@ -1763,6 +2688,7 @@ public final class BuildPlanner {
                 hoveredVisibility = false;
                 hoveredMarker = null;
                 return;
+            }
             }
         }
         hoveredRow = entryAt(layout, entries, mouseX, mouseY);
@@ -1791,6 +2717,10 @@ public final class BuildPlanner {
         }
         if (HutPicker.isOpen()) {
             return false; // let the picker consume its own click/close first
+        }
+        if (formationDialogOpen()) {
+            handleFormationDialogClick(screen, mouseX, mouseY, button);
+            return true;
         }
         PlannerButtons buttons = buttons(screen);
         layoutButtons(screen, buttons);
@@ -1842,6 +2772,14 @@ public final class BuildPlanner {
         List<MapIcon> entries = currentEntries();
         MenuLayout layout = menuLayout(screen, entries);
         if (leftMenuVisible()) {
+            if (formationMenuActive()) {
+                List<FormationMenuRow> rows = formationRows();
+                FormationMenuLayout formationLayout = formationMenuLayout(screen, rows);
+                clampFormationScroll(formationLayout);
+                if (insideFormationLayout(formationLayout, mouseX, mouseY)) {
+                    return formationMouseClicked(screen, mouseX, mouseY, button);
+                }
+            } else {
             List<BuilderChoice> builders = builderChoices();
             BuilderLayout builderLayout = builderLayout(screen, builders);
             if (insideBuilder(builderLayout, mouseX, mouseY)) {
@@ -1876,6 +2814,7 @@ public final class BuildPlanner {
                     }
                 }
                 return true;
+            }
             }
         }
         if (inside(layout, mouseX, mouseY)) {
@@ -1992,6 +2931,14 @@ public final class BuildPlanner {
         if (!isActive() || owner != screen) {
             return false;
         }
+        if (formationDialogOpen()) {
+            return true;
+        }
+        if (formationDraggingScrollbar && button == 0) {
+            FormationMenuLayout formationLayout = formationMenuLayout(screen, formationRows());
+            formationScrollFromMouse(formationLayout, mouseY);
+            return true;
+        }
         if (defenseDragActive && button == 1) {
             addDefenseDragPoint(mouseX, mouseY);
             return true;
@@ -2032,6 +2979,13 @@ public final class BuildPlanner {
     public static boolean mouseReleased(MapScreen screen, double mouseX, double mouseY, int button) {
         if (!isActive() || owner != screen) {
             return false;
+        }
+        if (formationDialogOpen()) {
+            return true;
+        }
+        if (formationDraggingScrollbar && button == 0) {
+            formationDraggingScrollbar = false;
+            return true;
         }
         if (defenseDragActive && button == 1) {
             addDefenseDragPoint(mouseX, mouseY);
@@ -2221,7 +3175,21 @@ public final class BuildPlanner {
         if (!isActive() || owner != screen) {
             return false;
         }
+        if (formationDialogOpen()) {
+            return true;
+        }
         if (leftMenuVisible()) {
+            if (formationMenuActive()) {
+                FormationMenuLayout formationLayout = formationMenuLayout(screen, formationRows());
+                if (insideFormationLayout(formationLayout, mouseX, mouseY)) {
+                    if (!builderMenuCollapsed && scrollY != 0.0D) {
+                        formationScrollOffset += scrollY > 0.0D ? -18 : 18;
+                        formationScrollOffset = Math.max(0,
+                            Math.min(formationMaxScroll(formationLayout), formationScrollOffset));
+                    }
+                    return true;
+                }
+            } else {
             List<BuilderChoice> builders = builderChoices();
             BuilderLayout builderLayout = builderLayout(screen, builders);
             if (insideBuilder(builderLayout, mouseX, mouseY)) {
@@ -2235,6 +3203,7 @@ public final class BuildPlanner {
                         builderScrollOffset + (scrollY > 0.0D ? -1 : 1)));
                 }
                 return true;
+            }
             }
         }
         List<MapIcon> entries = currentEntries();
@@ -2406,8 +3375,14 @@ public final class BuildPlanner {
     }
 
     private static MapIcon leftDropTarget(MapScreen screen, double mouseX, double mouseY) {
-        if (leftMenuVisible() && insideBuilder(builderLayout(screen, builderChoices()), mouseX, mouseY)) {
-            return null;
+        if (leftMenuVisible()) {
+            if (formationMenuActive()) {
+                if (insideFormationLayout(formationMenuLayout(screen, formationRows()), mouseX, mouseY)) {
+                    return null;
+                }
+            } else if (insideBuilder(builderLayout(screen, builderChoices()), mouseX, mouseY)) {
+                return null;
+            }
         }
         if (overButtons(screen, mouseX, mouseY) || MapFilterButtons.isOver(screen, mouseX, mouseY)
             || ((MapScreenAccessor) (Object) screen).coloniestrivia$overControls(mouseX, mouseY)) {
@@ -2585,7 +3560,15 @@ public final class BuildPlanner {
             return;
         }
         ICitizenDataView citizen = building.getColony().getCitizen(entry.citizenId());
-        if (citizen == null || citizen.getHomeBuilding() != null) {
+        if (citizen == null) {
+            return;
+        }
+        BlockPos oldHome = citizen.getHomeBuilding();
+        if (oldHome != null && home.getPosition().equals(oldHome)) {
+            return; // native assign message would unassign when sent to the current home
+        }
+        if (!"coloniestrivia.citizen.homeless".equals(entry.groupLabelKey())
+            && !"coloniestrivia.citizen.long_commute".equals(entry.groupLabelKey())) {
             return;
         }
         new AssignUnassignMessage(home, true, citizen.getId(), null).sendToServer();
@@ -3334,6 +4317,7 @@ public final class BuildPlanner {
         ensurePendingUpgradesLoaded();
         long now = minecraft.level.getGameTime();
         pollDeployState(minecraft, now);
+        pollFormationState(minecraft, now);
         RECENT_ASSIGNMENTS.entrySet().removeIf(entry -> now - entry.getValue() > 300L);
         if (PENDING_UPGRADES.isEmpty()) {
             return;
@@ -3830,6 +4814,17 @@ public final class BuildPlanner {
             return;
         }
         MapIcons.renderBuilderHut(graphics, screen, hut);
+        if (mode == Mode.HOUSING
+            && "coloniestrivia.citizen.long_commute".equals(selectedBuilder.groupLabelKey())) {
+            ICitizenDataView citizen = findClientCitizen(selectedBuilder);
+            if (citizen != null && citizen.getHomeBuilding() != null) {
+                MapIcon homeMarker = MapIcons.findMarker(minecraft.level.dimension(),
+                    citizen.getHomeBuilding(), MapIcon.Kind.HUT);
+                if (homeMarker != null) {
+                    MapIcons.renderBuilderHut(graphics, screen, homeMarker, 0xFFFF8C1A, 0x66FF9A2D);
+                }
+            }
+        }
         if (mode != Mode.UPGRADE && mode != Mode.REPAIR) {
             return;
         }
@@ -3966,6 +4961,7 @@ public final class BuildPlanner {
                 // Fully opaque so Diorama's native bottom help cannot show through underneath.
                 graphics.fill(0, screen.height - 14, screen.width, screen.height, 0xFF000000);
                 graphics.drawString(font, help, 6, screen.height - 11, -3616550, false);
+                renderFormationDialog(screen, graphics, mouseX, mouseY);
             }
         }
         graphics.flush();

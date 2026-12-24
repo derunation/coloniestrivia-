@@ -5,7 +5,7 @@ issueTrackerURL = "https://github.com/derunation/coloniestrivia-/issues"
 
 [[mods]]
 modId = "coloniestrivia"
-version = "0.3.7"
+version = "0.3.8"
 displayName = "Colonies Trivia"
 authors = "Derunation"
 logoFile = "icon.png"

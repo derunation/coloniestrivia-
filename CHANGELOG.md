@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.3.8 — 2026-12-25
+
+### 中文
+
+- 住房模式：选中长程通勤公民时额外用橙色高亮其当前居住地（工作地仍为绿色高亮）；拖拽到 LivingBuildingView 时将提示改为新住房与工作地点的距离；允许长程通勤公民通过原生 AssignUnassignMessage 搬家（避免拖回当前住房造成解雇）。
+- 升级/维修模式：拖拽建筑工到目标时提示建筑工小屋到目标的距离。
+- 临时命令 `/minecoloniest fire`（需 OP/权限等级 2）：从玩家准星方向做 64 格实体 AABB 射线检测，解雇指向的 `AbstractEntityCitizen` 的当前工作模块，并在聊天栏反馈成功/未就业/没有目标。代码隔离在 `command/TemporaryFireCommand.java`，下次迭代可整文件删除。
+- 规划子模式记忆：退出规划时把当前子模式记录在内存 `lastPlanningMode`，下次进入直接恢复（含 Repair 扫描/Upgrade 目标刷新）；游戏启动后第一次进入仍默认升级。
+- 新增服务端持久化编队系统：`FormationService` 将编队（id、名称、成员建筑列表）写入存档目录的 `coloniestrivia-formations.json`；支持创建、重命名、删除、覆盖成员、增量成员；同步消息 `RemoteFormationStateMessage` 向客户端发送编队名和服务端聚合的卫兵姓名/职业列表。
+- 部署模式未选中建筑（或详情页）时左侧显示“编队”菜单：按编队名分组显示各职业数量（每行最多 3 种、0 不显示），无编队显示灰色“没有可显示的编队”；底部“新增”按钮跟随滚动，消耗 1 个 `minecolonies:banner_rally_guards` 新建空编队，缺少时显示 1 秒“缺少集结旗帜”Tooltip。
+- 编队行悬停显示绿色“→”、黄色“R”、红色“×”：空编队箭头为深绿且无法点击；非空进入详情页（按骑士/首领侍卫/弓箭手/德鲁伊/神射手/骑兵分组的姓名列表），第一个小标题右侧有黄色“←”返回；R 打开重命名输入框（支持逐字符输入、退格、回车确认、ESC取消），× 打开二次确认删除对话框。
+- 编队快捷键（部署模式）：`Ctrl+1..9` 用当前所选建筑列表覆盖对应编号编队，`Shift+1..9` 增量追加；编号按当前编队列表顺序。客户端只发送成员建筑引用，服务端校验殖民地和 RALLY_GUARDS 权限后持久化。
+
+### English
+
+- Housing: selected long-commute citizens additionally orange-highlight their current residence (work building remains green); dragging over a LivingBuildingView shows the distance from the candidate home to the work building; long-commute citizens can now be moved with native AssignUnassignMessage (dropping on the current home is ignored to avoid native unassignment).
+- Upgrade/Repair: dragging a builder shows the distance between the builder hut and the target.
+- Temporary `/minecoloniest fire` (OP/permission level 2): 64-block AABB ray from the player's eye fires the pointed-at `AbstractEntityCitizen` from its current work module and reports success/not-employed/no-target in chat. Isolated in `command/TemporaryFireCommand.java` for deletion next iteration.
+- Planning sub-mode memory: exiting planning stores the current mode in memory `lastPlanningMode`; entering restores it (including Repair scan/Upgrade target refresh); first entry after game launch remains Upgrade.
+- Persistent server-side formation system: `FormationService` stores formations (id, name, member buildings) in save-root `coloniestrivia-formations.json`; supports create/rename/delete/replace members/add members; `RemoteFormationStateMessage` syncs names and server-aggregated guard names/job paths.
+- Deploy mode with no selected building (or formation detail) shows the Formations left menu: formation names with per-job counts (max 3 kinds per line, zero omitted), gray “No formations to display” when empty; scrollable bottom Add button consumes one `minecolonies:banner_rally_guards` to create an empty formation and shows “Missing rally banner” for 1 second when unavailable.
+- Hovered formation rows show green →, yellow R, red ×: empty formations have a dark-green unclickable arrow; non-empty opens the detail page (guard names grouped Knight/Huscarl/Archer/Druid/Marksman/Cavalry) with a yellow ← beside the first group heading; R opens an inline rename text dialog (character input, backspace, Enter confirm, ESC cancel) and × opens a second-confirmation delete dialog.
+- Formation hotkeys (Deploy): `Ctrl+1..9` replaces that indexed formation with the currently selected buildings, `Shift+1..9` appends them; index follows current list order. Client sends building refs; server validates colony and RALLY_GUARDS permission before saving.
+
 ## 0.3.7 — 2026-12-25
 
 ### 中文

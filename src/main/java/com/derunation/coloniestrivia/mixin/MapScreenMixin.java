@@ -303,7 +303,7 @@ public abstract class MapScreenMixin {
     private void coloniestrivia$closeHutPicker(
         int key, int scanCode, int modifiers, CallbackInfoReturnable<Boolean> cir
     ) {
-        if (BuildPlanner.handleEscape(key)) {
+        if (BuildPlanner.handleKeyPressed(key, scanCode, modifiers)) {
             cir.setReturnValue(true);
             return;
         }

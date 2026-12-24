@@ -411,6 +411,13 @@ public final class MapIcons {
 
     /** Draw the selected builder's hut in green above the planner layer. */
     public static void renderBuilderHut(GuiGraphics graphics, MapScreen screen, MapIcon builderMarker) {
+        renderBuilderHut(graphics, screen, builderMarker, 0xFF35D06A, 0x6633CC66);
+    }
+
+    /** Same highlight frame as the builder selection, with a custom border/glow colour. */
+    public static void renderBuilderHut(
+        GuiGraphics graphics, MapScreen screen, MapIcon builderMarker, int borderColor, int glowColor
+    ) {
         if (builderMarker == null) {
             return;
         }
@@ -431,13 +438,12 @@ public final class MapIcons {
         int bottom = (int) Math.ceil(placed.y() + placed.half()) + 3;
         graphics.enableScissor(view.x(), clipTop, view.x() + view.width(), clipBottom);
         try {
-            graphics.fill(left, top, right, bottom, 0x6633CC66);
+            graphics.fill(left, top, right, bottom, glowColor);
             int thickness = 2;
-            int color = 0xFF35D06A;
-            graphics.fill(left, top, right, top + thickness, color);
-            graphics.fill(left, bottom - thickness, right, bottom, color);
-            graphics.fill(left, top, left + thickness, bottom, color);
-            graphics.fill(right - thickness, top, right, bottom, color);
+            graphics.fill(left, top, right, top + thickness, borderColor);
+            graphics.fill(left, bottom - thickness, right, bottom, borderColor);
+            graphics.fill(left, top, left + thickness, bottom, borderColor);
+            graphics.fill(right - thickness, top, right, bottom, borderColor);
             drawIcon(graphics, scale, placed);
             graphics.flush();
             RenderSystem.depthMask(true);

@@ -2,6 +2,8 @@ package com.derunation.coloniestrivia;
 
 import com.derunation.coloniestrivia.client.BuildPlanner;
 import com.derunation.coloniestrivia.client.MapIcons;
+import com.derunation.coloniestrivia.command.TemporaryFireCommand;
+import com.derunation.coloniestrivia.formation.FormationService;
 import com.derunation.coloniestrivia.guard.GuardCommandService;
 import com.derunation.coloniestrivia.network.RemoteBuildingRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteBuildingResponseMessage;
@@ -21,6 +23,9 @@ import com.derunation.coloniestrivia.network.RemoteDeployStateRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteDeployStateResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteRepairStatusRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteRepairStatusResponseMessage;
+import com.derunation.coloniestrivia.network.RemoteFormationActionMessage;
+import com.derunation.coloniestrivia.network.RemoteFormationRequestMessage;
+import com.derunation.coloniestrivia.network.RemoteFormationStateMessage;
 import com.derunation.coloniestrivia.network.RemoteSlotsRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteSlotsResponseMessage;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
@@ -31,6 +36,7 @@ import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.slf4j.Logger;
@@ -51,8 +57,18 @@ public final class ColoniesTrivia {
             MapIcons.tick();
             BuildPlanner.tick();
         });
-        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> GuardCommandService.clearAll());
-        LOGGER.info("Colonies Trivia 0.3.7 loaded: MineColonies huts and fields will be drawn on Diorama's map.");
+        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
+            GuardCommandService.clearAll();
+            FormationService.reset();
+        });
+        NeoForge.EVENT_BUS.addListener(TemporaryFireCommand::register);
+        NeoForge.EVENT_BUS.addListener(ScreenEvent.CharacterTyped.Pre.class, event -> {
+            if (event.getScreen() instanceof dev.diorama.MapScreen
+                && BuildPlanner.handleCharTyped(event.getCodePoint())) {
+                event.setCanceled(true);
+            }
+        });
+        LOGGER.info("Colonies Trivia 0.3.8 loaded: MineColonies huts and fields will be drawn on Diorama's map.");
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
@@ -77,5 +93,8 @@ public final class ColoniesTrivia {
         RemoteGuardFollowMessage.TYPE.register(registrar);
         RemoteDeployStateRequestMessage.TYPE.register(registrar);
         RemoteDeployStateResponseMessage.TYPE.register(registrar);
+        RemoteFormationRequestMessage.TYPE.register(registrar);
+        RemoteFormationActionMessage.TYPE.register(registrar);
+        RemoteFormationStateMessage.TYPE.register(registrar);
     }
 }
