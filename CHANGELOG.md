@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.6 — 2026-12-25
+
+### 中文
+
+- 部署实体选择模式（图标隐藏 + 公民开启）高亮：在蒙版后方显示全部卫兵实体的基础上，把工作建筑属于当前已选建筑的卫兵实体额外 `Radar.draw` 到蒙版上方，保持正常亮度；其余卫兵实体仍在蒙版后方，入侵者仍按原逻辑显示在上方。
+- 左侧公民菜单加入 12px 展开/折叠按钮（展开为 `-`，折叠为 `+`），位于标题行右上角：折叠后只保留标题行（部署模式为“卫兵”行）与按钮，隐藏行、空状态提示、滚动条与分隔线；再次点击展开。状态在同一次规划会话内跨子模式保留，重新进入规划时默认展开。
+- Diorama 进入绘制模式时隐藏非规划状态下的“规划”入口按钮，并屏蔽其点击命中，避免与绘制模式控件冲突；通过 `MapScreenAccessor` 读取 `MapScreen.draw.active()` 判断。
+- 左侧公民排序：升级/维修按工单状态 闲置（0）> 工作（1–4）> 繁忙（≥5）；部署按职业 骑士 > 首领侍卫 > 弓手 > 德鲁伊 > 神射手 > 骑兵；雇佣按 无业 > 学生 > 骑士训练 > 弓手训练；同级按名称不区分大小写、殖民地和公民 ID 稳定排序。住房列表未改动。
+- Diorama 依赖使用上一条提交中的 `[0.15.0,)`，本轮针对实例实际 Diorama `0.16.0` 编译并通过目标断言。
+
+### English
+
+- Deploy entity-selection highlight (hidden icons + citizens on): guards whose work building is currently selected are additionally redrawn above the planner mask with normal brightness; other guards remain behind the mask and raiders keep their original above-mask display.
+- Added a 12px expand/collapse button (`-` expanded / `+` collapsed) at the top-right of the left citizen menu title row. Collapsed leaves only the title row (Guards row in Deploy) and the button; rows, empty text, scrollbar and separator are hidden. State persists across sub-modes in one planning session and resets to expanded when re-entering planning.
+- The non-planner “Plan” entry button is hidden and its click hit ignored while Diorama drawing mode is active, avoiding conflict with draw controls (`MapScreenAccessor` reads `MapScreen.draw.active()`).
+- Left citizen sorting: Upgrade/Repair idle > working (1–4 orders) > busy (≥5); Deploy by job knight > huscarl > ranger > druid > marksman > cavalry; Hire unemployed > student > knight trainee > archer trainee; ties by case-insensitive name, colony and citizen ID. Housing list unchanged.
+- Diorama dependency remains `[0.15.0,)`; compiled and target-checked against Diorama `0.16.0`.
+
 ## 0.3.5 — 2026-12-25
 
 ### 中文

@@ -1,6 +1,7 @@
 package com.derunation.coloniestrivia.mixin;
 
 import dev.diorama.MapScreen;
+import dev.diorama.drawing.DrawMode;
 import net.minecraft.core.BlockPos;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
@@ -23,4 +24,7 @@ public interface MapScreenAccessor {
 
     @Invoker("roughSpot")
     BlockPos coloniestrivia$roughSpot(double screenX, double screenY);
+
+    @Accessor("draw")
+    DrawMode coloniestrivia$getDrawMode();
 }

@@ -61,6 +61,7 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.HashSet;
@@ -126,6 +127,7 @@ public final class BuildPlanner {
     private static final int SLIDER_VALUE_WIDTH = 14;
     private static final int BUILDER_ROW_HEIGHT = 18;
     private static final int BUILDER_TITLE_HEIGHT = 14;
+    private static final int BUILDER_COLLAPSE_SIZE = 12;
     private static final int DECORATION_MAX_LEVEL = 5;
     private static final int BACKGROUND = 0xF0181825;
     private static final int BORDER = 0xFFB2B2D0;
@@ -180,6 +182,7 @@ public final class BuildPlanner {
     private static int hoveredBuilder = -1;
     private static int builderScrollOffset;
     private static boolean draggingBuilderScrollbar;
+    private static boolean builderMenuCollapsed;
     private static BuilderChoice pressedLeftEntry;
     private static boolean leftDragActive;
     private static double leftPressX;
@@ -230,7 +233,8 @@ public final class BuildPlanner {
     }
 
     private record BuilderChoice(
-        int colonyId, int citizenId, BlockPos hutPos, Component name, boolean builder, boolean draggable
+        int colonyId, int citizenId, BlockPos hutPos, Component name, boolean builder, boolean draggable,
+        int sortRank
     ) {
     }
 
@@ -355,6 +359,9 @@ public final class BuildPlanner {
         PlannerButtons buttons = buttons(screen);
         layoutButtons(screen, buttons);
         if (!isActive()) {
+            if (isDioramaDrawingMode(screen)) {
+                return false;
+            }
             return buttons.planning.isMouseOver(mouseX, mouseY);
         }
         return buttons.exit.isMouseOver(mouseX, mouseY)
@@ -363,6 +370,12 @@ public final class BuildPlanner {
             || buttons.deploy.isMouseOver(mouseX, mouseY)
             || buttons.hire.isMouseOver(mouseX, mouseY)
             || buttons.housing.isMouseOver(mouseX, mouseY);
+    }
+
+    /** Drawing mode reuses the top-left control slot, so our planner entry button is hidden then. */
+    private static boolean isDioramaDrawingMode(MapScreen screen) {
+        var draw = ((MapScreenAccessor) (Object) screen).coloniestrivia$getDrawMode();
+        return draw != null && draw.active();
     }
 
     /** Whether any planner UI (the two buttons or the right-hand panel) is under the pointer. */
@@ -701,6 +714,7 @@ public final class BuildPlanner {
         hoveredBuilder = -1;
         upgradeTarget = 1;
         deployOrderMode = DeployOrderMode.MOVE;
+        builderMenuCollapsed = false;
         capturedPress = false;
         HutPicker.close();
         // Build pages must not depend on the ordinary decoration on/off filter for metadata.
@@ -892,9 +906,12 @@ public final class BuildPlanner {
                     } else {
                         continue;
                     }
+                    int hireRank = ModJobs.PLACEHOLDER_ID.equals(jobKey) || jobKey == null ? 0
+                        : ModJobs.STUDENT_ID.equals(jobKey) ? 1
+                            : ModJobs.KNIGHT_TRAINING_ID.equals(jobKey) ? 2 : 3;
                     result.add(new BuilderChoice(
                         colony.getID(), citizen.getId(), null,
-                        labeled(labelKey, citizen.getName()), false, true
+                        labeled(labelKey, citizen.getName()), false, true, hireRank
                     ));
                 } else if (mode == Mode.HOUSING) {
                     if (citizen.getHomeBuilding() != null) {
@@ -902,7 +919,7 @@ public final class BuildPlanner {
                     }
                     result.add(new BuilderChoice(
                         colony.getID(), citizen.getId(), null,
-                        labeled("coloniestrivia.citizen.homeless", citizen.getName()), false, true
+                        labeled("coloniestrivia.citizen.homeless", citizen.getName()), false, true, 0
                     ));
                 } else if (mode == Mode.UPGRADE || mode == Mode.REPAIR) {
                     if (!ModJobs.BUILDER_ID.equals(jobKey)) {
@@ -914,12 +931,19 @@ public final class BuildPlanner {
                         : queueLength < 5
                             ? "coloniestrivia.builder.working"
                             : "coloniestrivia.builder.busy";
+                    int builderRank = queueLength == 0 ? 0 : queueLength < 5 ? 1 : 2;
                     result.add(new BuilderChoice(
                         colony.getID(), citizen.getId(), citizen.getWorkBuilding(),
-                        labeled(statusKey, citizen.getName()), true, true
+                        labeled(statusKey, citizen.getName()), true, true, builderRank
                     ));
                 }
             }
+        }
+        if (mode == Mode.UPGRADE || mode == Mode.REPAIR || mode == Mode.HIRE) {
+            result.sort(Comparator.comparingInt(BuilderChoice::sortRank)
+                .thenComparing(choice -> choice.name().getString(), String.CASE_INSENSITIVE_ORDER)
+                .thenComparingInt(BuilderChoice::colonyId)
+                .thenComparingInt(BuilderChoice::citizenId));
         }
         return result;
     }
@@ -972,11 +996,32 @@ public final class BuildPlanner {
                 String key = colony.getID() + ":" + citizenId;
                 result.putIfAbsent(key, new BuilderChoice(
                     colony.getID(), citizenId, null,
-                    labeled("coloniestrivia.job." + jobKey.getPath(), citizen.getName()), false, false
+                    labeled("coloniestrivia.job." + jobKey.getPath(), citizen.getName()), false, false,
+                    guardJobSortRank(jobKey)
                 ));
             }
         }
-        return List.copyOf(result.values());
+        List<BuilderChoice> sorted = new ArrayList<>(result.values());
+        sorted.sort(Comparator.comparingInt(BuilderChoice::sortRank)
+            .thenComparing(choice -> choice.name().getString(), String.CASE_INSENSITIVE_ORDER)
+            .thenComparingInt(BuilderChoice::colonyId)
+            .thenComparingInt(BuilderChoice::citizenId));
+        return List.copyOf(sorted);
+    }
+
+    private static int guardJobSortRank(ResourceLocation key) {
+        if (key == null) {
+            return 99;
+        }
+        return switch (key.getPath()) {
+            case "knight" -> 0;
+            case "huscarl" -> 1;
+            case "ranger" -> 2;
+            case "druid" -> 3;
+            case "marksman" -> 4;
+            case "cavalry" -> 5;
+            default -> 99;
+        };
     }
 
     private static boolean leftMenuVisible() {
@@ -1007,7 +1052,7 @@ public final class BuildPlanner {
     private static BuilderLayout builderLayout(MapScreen screen, List<BuilderChoice> builders) {
         Font font = Minecraft.getInstance().font;
         int titleWidth = font.width(leftMenuTitle());
-        int width = Math.max(108, titleWidth + PADDING * 2);
+        int width = Math.max(108, titleWidth + PADDING * 2 + 4 + BUILDER_COLLAPSE_SIZE);
         for (BuilderChoice builder : builders) {
             width = Math.max(width, Math.min(220, font.width(builder.name()) + PADDING * 2 + 6));
         }
@@ -1017,9 +1062,15 @@ public final class BuildPlanner {
         int visibleRows = Math.max(1, Math.min(maxRows, builders.size()));
         int scrollbarSpace = scrollable ? SCROLLBAR_GAP + SCROLLBAR_WIDTH + 2 : 0;
         width += scrollbarSpace;
-        int height = PADDING * 2 + BUILDER_TITLE_HEIGHT + visibleRows * BUILDER_ROW_HEIGHT;
         int rowsTop = PANEL_TOP + PADDING + BUILDER_TITLE_HEIGHT;
         int trackX = 4 + width - PADDING - SCROLLBAR_WIDTH + 1;
+        if (builderMenuCollapsed) {
+            // Keep only the title row (and its + button); the scrollbar/body disappear.
+            int collapsedHeight = PADDING * 2 + BUILDER_TITLE_HEIGHT;
+            return new BuilderLayout(4, PANEL_TOP, width, collapsedHeight, rowsTop, 0,
+                false, trackX, 0);
+        }
+        int height = PADDING * 2 + BUILDER_TITLE_HEIGHT + visibleRows * BUILDER_ROW_HEIGHT;
         int trackHeight = visibleRows * BUILDER_ROW_HEIGHT;
         return new BuilderLayout(4, PANEL_TOP, width, height, rowsTop, visibleRows,
             scrollable, trackX, trackHeight);
@@ -1030,7 +1081,25 @@ public final class BuildPlanner {
             && mouseY >= layout.y() && mouseY < layout.y() + layout.height();
     }
 
+    private static int builderCollapseX(BuilderLayout layout) {
+        return layout.x() + layout.width() - PADDING - BUILDER_COLLAPSE_SIZE;
+    }
+
+    private static int builderCollapseY(BuilderLayout layout) {
+        return layout.y() + PADDING;
+    }
+
+    private static boolean overBuilderCollapse(BuilderLayout layout, double mouseX, double mouseY) {
+        int bx = builderCollapseX(layout);
+        int by = builderCollapseY(layout);
+        return mouseX >= bx && mouseX < bx + BUILDER_COLLAPSE_SIZE
+            && mouseY >= by && mouseY < by + BUILDER_COLLAPSE_SIZE;
+    }
+
     private static int builderRowAt(BuilderLayout layout, List<BuilderChoice> builders, double mouseX, double mouseY) {
+        if (layout.visibleRows() <= 0) {
+            return -1;
+        }
         int contentRight = layout.x() + layout.width() - PADDING
             - (layout.scrollable() ? SCROLLBAR_GAP + SCROLLBAR_WIDTH : 0);
         if (builders.isEmpty() || mouseX < layout.x() + PADDING || mouseX >= contentRight) {
@@ -1113,7 +1182,13 @@ public final class BuildPlanner {
         graphics.fill(x, y + h - 1, x + w, y + h, BORDER);
         graphics.fill(x, y, x + 1, y + h, BORDER);
         graphics.fill(x + w - 1, y, x + w, y + h, BORDER);
-        graphics.drawString(font, leftMenuTitle(), x + PADDING, y + PADDING, TEXT_HOVER, false);
+        int titleRight = builderCollapseX(layout) - 3;
+        graphics.drawString(font, font.plainSubstrByWidth(leftMenuTitle().getString(),
+            Math.max(8, titleRight - (x + PADDING))), x + PADDING, y + PADDING, TEXT_HOVER, false);
+        renderBuilderCollapseButton(graphics, font, layout, mouseX, mouseY);
+        if (builderMenuCollapsed) {
+            return;
+        }
         graphics.fill(x + PADDING, layout.rowsTop() - 2, x + w - PADDING, layout.rowsTop() - 1, TAB_BORDER);
         if (builders.isEmpty()) {
             graphics.drawString(font, leftMenuEmpty(),
@@ -1154,6 +1229,20 @@ public final class BuildPlanner {
                 layout.trackX() + SCROLLBAR_WIDTH, thumbY + thumbHeight,
                 draggingBuilderScrollbar ? 0xFFFFFFFF : 0xFFB2B2D0);
         }
+    }
+
+    private static void renderBuilderCollapseButton(
+        GuiGraphics graphics, Font font, BuilderLayout layout, int mouseX, int mouseY
+    ) {
+        int bx = builderCollapseX(layout);
+        int by = builderCollapseY(layout);
+        boolean hovered = overBuilderCollapse(layout, mouseX, mouseY);
+        graphics.fill(bx, by, bx + BUILDER_COLLAPSE_SIZE, by + BUILDER_COLLAPSE_SIZE, TAB_BORDER);
+        graphics.fill(bx + 1, by + 1, bx + BUILDER_COLLAPSE_SIZE - 1, by + BUILDER_COLLAPSE_SIZE - 1,
+            hovered ? 0xFF3E3E86 : TAB_BACKGROUND);
+        String glyph = builderMenuCollapsed ? "+" : "-";
+        int gx = bx + (BUILDER_COLLAPSE_SIZE - font.width(glyph)) / 2;
+        graphics.drawString(font, glyph, gx, by + 2, hovered ? TEXT_HOVER : TEXT, false);
     }
 
     private static void renderLeftDragGhost(GuiGraphics graphics, int mouseX, int mouseY) {
@@ -1568,7 +1657,7 @@ public final class BuildPlanner {
         layoutButtons(screen, buttons);
         if (button == 0) {
             if (!isActive()) {
-                if (buttons.planning.isMouseOver(mouseX, mouseY)) {
+                if (!isDioramaDrawingMode(screen) && buttons.planning.isMouseOver(mouseX, mouseY)) {
                     enterPlanning(screen);
                     capturedPress = true;
                     return true;
@@ -1619,6 +1708,13 @@ public final class BuildPlanner {
             if (insideBuilder(builderLayout, mouseX, mouseY)) {
                 clampBuilderScroll(builders, builderLayout);
                 if (button == 0) {
+                    if (overBuilderCollapse(builderLayout, mouseX, mouseY)) {
+                        builderMenuCollapsed = !builderMenuCollapsed;
+                        draggingBuilderScrollbar = false;
+                        hoveredBuilder = -1;
+                        builderScrollOffset = 0;
+                        return true;
+                    }
                     if (builderScrollbarContains(builderLayout, mouseX, mouseY)) {
                         draggingBuilderScrollbar = true;
                         builderScrollFromMouse(builderLayout, builders, mouseY);
@@ -1963,6 +2059,25 @@ public final class BuildPlanner {
         return new ArrayList<>(result.values());
     }
 
+    private static boolean isGuardEntityOfSelectedBuilding(AbstractEntityCitizen citizen) {
+        ICitizenDataView data = citizen.getCitizenDataView();
+        if (data == null) {
+            return false;
+        }
+        IJobView job = data.getJobView();
+        if (job == null || job.getEntry() == null || !isGuardJobKey(job.getEntry().getKey())) {
+            return false;
+        }
+        BlockPos workBuilding = data.getWorkBuilding();
+        if (workBuilding == null || workBuilding.equals(BlockPos.ZERO)) {
+            return false;
+        }
+        MapIcon marker = MapIcons.findMarker(
+            citizen.level().dimension(), workBuilding, MapIcon.Kind.HUT
+        );
+        return marker != null && isSelected(marker);
+    }
+
     public static boolean mouseScrolled(MapScreen screen, double mouseX, double mouseY, double scrollY) {
         if (!isActive() || owner != screen) {
             return false;
@@ -1971,6 +2086,9 @@ public final class BuildPlanner {
             List<BuilderChoice> builders = builderChoices();
             BuilderLayout builderLayout = builderLayout(screen, builders);
             if (insideBuilder(builderLayout, mouseX, mouseY)) {
+                if (builderMenuCollapsed) {
+                    return true;
+                }
                 clampBuilderScroll(builders, builderLayout);
                 if (scrollY != 0.0D) {
                     int max = builderMaxScroll(builders, builderLayout);
@@ -3524,6 +3642,11 @@ public final class BuildPlanner {
                     for (Radar.Blip blip : blips) {
                         if (blip.entity() instanceof AbstractEntityMinecoloniesRaider) {
                             redraw.add(blip);
+                        } else if (blip.entity() instanceof AbstractEntityCitizen citizen
+                            && isGuardEntityOfSelectedBuilding(citizen)) {
+                            // Entity-selection mode: guards working in selected buildings get a
+                            // brighter above-mask redraw; all other guards stay behind the mask.
+                            redraw.add(blip);
                         }
                     }
                 }
@@ -3623,7 +3746,9 @@ public final class BuildPlanner {
         PlannerButtons buttons = buttons(screen);
         layoutButtons(screen, buttons);
         if (!isActive()) {
-            buttons.planning.render(graphics, mouseX, mouseY, partialTick);
+            if (!isDioramaDrawingMode(screen)) {
+                buttons.planning.render(graphics, mouseX, mouseY, partialTick);
+            }
         } else {
             Button active = modeButton(buttons, mode);
             for (Button button : List.of(
