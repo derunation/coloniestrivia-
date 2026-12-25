@@ -64,11 +64,11 @@ public final class ColoniesTrivia {
         NeoForge.EVENT_BUS.addListener(TemporaryFireCommand::register);
         NeoForge.EVENT_BUS.addListener(ScreenEvent.CharacterTyped.Pre.class, event -> {
             if (event.getScreen() instanceof dev.diorama.MapScreen
-                && BuildPlanner.handleCharTyped(event.getCodePoint())) {
+                && BuildPlanner.handleCharTyped(event.getCodePoint(), event.getModifiers())) {
                 event.setCanceled(true);
             }
         });
-        LOGGER.info("Colonies Trivia 0.3.9 loaded: MineColonies huts and fields will be drawn on Diorama's map.");
+        LOGGER.info("Colonies Trivia 0.3.10 loaded: MineColonies huts and fields will be drawn on Diorama's map.");
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {

@@ -662,7 +662,7 @@ public final class MapIcons {
             List<Placed> plannerMarkers = new ArrayList<>();
             for (MapIcon marker : icons) {
                 if (marker.dimension().location().toString().equals(dimension)
-                    && BuildPlanner.isMarkerVisible(marker)) {
+                    && BuildPlanner.isMarkerVisibleOnMap(marker)) {
                     if (marker.kind() == MapIcon.Kind.DECORATION
                         && !MapIconFilters.showDecorations(view.layer())) {
                         continue;

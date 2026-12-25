@@ -5,6 +5,7 @@ import com.derunation.coloniestrivia.client.tooltip.DecorationTooltip;
 import com.derunation.coloniestrivia.client.tooltip.IconLookup;
 import com.derunation.coloniestrivia.client.tooltip.MapTooltips;
 import com.derunation.coloniestrivia.mixin.MapScreenAccessor;
+import com.derunation.coloniestrivia.mixin.ScreenAccessor;
 import com.ldtteam.structurize.blueprints.v1.Blueprint;
 import com.ldtteam.structurize.api.RotationMirror;
 import com.ldtteam.structurize.storage.StructurePacks;
@@ -39,6 +40,7 @@ import com.minecolonies.core.network.messages.server.colony.building.home.Assign
 import com.minecolonies.core.colony.buildings.moduleviews.CombinedHiringLimitModuleView;
 import com.minecolonies.core.colony.buildings.moduleviews.SettingsModuleView;
 import com.minecolonies.core.colony.buildings.moduleviews.WorkerBuildingModuleView;
+import com.minecolonies.core.colony.buildings.moduleviews.PupilBuildingModuleView;
 import com.minecolonies.core.colony.buildings.views.LivingBuildingView;
 import com.minecolonies.core.colony.buildingextensions.PlantationField;
 import com.derunation.coloniestrivia.network.RemoteDecorationsResponseMessage;
@@ -86,6 +88,7 @@ import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
@@ -249,8 +252,10 @@ public final class BuildPlanner {
     private static String renameFormationInput = "";
     private static int renameFormationCursor;
     private static int renameFormationAnchor = -1;
+    private static EditBox renameEditBox;
     private static int deleteConfirmFormationId = -1;
     private static boolean suppressFormationSelectionSync;
+    private static HiringRedirect hiringRedirect;
     private static int upgradeTarget = 1;
     private static boolean draggingUpgradeSlider;
     private static final List<PendingUpgrade> PENDING_UPGRADES = new ArrayList<>();
@@ -320,6 +325,15 @@ public final class BuildPlanner {
     }
 
     private record HiringOption(IAssignmentModuleView module, Component label) {
+    }
+
+    private record WorkHutCandidate(IBuildingView building, WorkerBuildingModuleView module) {
+    }
+
+    private record HiringRedirect(
+        BuilderChoice entry, IAssignmentModuleView requirementModule, String jobKey, int colonyId,
+        Component workHutName, Set<MarkerKey> allowedMarkers
+    ) {
     }
 
     private record DragLine(String text, int color) {
@@ -555,6 +569,25 @@ public final class BuildPlanner {
                 case FARM_FIELD -> false;
             };
         };
+    }
+
+    /** Map-only visibility; right menu entries/selection are not pruned by temporary Hire filters. */
+    public static boolean isMarkerVisibleOnMap(MapIcon marker) {
+        if (!isMarkerVisible(marker)) {
+            return false;
+        }
+        if (mode != Mode.HIRE) {
+            return true;
+        }
+        if (hiringRedirect != null) {
+            return marker.kind() == MapIcon.Kind.HUT
+                && hiringRedirect.allowedMarkers().contains(keyOf(marker));
+        }
+        if (leftDragActive && pressedLeftEntry != null && isOutOfSchoolEntry(pressedLeftEntry)) {
+            return marker.kind() == MapIcon.Kind.HUT
+                && outOfSchoolSchoolMarkers(pressedLeftEntry).contains(keyOf(marker));
+        }
+        return true;
     }
 
     private static boolean isGuardStaffed(IBuildingView building) {
@@ -866,6 +899,8 @@ public final class BuildPlanner {
     }
 
     private static void clearSelection() {
+        closeRenameDialog();
+        hiringRedirect = null;
         selected.clear();
         focused = null;
         scrollOffset = 0;
@@ -1017,12 +1052,20 @@ public final class BuildPlanner {
                 continue;
             }
             for (ICitizenDataView citizen : colony.getCitizens().values()) {
-                if (mode == Mode.HIRE && citizen.isChild()) {
-                    continue;
-                }
                 IJobView job = citizen.getJobView();
                 ResourceLocation jobKey = job == null || job.getEntry() == null ? null : job.getEntry().getKey();
                 if (mode == Mode.HIRE) {
+                    if (citizen.isChild()) {
+                        if (ModJobs.PUPIL_ID.equals(jobKey)) {
+                            continue;
+                        }
+                        result.add(new BuilderChoice(
+                            colony.getID(), citizen.getId(), citizen.getWorkBuilding(),
+                            Component.literal(citizen.getName()), true, true, 4,
+                            "coloniestrivia.citizen.out_of_school"
+                        ));
+                        continue;
+                    }
                     String labelKey;
                     if (jobKey == null || ModJobs.PLACEHOLDER_ID.equals(jobKey)) {
                         labelKey = "coloniestrivia.citizen.unemployed";
@@ -1545,10 +1588,7 @@ public final class BuildPlanner {
             focused = null;
         }
         if (renameFormationId >= 0 && formationById(renameFormationId) == null) {
-            renameFormationId = -1;
-            renameFormationInput = "";
-            renameFormationCursor = 0;
-            renameFormationAnchor = -1;
+            closeRenameDialog();
         }
         if (deleteConfirmFormationId >= 0 && formationById(deleteConfirmFormationId) == null) {
             deleteConfirmFormationId = -1;
@@ -1644,12 +1684,11 @@ public final class BuildPlanner {
         MapScreen screen, List<FormationMenuRow> rows
     ) {
         Font font = Minecraft.getInstance().font;
-        int contentWidth0 = 0;
         int titleWidth = font.width(formationMenuTitle());
         int width = Math.max(108, titleWidth + PADDING * 2 + 4 + BUILDER_COLLAPSE_SIZE);
         for (FormationMenuRow row : rows) {
             int extra = row.kind() == FormationRowKind.LIST_NAME
-                ? 3 * FORMATION_ACTION_SIZE + 4 + 4 : 0;
+                ? 2 * FORMATION_ACTION_SIZE + 2 + 4 : 0;
             if (row.kind() == FormationRowKind.ADD) {
                 width = Math.max(width, font.width(row.text()) + PADDING * 2 + 12);
             } else {
@@ -1667,7 +1706,7 @@ public final class BuildPlanner {
         width += scrollbarSpace;
         int rowsTop = PANEL_TOP + PADDING + BUILDER_TITLE_HEIGHT;
         int trackX = 4 + width - PADDING - SCROLLBAR_WIDTH + 1;
-        if (builderMenuCollapsed) {
+        if (formationDetailId < 0 && builderMenuCollapsed) {
             int collapsedHeight = PADDING * 2 + BUILDER_TITLE_HEIGHT;
             return new FormationMenuLayout(4, PANEL_TOP, width, collapsedHeight, rowsTop, 0,
                 trackX, 0, contentHeight, false, width - PADDING * 2);
@@ -1731,27 +1770,18 @@ public final class BuildPlanner {
     }
 
     private static int formationActionX(FormationMenuLayout layout, int actionIndex) {
-        return formationContentRight(layout) - (3 * FORMATION_ACTION_SIZE + 2 * 2)
+        return formationContentRight(layout) - (2 * FORMATION_ACTION_SIZE + 2)
             + actionIndex * FORMATION_ACTION_STEP;
     }
 
     private static int[] formationBackButtonRect(
         FormationMenuLayout layout, List<FormationMenuRow> rows
     ) {
-        int y = layout.rowsTop() - formationScrollOffset;
-        int[] fallback = null;
-        for (FormationMenuRow row : rows) {
-            if (row.kind() == FormationRowKind.DETAIL_GROUP || row.kind() == FormationRowKind.DETAIL_EMPTY) {
-                int bx = formationContentRight(layout) - FORMATION_ACTION_SIZE - 2;
-                int by = y + (row.height() - FORMATION_ACTION_SIZE) / 2;
-                fallback = new int[]{bx, by};
-                if (row.kind() == FormationRowKind.DETAIL_GROUP) {
-                    return fallback;
-                }
-            }
-            y += row.height();
+        if (formationDetailId < 0) {
+            return null;
         }
-        return fallback;
+        BuilderLayout adapter = formationCollapseAdapter(layout);
+        return new int[]{builderCollapseX(adapter), builderCollapseY(adapter)};
     }
 
     private static int formationActionAt(
@@ -1761,7 +1791,7 @@ public final class BuildPlanner {
         if (mouseY < by || mouseY >= by + FORMATION_ACTION_SIZE) {
             return 0;
         }
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 2; i++) {
             int bx = formationActionX(layout, i);
             if (mouseX >= bx && mouseX < bx + FORMATION_ACTION_SIZE) {
                 return i + 1;
@@ -1777,8 +1807,17 @@ public final class BuildPlanner {
         hoveredFormationAction = 0;
         hoveredFormationAdd = false;
         hoveredFormationBack = false;
-        if (builderMenuCollapsed || !insideFormationLayout(layout, mouseX, mouseY)
-            || mouseY < layout.rowsTop() || mouseY >= layout.rowsTop() + layout.viewportHeight()) {
+        boolean detail = formationDetailId >= 0;
+        if ((!detail && builderMenuCollapsed) || !insideFormationLayout(layout, mouseX, mouseY)) {
+            return;
+        }
+        int[] back = formationBackButtonRect(layout, rows);
+        if (back != null && mouseX >= back[0] && mouseX < back[0] + BUILDER_COLLAPSE_SIZE
+            && mouseY >= back[1] && mouseY < back[1] + BUILDER_COLLAPSE_SIZE) {
+            hoveredFormationBack = true;
+            return;
+        }
+        if (mouseY < layout.rowsTop() || mouseY >= layout.rowsTop() + layout.viewportHeight()) {
             return;
         }
         int y = layout.rowsTop() - formationScrollOffset;
@@ -1802,13 +1841,6 @@ public final class BuildPlanner {
             }
             break;
         }
-        int[] back = formationBackButtonRect(layout, rows);
-        if (back != null && back[1] >= layout.rowsTop()
-            && back[1] + FORMATION_ACTION_SIZE <= layout.rowsTop() + layout.viewportHeight()
-            && mouseX >= back[0] && mouseX < back[0] + FORMATION_ACTION_SIZE
-            && mouseY >= back[1] && mouseY < back[1] + FORMATION_ACTION_SIZE) {
-            hoveredFormationBack = true;
-        }
     }
 
     private static void renderFormationMenu(
@@ -1831,8 +1863,21 @@ public final class BuildPlanner {
         int titleRight = builderCollapseX(collapseAdapter) - 3;
         graphics.drawString(font, font.plainSubstrByWidth(formationMenuTitle().getString(),
             Math.max(8, titleRight - (x + PADDING))), x + PADDING, y + PADDING, TEXT_HOVER, false);
-        renderBuilderCollapseButton(graphics, font, collapseAdapter, mouseX, mouseY);
-        if (builderMenuCollapsed) {
+        boolean detail = formationDetailId >= 0;
+        if (detail) {
+            int backX = builderCollapseX(collapseAdapter);
+            int backY = builderCollapseY(collapseAdapter);
+            int backSize = BUILDER_COLLAPSE_SIZE;
+            graphics.fill(backX, backY, backX + backSize, backY + backSize,
+                hoveredFormationBack ? 0xFFFFE04D : 0xFFD8A31A);
+            String arrow = "←";
+            graphics.drawString(font, arrow,
+                backX + (backSize - font.width(arrow)) / 2,
+                backY + (backSize - 8) / 2, 0xFF201800, false);
+        } else {
+            renderBuilderCollapseButton(graphics, font, collapseAdapter, mouseX, mouseY);
+        }
+        if (!detail && builderMenuCollapsed) {
             return;
         }
         graphics.fill(x + PADDING, layout.rowsTop() - 2, x + w - PADDING, layout.rowsTop() - 1, TAB_BORDER);
@@ -1854,7 +1899,7 @@ public final class BuildPlanner {
                             graphics.fill(x + 1, top, contentRight, top + row.height(), 0x803E3E86);
                         }
                         int textX = x + PADDING + 1;
-                        int maxText = Math.max(8, contentRight - textX - 3 * FORMATION_ACTION_SIZE - 8);
+                        int maxText = Math.max(8, contentRight - textX - 2 * FORMATION_ACTION_SIZE - 8);
                         graphics.drawString(font, font.plainSubstrByWidth(row.text().getString(), maxText),
                             textX, top + 5, hovered ? TEXT_HOVER : TEXT, false);
                         if (hovered) {
@@ -1882,18 +1927,6 @@ public final class BuildPlanner {
                         x + PADDING + 3, top + 5, HINT, false);
                     case ADD -> drawTab(graphics, font, x + PADDING, top + 3, layout.contentWidth(),
                         row.text(), hoveredFormationAdd);
-                }
-            }
-            if (formationDetailId >= 0) {
-                int[] back = formationBackButtonRect(layout, rows);
-                if (back != null && back[1] >= layout.rowsTop()
-                    && back[1] + FORMATION_ACTION_SIZE <= layout.rowsTop() + layout.viewportHeight()) {
-                    graphics.fill(back[0], back[1], back[0] + FORMATION_ACTION_SIZE,
-                        back[1] + FORMATION_ACTION_SIZE, hoveredFormationBack ? 0xFFFFE04D : 0xFFD8A31A);
-                    String arrow = "←";
-                    graphics.drawString(font, arrow,
-                        back[0] + (FORMATION_ACTION_SIZE - font.width(arrow)) / 2,
-                        back[1] + (FORMATION_ACTION_SIZE - 8) / 2, 0xFF201800, false);
                 }
             }
         } finally {
@@ -1924,6 +1957,12 @@ public final class BuildPlanner {
                 key = "coloniestrivia.formation.add.tooltip";
             }
             screen.setTooltipForNextRenderPass(Component.translatable(key));
+        } else if (hoveredFormationIndex >= 0 && hoveredFormationIndex < formationEntries.size()) {
+            if (hoveredFormationAction == 1) {
+                screen.setTooltipForNextRenderPass(Component.translatable("coloniestrivia.formation.tooltip.rename"));
+            } else if (hoveredFormationAction == 2) {
+                screen.setTooltipForNextRenderPass(Component.translatable("coloniestrivia.formation.tooltip.delete"));
+            }
         }
     }
 
@@ -1932,23 +1971,15 @@ public final class BuildPlanner {
         RemoteFormationStateMessage.FormationEntry formation
     ) {
         int by = rowTop + (FORMATION_NAME_HEIGHT - FORMATION_ACTION_SIZE) / 2;
-        int arrowX = formationActionX(layout, 0);
-        boolean arrowHovered = hoveredFormationAction == 1;
-        graphics.fill(arrowX, by, arrowX + FORMATION_ACTION_SIZE, by + FORMATION_ACTION_SIZE,
-            arrowHovered ? 0xFF39A64A : 0xFF2E7D32);
-        String arrow = "→";
-        graphics.drawString(font, arrow,
-            arrowX + (FORMATION_ACTION_SIZE - font.width(arrow)) / 2,
-            by + (FORMATION_ACTION_SIZE - 8) / 2, TEXT_HOVER, false);
-        int renameX = formationActionX(layout, 1);
+        int renameX = formationActionX(layout, 0);
         graphics.fill(renameX, by, renameX + FORMATION_ACTION_SIZE, by + FORMATION_ACTION_SIZE,
-            hoveredFormationAction == 2 ? 0xFFFFD24D : 0xFFD8A31A);
+            hoveredFormationAction == 1 ? 0xFFFFD24D : 0xFFD8A31A);
         graphics.blit(EDIT_ICON, renameX, by, 0, 0,
             FORMATION_ACTION_SIZE, FORMATION_ACTION_SIZE,
             FORMATION_ACTION_SIZE, FORMATION_ACTION_SIZE);
-        int deleteX = formationActionX(layout, 2);
+        int deleteX = formationActionX(layout, 1);
         graphics.fill(deleteX, by, deleteX + FORMATION_ACTION_SIZE, by + FORMATION_ACTION_SIZE,
-            hoveredFormationAction == 3 ? 0xFFB03A3A : DELETE_BACKGROUND);
+            hoveredFormationAction == 2 ? 0xFFB03A3A : DELETE_BACKGROUND);
         graphics.drawString(font, "×",
             deleteX + (FORMATION_ACTION_SIZE - font.width("×")) / 2,
             by + (FORMATION_ACTION_SIZE - 8) / 2, TEXT_HOVER, false);
@@ -1965,6 +1996,10 @@ public final class BuildPlanner {
         }
         BuilderLayout collapseAdapter = formationCollapseAdapter(layout);
         if (overBuilderCollapse(collapseAdapter, mouseX, mouseY)) {
+            if (formationDetailId >= 0) {
+                leaveFormationDetail();
+                return true;
+            }
             builderMenuCollapsed = !builderMenuCollapsed;
             formationDraggingScrollbar = false;
             formationScrollOffset = 0;
@@ -1974,7 +2009,7 @@ public final class BuildPlanner {
             hoveredFormationBack = false;
             return true;
         }
-        if (builderMenuCollapsed) {
+        if (formationDetailId < 0 && builderMenuCollapsed) {
             return true;
         }
         if (formationScrollbarContains(layout, mouseX, mouseY)) {
@@ -2005,32 +2040,20 @@ public final class BuildPlanner {
             }
             if (row.kind() == FormationRowKind.LIST_NAME) {
                 int action = formationActionAt(layout, top, mouseX, mouseY);
-                if (action == 0) {
-                    return true;
-                }
                 RemoteFormationStateMessage.FormationEntry formation = formationEntries.get(row.formationIndex());
                 if (action == 1) {
-                    enterFormationDetail(formation.id());
+                    openRenameDialog(screen, formation);
                 } else if (action == 2) {
-                    renameFormationId = formation.id();
-                    renameFormationInput = formation.name();
-                    renameFormationCursor = renameFormationInput.length();
-                    renameFormationAnchor = -1;
-                    deleteConfirmFormationId = -1;
-                } else if (action == 3) {
+                    closeRenameDialog();
                     deleteConfirmFormationId = formation.id();
-                    renameFormationId = -1;
-                    renameFormationInput = "";
-                    renameFormationCursor = 0;
-                    renameFormationAnchor = -1;
+                } else {
+                    enterFormationDetail(formation.id());
                 }
                 return true;
             }
-            if (row.kind() == FormationRowKind.DETAIL_GROUP || row.kind() == FormationRowKind.DETAIL_EMPTY) {
-                int[] back = formationBackButtonRect(layout, rows);
-                if (back != null && mouseX >= back[0] && mouseX < back[0] + FORMATION_ACTION_SIZE
-                    && mouseY >= back[1] && mouseY < back[1] + FORMATION_ACTION_SIZE) {
-                    leaveFormationDetail();
+            if (row.kind() == FormationRowKind.LIST_COUNT) {
+                if (row.formationIndex() >= 0 && row.formationIndex() < formationEntries.size()) {
+                    enterFormationDetail(formationEntries.get(row.formationIndex()).id());
                 }
                 return true;
             }
@@ -2137,14 +2160,11 @@ public final class BuildPlanner {
     public static boolean handleKeyPressed(int key, int scanCode, int modifiers) {
         if (renameFormationId >= 0) {
             if (key == KEY_ESCAPE) {
-                renameFormationId = -1;
-                renameFormationInput = "";
-                renameFormationCursor = 0;
-                renameFormationAnchor = -1;
+                closeRenameDialog();
             } else if (key == KEY_ENTER || key == KEY_KP_ENTER) {
                 confirmFormationRename();
-            } else {
-                handleFormationRenameKey(key, modifiers);
+            } else if (renameEditBox != null) {
+                renameEditBox.keyPressed(key, scanCode, modifiers);
             }
             return true;
         }
@@ -2174,14 +2194,60 @@ public final class BuildPlanner {
     }
 
     /** Character input while the rename dialog is open. Registered via ScreenEvent.CharacterTyped.Pre. */
-    public static boolean handleCharTyped(char character) {
+    public static boolean handleCharTyped(char character, int modifiers) {
         if (renameFormationId >= 0) {
-            if (!Character.isISOControl(character)) {
+            if (renameEditBox != null) {
+                renameEditBox.charTyped(character, modifiers);
+            } else if (!Character.isISOControl(character)) {
                 renameInsertText(String.valueOf(character));
             }
             return true;
         }
         return deleteConfirmFormationId >= 0;
+    }
+
+    private static void openRenameDialog(
+        MapScreen screen, RemoteFormationStateMessage.FormationEntry formation
+    ) {
+        closeRenameDialog();
+        renameFormationId = formation.id();
+        deleteConfirmFormationId = -1;
+        renameFormationInput = formation.name();
+        renameFormationCursor = renameFormationInput.length();
+        renameFormationAnchor = -1;
+        int x = Math.max(0, (screen.width - FORMATION_DIALOG_WIDTH) / 2) + 12;
+        int y = Math.max(0, (screen.height - formationDialogHeight()) / 2) + 27;
+        int width = FORMATION_DIALOG_WIDTH - 24;
+        EditBox box = new EditBox(Minecraft.getInstance().font, x, y, width, 16,
+            Component.translatable("coloniestrivia.formation.dialog.rename"));
+        box.setBordered(false);
+        box.setMaxLength(48);
+        box.setTextColor(TEXT_HOVER);
+        box.setTextColorUneditable(TEXT_HOVER);
+        box.setValue(formation.name());
+        box.moveCursorToEnd(false);
+        box.setFocused(true);
+        renameEditBox = box;
+        ((ScreenAccessor) (Object) screen).coloniestrivia$addRenderableWidget(box);
+        screen.setFocused(box);
+    }
+
+    private static void closeRenameDialog() {
+        if (renameEditBox != null) {
+            Screen screen = Minecraft.getInstance().screen;
+            if (screen != null) {
+                ((ScreenAccessor) (Object) screen).coloniestrivia$removeWidget(renameEditBox);
+                if (screen.getFocused() == renameEditBox) {
+                    screen.setFocused(null);
+                }
+            }
+            renameEditBox.setFocused(false);
+            renameEditBox = null;
+        }
+        renameFormationId = -1;
+        renameFormationInput = "";
+        renameFormationCursor = 0;
+        renameFormationAnchor = -1;
     }
 
     private static void handleFormationRenameKey(int key, int modifiers) {
@@ -2327,11 +2393,8 @@ public final class BuildPlanner {
 
     private static void confirmFormationRename() {
         int id = renameFormationId;
-        String name = renameFormationInput.trim();
-        renameFormationId = -1;
-        renameFormationInput = "";
-        renameFormationCursor = 0;
-        renameFormationAnchor = -1;
+        String name = (renameEditBox != null ? renameEditBox.getValue() : renameFormationInput).trim();
+        closeRenameDialog();
         if (id >= 0 && !name.isEmpty()) {
             sendFormationAction(FormationAction.RENAME, id, name, List.of());
         }
@@ -2402,30 +2465,10 @@ public final class BuildPlanner {
             graphics.fill(fx, fy + 15, fx + fw, fy + 16, TAB_BORDER);
             graphics.fill(fx, fy, fx + 1, fy + 16, TAB_BORDER);
             graphics.fill(fx + fw - 1, fy, fx + fw, fy + 16, TAB_BORDER);
-            int innerX = fx + 4;
-            int innerWidth = fw - 8;
-            int cursor = Math.max(0, Math.min(renameFormationCursor, renameFormationInput.length()));
-            int start = 0;
-            while (start < cursor && font.width(renameFormationInput.substring(start, cursor)) > innerWidth - 2) {
-                start = renameFormationInput.offsetByCodePoints(start, 1);
-            }
-            int selectionStart = Math.min(cursor, renameFormationAnchor);
-            int selectionEnd = Math.max(cursor, renameFormationAnchor);
-            if (renameFormationAnchor >= 0 && selectionStart < selectionEnd && selectionEnd > start) {
-                int drawStart = Math.max(selectionStart, start);
-                int x1 = innerX + font.width(renameFormationInput.substring(start, drawStart));
-                int x2 = innerX + font.width(renameFormationInput.substring(start, selectionEnd));
-                graphics.fill(Math.min(x1, innerX + innerWidth), fy + 2,
-                    Math.min(x2, innerX + innerWidth), fy + 14, 0xFF3E3E86);
-            }
-            graphics.enableScissor(innerX, fy + 1, innerX + innerWidth, fy + 15);
-            try {
-                graphics.drawString(font, renameFormationInput.substring(start), innerX, fy + 4,
-                    TEXT_HOVER, false);
-                int cursorX = innerX + font.width(renameFormationInput.substring(start, cursor));
-                graphics.fill(cursorX, fy + 3, cursorX + 1, fy + 13, 0xFFFFFFFF);
-            } finally {
-                graphics.disableScissor();
+            if (renameEditBox != null) {
+                renameEditBox.render(graphics, mouseX, mouseY, 0.0F);
+            } else {
+                graphics.drawString(font, renameFormationInput + "_", fx + 4, fy + 4, TEXT_HOVER, false);
             }
         } else {
             RemoteFormationStateMessage.FormationEntry formation = formationById(deleteConfirmFormationId);
@@ -2453,6 +2496,17 @@ public final class BuildPlanner {
         if (!formationDialogOpen() || button != 0) {
             return;
         }
+        if (renameFormationId >= 0 && renameEditBox != null) {
+            int fx = Math.max(0, (screen.width - FORMATION_DIALOG_WIDTH) / 2) + 12;
+            int fy = Math.max(0, (screen.height - formationDialogHeight()) / 2) + 27;
+            int fw = FORMATION_DIALOG_WIDTH - 24;
+            if (mouseX >= fx && mouseX < fx + fw && mouseY >= fy && mouseY < fy + 16) {
+                renameEditBox.mouseClicked(mouseX, mouseY, button);
+                renameEditBox.setFocused(true);
+                screen.setFocused(renameEditBox);
+                return;
+            }
+        }
         int[] confirm = formationDialogConfirmRect(screen);
         int[] cancel = formationDialogCancelRect(screen);
         if (mouseX >= confirm[0] && mouseX < confirm[0] + confirm[2]
@@ -2464,10 +2518,7 @@ public final class BuildPlanner {
             }
         } else if (mouseX >= cancel[0] && mouseX < cancel[0] + cancel[2]
             && mouseY >= cancel[1] && mouseY < cancel[1] + 16) {
-            renameFormationId = -1;
-            renameFormationInput = "";
-            renameFormationCursor = 0;
-            renameFormationAnchor = -1;
+            closeRenameDialog();
             deleteConfirmFormationId = -1;
         }
     }
@@ -2540,13 +2591,20 @@ public final class BuildPlanner {
             return List.of();
         }
         ICitizenDataView citizen = building.getColony().getCitizen(entry.citizenId());
-        if (citizen == null || citizen.isChild()) {
+        if (citizen == null) {
             return List.of();
         }
         List<WorkerBuildingModuleView> modules = new ArrayList<>();
         for (IAssignmentModuleView module : building.getModuleViews(IAssignmentModuleView.class)) {
             if (module instanceof WorkerBuildingModuleView worker && module.getMaxInhabitants() > 0
                 && !module.isFull() && module.getJobEntry() != null) {
+                if (citizen.isChild()) {
+                    if (!(module instanceof PupilBuildingModuleView)) {
+                        continue;
+                    }
+                } else if (ModJobs.PUPIL_ID.equals(module.getJobEntry().getKey())) {
+                    continue;
+                }
                 modules.add(worker);
             }
         }
@@ -3213,6 +3271,22 @@ public final class BuildPlanner {
             capturedPress = false;
             return true;
         }
+        if (mode == Mode.HIRE && hiringRedirect != null) {
+            if (button == 1) {
+                hiringRedirect = null;
+                capturedPress = false;
+                return true;
+            }
+            if (button == 0) {
+                MapIcon icon = MapIcons.iconAt(screen, (int) mouseX, (int) mouseY);
+                if (icon != null && icon.kind() == MapIcon.Kind.HUT
+                    && hiringRedirect.allowedMarkers().contains(keyOf(icon))) {
+                    completeHiringRedirect(icon);
+                }
+                capturedPress = false;
+                return true;
+            }
+        }
         if (button == 0) {
             MapIcon icon = MapIcons.iconAt(screen, (int) mouseX, (int) mouseY);
             if (icon != null && isMarkerVisible(icon)) {
@@ -3549,6 +3623,10 @@ public final class BuildPlanner {
     }
 
     public static boolean handleEscape(int key) {
+        if (key == 256 && hiringRedirect != null) {
+            hiringRedirect = null;
+            return true;
+        }
         if (key == 256 && hiringPopup != null) {
             hiringPopup = null;
             return true;
@@ -3752,6 +3830,105 @@ public final class BuildPlanner {
         }
     }
 
+    private static boolean isOutOfSchoolEntry(BuilderChoice entry) {
+        return entry != null
+            && "coloniestrivia.citizen.out_of_school".equals(entry.groupLabelKey());
+    }
+
+    private static Set<MarkerKey> outOfSchoolSchoolMarkers(BuilderChoice entry) {
+        Set<MarkerKey> result = new HashSet<>();
+        Minecraft minecraft = Minecraft.getInstance();
+        if (entry == null || minecraft.level == null) {
+            return result;
+        }
+        for (IColonyView colony : IColonyManager.getInstance().getColonyViews(minecraft.level)) {
+            if (colony.getID() != entry.colonyId() || colony.getClientBuildingManager() == null) {
+                continue;
+            }
+            for (IBuildingView building : colony.getClientBuildingManager().getBuildings().values()) {
+                PupilBuildingModuleView pupil = pupilModule(building);
+                if (pupil != null && pupil.getMaxInhabitants() > 0 && !pupil.isFull()) {
+                    result.add(new MarkerKey(MapIcon.Kind.HUT, building.getID()));
+                }
+            }
+        }
+        return result;
+    }
+
+    private static PupilBuildingModuleView pupilModule(IBuildingView building) {
+        if (building == null) {
+            return null;
+        }
+        for (IAssignmentModuleView module : building.getModuleViews(IAssignmentModuleView.class)) {
+            if (module instanceof PupilBuildingModuleView pupil && module.getJobEntry() != null
+                && ModJobs.PUPIL_ID.equals(module.getJobEntry().getKey())) {
+                return pupil;
+            }
+        }
+        return null;
+    }
+
+    private static List<WorkHutCandidate> workHutsForJob(IBuildingView target, ResourceLocation jobKey) {
+        List<WorkHutCandidate> result = new ArrayList<>();
+        if (target == null || target.getColony() == null || jobKey == null
+            || target.getColony().getClientBuildingManager() == null) {
+            return result;
+        }
+        for (IBuildingView building : target.getColony().getClientBuildingManager().getBuildings().values()) {
+            for (IAssignmentModuleView module : building.getModuleViews(IAssignmentModuleView.class)) {
+                if (module instanceof WorkerBuildingModuleView worker
+                    && module.getJobEntry() != null && jobKey.equals(module.getJobEntry().getKey())
+                    && module.getMaxInhabitants() > 0) {
+                    result.add(new WorkHutCandidate(building, worker));
+                    break;
+                }
+            }
+        }
+        return result;
+    }
+
+    private static WorkerBuildingModuleView workerModuleFor(IBuildingView building, String jobKey) {
+        if (building == null || jobKey == null) {
+            return null;
+        }
+        for (IAssignmentModuleView module : building.getModuleViews(IAssignmentModuleView.class)) {
+            if (module instanceof WorkerBuildingModuleView worker && module.getJobEntry() != null
+                && jobKey.equals(module.getJobEntry().getKey().toString())
+                && module.getMaxInhabitants() > 0) {
+                return worker;
+            }
+        }
+        return null;
+    }
+
+    private static void completeHiringRedirect(MapIcon marker) {
+        HiringRedirect redirect = hiringRedirect;
+        if (redirect == null || marker == null || marker.kind() != MapIcon.Kind.HUT
+            || !redirect.allowedMarkers().contains(keyOf(marker))) {
+            return;
+        }
+        IBuildingView workHut = IconLookup.building(marker);
+        if (workHut == null || workHut.getColony() == null
+            || workHut.getColony().getID() != redirect.colonyId()) {
+            return;
+        }
+        ICitizenDataView citizen = workHut.getColony().getCitizen(redirect.entry().citizenId());
+        if (citizen == null || citizen.isChild()) {
+            hiringRedirect = null;
+            return;
+        }
+        WorkerBuildingModuleView workerModule = workerModuleFor(workHut, redirect.jobKey());
+        if (workerModule == null || workerModule.isFull()) {
+            hiringRedirect = null;
+            return;
+        }
+        workerModule.addCitizen(citizen);
+        if (redirect.requirementModule() != null && !redirect.requirementModule().isFull()) {
+            redirect.requirementModule().addCitizen(citizen);
+        }
+        hiringRedirect = null;
+    }
+
     private static void assignHireDrop(
         BuilderChoice entry, MapIcon target, double anchorX, double anchorY
     ) {
@@ -3767,7 +3944,19 @@ public final class BuildPlanner {
             return;
         }
         ICitizenDataView citizen = colony.getCitizen(entry.citizenId());
-        if (citizen == null || citizen.isChild()) {
+        if (citizen == null) {
+            return;
+        }
+        if (citizen.isChild()) {
+            IJobView job = citizen.getJobView();
+            if (job != null && job.getEntry() != null && ModJobs.PUPIL_ID.equals(job.getEntry().getKey())) {
+                return;
+            }
+            PupilBuildingModuleView pupil = pupilModule(building);
+            if (pupil == null || pupil.getMaxInhabitants() <= 0 || pupil.isFull()) {
+                return;
+            }
+            pupil.addCitizen(citizen);
             return;
         }
         // Job selection menu: all open job modules in a multi-job hut are offered to every
@@ -3778,11 +3967,44 @@ public final class BuildPlanner {
             if (module.getMaxInhabitants() <= 0 || module.isFull() || module.getJobEntry() == null) {
                 continue;
             }
+            if (ModJobs.PUPIL_ID.equals(module.getJobEntry().getKey())) {
+                continue; // pupil jobs are only offered through the out-of-school-children drag path
+            }
             options.add(new HiringOption(
                 module, Component.translatable(module.getJobEntry().getTranslationKey())
             ));
         }
         if (options.isEmpty()) {
+            return;
+        }
+        boolean hasWorkerHutOption = false;
+        for (HiringOption option : options) {
+            if (option.module() instanceof WorkerBuildingModuleView) {
+                hasWorkerHutOption = true;
+                break;
+            }
+        }
+        if (!hasWorkerHutOption) {
+            HiringOption requirement = options.get(0);
+            ResourceLocation jobKey = requirement.module().getJobEntry().getKey();
+            List<WorkHutCandidate> candidates = workHutsForJob(building, jobKey);
+            Component workHutName;
+            if (!candidates.isEmpty()) {
+                workHutName = Component.translatable(candidates.get(0).building().getBuildingDisplayName());
+            } else if (ModJobs.DELIVERY_ID.equals(jobKey)) {
+                workHutName = Component.translatable(ModBuildings.deliveryman.get().getTranslationKey());
+            } else {
+                workHutName = requirement.label();
+            }
+            Set<MarkerKey> allowed = new HashSet<>();
+            for (WorkHutCandidate candidate : candidates) {
+                if (candidate.module().getMaxInhabitants() > 0 && !candidate.module().isFull()) {
+                    allowed.add(new MarkerKey(MapIcon.Kind.HUT, candidate.building().getID()));
+                }
+            }
+            hiringPopup = null;
+            hiringRedirect = new HiringRedirect(entry, requirement.module(), jobKey.toString(),
+                entry.colonyId(), workHutName, Set.copyOf(allowed));
             return;
         }
         if (options.size() == 1) {
@@ -3865,7 +4087,8 @@ public final class BuildPlanner {
         ICitizenDataView citizen = colony == null ? null : colony.getCitizen(popup.citizen().citizenId());
         if (citizen != null && !citizen.isChild()) {
             IAssignmentModuleView module = popup.options().get(index).module();
-            if (!module.isFull()) {
+            if (!module.isFull() && module.getJobEntry() != null
+                && !ModJobs.PUPIL_ID.equals(module.getJobEntry().getKey())) {
                 module.addCitizen(citizen);
             }
         }
@@ -5125,9 +5348,8 @@ public final class BuildPlanner {
         if (mode == Mode.DEPLOY && formationMenuActive()) {
             return;
         }
-        if (selectedBuilder == null || selectedBuilder.hutPos() == null
-            || (mode != Mode.UPGRADE && mode != Mode.REPAIR && mode != Mode.DEPLOY
-                && mode != Mode.HIRE && mode != Mode.HOUSING)) {
+        if (selectedBuilder == null || (mode != Mode.UPGRADE && mode != Mode.REPAIR
+            && mode != Mode.DEPLOY && mode != Mode.HIRE && mode != Mode.HOUSING)) {
             return;
         }
         Minecraft minecraft = Minecraft.getInstance();
@@ -5138,13 +5360,15 @@ public final class BuildPlanner {
         if (selectedBuilder == null) {
             return;
         }
-        MapIcon hut = MapIcons.findMarker(minecraft.level.dimension(), selectedBuilder.hutPos(), MapIcon.Kind.HUT);
-        if (hut == null) {
-            return;
+        MapIcon hut = selectedBuilder.hutPos() == null ? null
+            : MapIcons.findMarker(minecraft.level.dimension(), selectedBuilder.hutPos(), MapIcon.Kind.HUT);
+        if (hut != null) {
+            MapIcons.renderBuilderHut(graphics, screen, hut);
         }
-        MapIcons.renderBuilderHut(graphics, screen, hut);
-        if (mode == Mode.HOUSING
-            && "coloniestrivia.citizen.long_commute".equals(selectedBuilder.groupLabelKey())) {
+        boolean orangeHome = mode == Mode.HIRE
+            || (mode == Mode.HOUSING
+                && "coloniestrivia.citizen.long_commute".equals(selectedBuilder.groupLabelKey()));
+        if (orangeHome) {
             ICitizenDataView citizen = findClientCitizen(selectedBuilder);
             if (citizen != null && citizen.getHomeBuilding() != null) {
                 MapIcon homeMarker = MapIcons.findMarker(minecraft.level.dimension(),
@@ -5155,6 +5379,9 @@ public final class BuildPlanner {
             }
         }
         if (mode != Mode.UPGRADE && mode != Mode.REPAIR) {
+            return;
+        }
+        if (hut == null) {
             return;
         }
         List<MapIcon> entries = currentEntries();
@@ -5282,6 +5509,15 @@ public final class BuildPlanner {
                                 screen.setTooltipForNextRenderPass(Component.translatable(tooltipKey));
                             }
                         }
+                    }
+                    if (mode == Mode.HIRE && hiringRedirect != null
+                        && !overPlannerUi(screen, mouseX, mouseY)
+                        && !MapFilterButtons.isOver(screen, mouseX, mouseY)
+                        && !overButtons(screen, mouseX, mouseY)
+                        && !((MapScreenAccessor) (Object) screen).coloniestrivia$overControls(mouseX, mouseY)) {
+                        screen.setTooltipForNextRenderPass(Component.translatable(
+                            "coloniestrivia.hire.choose_workplace", hiringRedirect.workHutName()
+                        ));
                     }
                 }
                 Font font = Minecraft.getInstance().font;

@@ -19,6 +19,7 @@
     "DecorationControllerWindowMixin",
     "MapScreenMixin",
     "MapScreenAccessor",
+    "ScreenAccessor",
     "MinecraftSetScreenMixin",
     "TileEntityPlantationFieldAccessor",
     "TileEntityScarecrowAccessor",

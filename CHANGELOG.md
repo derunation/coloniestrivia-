@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.10 — 2026-12-25
+
+### 中文
+
+- 重命名输入改为 Minecraft 原生 `EditBox`（作为 MapScreen 子控件并设置焦点），修复中文输入法（IME）组合/提交输入；同时保留原生文本编辑：光标/选区、Shift+方向键、Home/End、Ctrl+A 全选、Ctrl+C 复制、Ctrl+X 剪切、Ctrl+V 粘贴、Backspace/Delete、Enter 确认、ESC 取消。对话框绘制后手动渲染 EditBox，保证它显示在遮罩/对话框之上；关闭时从 Screen 移除。
+- 编队总览页移除绿色 `→` 按钮；直接点击编队条目（名称行或职业统计行）进入详情。悬停时仅显示 `edit.png` 重命名按钮与红色 `×` 删除按钮，并分别显示“重命名编队”“删除编队”Tooltip。
+- 编队详情页标题栏右侧用黄色 `←` 返回按钮替换原来的 `+/-` 折叠按钮，详情页不提供折叠功能（即使列表此前处于折叠状态，详情仍完整展开）；移除原先职业小标题旁的 `←`。
+- 雇佣模式选中任意公民（包括失学儿童）时，除绿色高亮工作小屋外，也用橙色高亮其当前居住地（若存在）。工作小屋可为空（如无业公民）时仍可高亮居住地。
+- 将公民拖拽到只提供外部职业分配模块的建筑（典型：仓库的快递员模块）时：不直接分配，进入“选择实际工作小屋”状态；Tooltip 显示“请选择公民工作的%实际工作小屋%，右键取消”（仓库场景为快递员小屋）；地图上隐藏所有图标，仅保留该职业对应且工作人员未满的实际工作小屋；左键点击其中一个小屋后先将其分配到实际工作小屋，再关联到原目标建筑（仓库）的对应分配模块；右键点击地图任意点或 ESC 取消。若没有已建成的同职业小屋，仓库场景回退显示“快递员小屋”并允许取消。
+- 雇佣模式新增“失学儿童”分组：未成年且当前不是学童（`minecolonies:pupil`）的公民单独列出（包括无业/学生等非学童未成年）。拖拽该条目时地图仅显示还有学童空位的学校；放下时检查目标模块确实是学童模块（`PupilBuildingModuleView` + `pupil` 职业）且未满，然后直接作为学童分配，不弹出教师/学童多职业菜单。普通成年人不再被提供学童职业模块；拖拽到学校时属性预览仅取学童模块显示。
+
+### English
+
+- Rename input now uses a real Minecraft `EditBox` widget added to MapScreen and focused, restoring Chinese IME composition/commit; native editing supports cursor/selection, Shift+arrows, Home/End, Ctrl+A/C/X/V, Backspace/Delete, Enter confirm and ESC cancel. The EditBox is rendered again after the dialog backdrop/panel so it stays on top, and is removed from the Screen when the dialog closes.
+- Formation overview drops the green → button; clicking a formation name or count row enters detail directly. Hover shows only the edit.png rename button and red × delete button, each with a tooltip (“重命名编队” / “删除编队”).
+- Formation detail replaces the +/- collapse button at the title's right with a yellow ← back button; detail has no collapse (it stays fully expanded even if the list was collapsed), and the former ← beside the first job heading is removed.
+- Hire mode now orange-highlights the selected citizen's residence in addition to the green work hut, for every citizen including out-of-school children (even when the work hut is null).
+- Dropping a citizen on a building that only offers external assignment modules (e.g. Warehouse's courier module) enters an actual-work-hut selection state: tooltip “请选择公民工作的%实际工作小屋%，右键取消” (“快递员小屋” for Warehouse); all map icons are hidden except understaffed actual work huts for that job. Left-clicking one assigns the citizen to that work hut and links them to the original target building's assignment module; right-click anywhere on the map or ESC cancels. If no such hut exists, Warehouse falls back to showing “快递员小屋” and remains cancellable.
+- Hire mode adds an “失学儿童 / Out-of-school children” group for minors who are not pupils (including non-pupil placeholders/students). Dragging them shows only schools with pupil vacancies; dropping verifies the target module is the pupil module (PupilBuildingModuleView, `minecolonies:pupil` job) and assigns directly as pupil without the multi-job menu. Adults are no longer offered pupil modules; school attribute previews use the pupil module for children.
+
 ## 0.3.9 — 2026-12-25
 
 ### 中文
