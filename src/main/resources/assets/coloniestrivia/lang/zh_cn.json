@@ -92,6 +92,7 @@
   "coloniestrivia.formation.tooltip.delete": "删除编队",
   "coloniestrivia.citizen.out_of_school": "失学儿童",
   "coloniestrivia.hire.choose_workplace": "请选择公民工作的%s，右键取消",
+  "coloniestrivia.planner.tooltip.citizen_info": "公民信息",
   "coloniestrivia.job.knight": "骑士",
   "coloniestrivia.job.ranger": "弓箭手",
   "coloniestrivia.job.huscarl": "首领侍卫",

@@ -32,6 +32,7 @@ import com.minecolonies.api.util.MessageUtils;
 import com.minecolonies.core.client.gui.WindowAssignCitizen;
 import com.minecolonies.core.client.gui.WindowBuildBuilding;
 import com.minecolonies.core.client.gui.WindowHireWorker;
+import com.minecolonies.core.client.gui.WindowInteraction;
 import com.minecolonies.core.colony.buildings.AbstractBuildingGuards;
 import com.minecolonies.core.network.messages.server.DecorationBuildRequestMessage;
 import com.minecolonies.core.network.messages.server.PlantationFieldBuildRequestMessage;
@@ -217,6 +218,7 @@ public final class BuildPlanner {
     private static final WeakHashMap<MapScreen, PlannerButtons> BUTTONS = new WeakHashMap<>();
     private static BuilderChoice selectedBuilder;
     private static int hoveredBuilder = -1;
+    private static boolean hoveredBuilderArrow;
     private static int builderScrollOffset;
     private static boolean draggingBuilderScrollbar;
     private static boolean builderMenuCollapsed;
@@ -1134,13 +1136,44 @@ public final class BuildPlanner {
         if (builderHut == null) {
             return 0;
         }
+        ensurePendingUpgradesLoaded();
         int count = 0;
+        Iterable<IWorkOrderView> workOrders = colony.getWorkOrders();
         for (IWorkOrderView workOrder : colony.getWorkOrders()) {
             if (builderHut.equals(workOrder.getClaimedBy())) {
                 count++;
             }
         }
+        // Continuous upgrades only submit the next work order after the previous one completes.
+        // Include the not-yet-submitted tail assigned to this builder so the busy/idle state of a
+        // chained upgrade reflects the whole queue, not only the work orders currently visible.
+        for (PendingUpgrade pending : PENDING_UPGRADES) {
+            if (!pending.builderPos.equals(builderHut)) {
+                continue;
+            }
+            int remaining = pending.kind == UpgradeKind.HUT
+                ? pending.targetLevel - currentBuildingLevel(pending)
+                : pending.targetLevel - pending.lastLevel;
+            if (remaining <= 0) {
+                continue;
+            }
+            int alreadyCounted = 0;
+            for (IWorkOrderView workOrder : workOrders) {
+                if (builderHut.equals(workOrder.getClaimedBy())
+                    && pending.buildingPos.equals(workOrder.getLocation())) {
+                    alreadyCounted++;
+                }
+            }
+            count += Math.max(0, remaining - alreadyCounted);
+        }
         return count;
+    }
+
+    private static int currentBuildingLevel(PendingUpgrade pending) {
+        IBuildingView building = IColonyManager.getInstance().getBuildingView(
+            pending.dimension, pending.buildingPos
+        );
+        return building == null ? pending.lastLevel : building.getBuildingLevel();
     }
 
     private static List<BuilderChoice> deployGuardChoices() {
@@ -1252,7 +1285,8 @@ public final class BuildPlanner {
         int width = Math.max(108, titleWidth + PADDING * 2 + 4 + BUILDER_COLLAPSE_SIZE);
         List<BuilderMenuRow> menuRows = builderMenuRows(builders);
         for (BuilderChoice builder : builders) {
-            width = Math.max(width, Math.min(220, font.width(builder.name()) + PADDING * 2 + 6));
+            width = Math.max(width, Math.min(220,
+                font.width(builder.name()) + PADDING * 2 + 6 + ARROW_SIZE + 4));
         }
         for (BuilderMenuRow row : menuRows) {
             if (row.isHeader()) {
@@ -1283,6 +1317,44 @@ public final class BuildPlanner {
     private static boolean insideBuilder(BuilderLayout layout, double mouseX, double mouseY) {
         return mouseX >= layout.x() && mouseX < layout.x() + layout.width()
             && mouseY >= layout.y() && mouseY < layout.y() + layout.height();
+    }
+
+    private static int builderContentRight(BuilderLayout layout) {
+        return layout.x() + layout.width() - 1
+            - (layout.scrollable() ? SCROLLBAR_GAP + SCROLLBAR_WIDTH + 2 : 0);
+    }
+
+    private static int[] builderArrowRect(
+        BuilderLayout layout, List<BuilderChoice> builders, int builderIndex
+    ) {
+        if (builderIndex < 0 || builderIndex >= builders.size() || layout.visibleRows() <= 0) {
+            return null;
+        }
+        List<BuilderMenuRow> rows = builderMenuRows(builders);
+        int rowPosition = -1;
+        for (int i = 0; i < rows.size(); i++) {
+            if (!rows.get(i).isHeader() && rows.get(i).builderIndex() == builderIndex) {
+                rowPosition = i;
+                break;
+            }
+        }
+        int displayRow = rowPosition - builderScrollOffset;
+        if (rowPosition < 0 || displayRow < 0 || displayRow >= layout.visibleRows()) {
+            return null;
+        }
+        int rowY = layout.rowsTop() + displayRow * BUILDER_ROW_HEIGHT;
+        int ax = builderContentRight(layout) - ARROW_SIZE - 2;
+        int ay = rowY + (BUILDER_ROW_HEIGHT - ARROW_SIZE) / 2;
+        return new int[]{ax, ay};
+    }
+
+    private static boolean overBuilderArrow(
+        BuilderLayout layout, List<BuilderChoice> builders, int builderIndex,
+        double mouseX, double mouseY
+    ) {
+        int[] rect = builderArrowRect(layout, builders, builderIndex);
+        return rect != null && mouseX >= rect[0] && mouseX < rect[0] + ARROW_SIZE
+            && mouseY >= rect[1] && mouseY < rect[1] + ARROW_SIZE;
     }
 
     private static int builderCollapseX(BuilderLayout layout) {
@@ -1410,6 +1482,7 @@ public final class BuildPlanner {
         }
         int contentWidth = w - PADDING * 2 - 5
             - (layout.scrollable() ? SCROLLBAR_GAP + SCROLLBAR_WIDTH : 0);
+        int highlightRight = builderContentRight(layout);
         List<BuilderMenuRow> menuRows = builderMenuRows(builders);
         int nameIndent = font.width(" ");
         for (int row = 0; row < layout.visibleRows(); row++) {
@@ -1430,16 +1503,28 @@ public final class BuildPlanner {
             boolean selectedRow = sameBuilder(builder, selectedBuilder);
             boolean hoveredRow = builderIndex == hoveredBuilder;
             if (selectedRow) {
-                graphics.fill(x + 1, rowY, x + w - 1, rowY + BUILDER_ROW_HEIGHT, 0x6633CC66);
+                graphics.fill(x + 1, rowY, highlightRight, rowY + BUILDER_ROW_HEIGHT, 0x6633CC66);
             } else if (hoveredRow) {
-                graphics.fill(x + 1, rowY, x + w - 1, rowY + BUILDER_ROW_HEIGHT, HutPicker.HOVER_BACKGROUND);
+                graphics.fill(x + 1, rowY, highlightRight, rowY + BUILDER_ROW_HEIGHT, HutPicker.HOVER_BACKGROUND);
             }
             if (selectedRow) {
                 graphics.fill(x + 1, rowY, x + 3, rowY + BUILDER_ROW_HEIGHT, 0xFF35D06A);
             }
-            String name = font.plainSubstrByWidth(builder.name().getString(), Math.max(8, contentWidth));
-            graphics.drawString(font, name, x + PADDING + 3 + nameIndent, rowY + 5,
+            int textX = x + PADDING + 3 + nameIndent;
+            int maxNameWidth = Math.max(8, highlightRight - textX - ARROW_SIZE - 4);
+            String name = font.plainSubstrByWidth(builder.name().getString(), maxNameWidth);
+            graphics.drawString(font, name, textX, rowY + 5,
                 selectedRow || hoveredRow ? TEXT_HOVER : TEXT, false);
+            if (hoveredRow) {
+                int ax = highlightRight - ARROW_SIZE - 2;
+                int ay = rowY + (BUILDER_ROW_HEIGHT - ARROW_SIZE) / 2;
+                graphics.fill(ax, ay, ax + ARROW_SIZE, ay + ARROW_SIZE,
+                    hoveredBuilderArrow ? 0xFF39A64A : 0xFF2E7D32);
+                String arrow = "→";
+                graphics.drawString(font, arrow,
+                    ax + (ARROW_SIZE - font.width(arrow)) / 2,
+                    ay + (ARROW_SIZE - 8) / 2, TEXT_HOVER, false);
+            }
         }
         if (layout.scrollable()) {
             int trackTop = layout.rowsTop();
@@ -2215,10 +2300,11 @@ public final class BuildPlanner {
         renameFormationInput = formation.name();
         renameFormationCursor = renameFormationInput.length();
         renameFormationAnchor = -1;
-        int x = Math.max(0, (screen.width - FORMATION_DIALOG_WIDTH) / 2) + 12;
-        int y = Math.max(0, (screen.height - formationDialogHeight()) / 2) + 27;
-        int width = FORMATION_DIALOG_WIDTH - 24;
-        EditBox box = new EditBox(Minecraft.getInstance().font, x, y, width, 16,
+        // A borderless EditBox draws its text at (x, y) with no padding; inset it inside our field.
+        int x = Math.max(0, (screen.width - FORMATION_DIALOG_WIDTH) / 2) + 16;
+        int y = Math.max(0, (screen.height - formationDialogHeight()) / 2) + 31;
+        int width = FORMATION_DIALOG_WIDTH - 32;
+        EditBox box = new EditBox(Minecraft.getInstance().font, x, y, width, 12,
             Component.translatable("coloniestrivia.formation.dialog.rename"));
         box.setBordered(false);
         box.setMaxLength(48);
@@ -2677,6 +2763,15 @@ public final class BuildPlanner {
         return colony == null ? null : colony.getCitizen(entry.citizenId());
     }
 
+    private static void openCitizenInfo(BuilderChoice entry) {
+        ICitizenDataView citizen = findClientCitizen(entry);
+        if (citizen == null) {
+            return;
+        }
+        // Same window MineColonies opens when clicking a citizen in the world.
+        new WindowInteraction(citizen).openAsLayer();
+    }
+
     private static Component labelFor(MapIcon marker) {
         if (marker.kind() == MapIcon.Kind.DECORATION) {
             return DecorationTooltip.title(marker);
@@ -3025,9 +3120,11 @@ public final class BuildPlanner {
             hoveredArrow = false;
             hoveredVisibility = false;
             hoveredBuilder = -1;
+            hoveredBuilderArrow = false;
             return;
         }
         hoveredBuilder = -1;
+        hoveredBuilderArrow = false;
         hoveredFormationIndex = -1;
         hoveredFormationAction = 0;
         hoveredFormationAdd = false;
@@ -3056,6 +3153,8 @@ public final class BuildPlanner {
             if (insideBuilder(builderLayout, mouseX, mouseY)) {
                 clampBuilderScroll(builders, builderLayout);
                 hoveredBuilder = builderRowAt(builderLayout, builders, mouseX, mouseY);
+                hoveredBuilderArrow = hoveredBuilder >= 0
+                    && overBuilderArrow(builderLayout, builders, hoveredBuilder, mouseX, mouseY);
                 hoveredRow = -1;
                 hoveredDelete = false;
                 hoveredArrow = false;
@@ -3174,6 +3273,10 @@ public final class BuildPlanner {
                     int builderIndex = builderRowAt(builderLayout, builders, mouseX, mouseY);
                     if (builderIndex >= 0) {
                         BuilderChoice entry = builders.get(builderIndex);
+                        if (overBuilderArrow(builderLayout, builders, builderIndex, mouseX, mouseY)) {
+                            openCitizenInfo(entry);
+                            return true;
+                        }
                         if (entry.builder()) {
                             selectedBuilder = sameBuilder(selectedBuilder, entry) ? null : entry;
                         }
@@ -5483,6 +5586,11 @@ public final class BuildPlanner {
                             Component.translatable("coloniestrivia.planner.tooltip.details")
                         );
                     }
+                }
+                if (hoveredBuilderArrow) {
+                    screen.setTooltipForNextRenderPass(
+                        Component.translatable("coloniestrivia.planner.tooltip.citizen_info")
+                    );
                 }
                 long deployNow = Minecraft.getInstance().level == null
                     ? 0L : Minecraft.getInstance().level.getGameTime();

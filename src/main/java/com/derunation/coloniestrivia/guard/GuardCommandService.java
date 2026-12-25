@@ -427,6 +427,7 @@ public final class GuardCommandService {
         }
         Map<Integer, IColony> colonies = coloniesOf(all);
         Map<Integer, List<BuildingGuards>> buildingsByColony = new LinkedHashMap<>();
+        Map<BuildingKey, BlockPos> assignedPosts = new LinkedHashMap<>();
         for (BuildingGuards bg : all) {
             buildingsByColony.computeIfAbsent(bg.colony.getID(), ignored -> new ArrayList<>()).add(bg);
         }
@@ -446,7 +447,36 @@ public final class GuardCommandService {
             if (anchors.isEmpty()) {
                 continue;
             }
-            assignDefenseForColony(world, colony, anchors, entry.getValue());
+            assignDefenseForColony(world, colony, anchors, entry.getValue(), assignedPosts);
+        }
+        // Native GUARD only re-rolls a move toward guardPos every ~10 ticks with a 10% chance,
+        // and some AI states do not roll it at all. Install the same one-shot per-guard MOVE
+        // assist used by plain HOLD, with each guard's slot pointing to its assigned defense post.
+        // The native GUARD task and building guardPos remain the persistent state.
+        Set<GuardKey> guardKeys = new HashSet<>();
+        Map<GuardKey, BlockPos> assistSlots = new HashMap<>();
+        BlockPos assistAnchor = null;
+        for (BuildingGuards bg : all) {
+            BlockPos post = assignedPosts.get(bg.key);
+            if (post == null) {
+                continue;
+            }
+            if (assistAnchor == null) {
+                assistAnchor = post;
+            }
+            for (GuardInfo guard : bg.guards) {
+                GuardKey guardKey = key(bg.colony, guard);
+                guardKeys.add(guardKey);
+                assistSlots.put(guardKey, post);
+            }
+        }
+        if (!guardKeys.isEmpty() && assistAnchor != null) {
+            MoveGroup assist = new MoveGroup(world.getGameTime());
+            assist.members.addAll(guardKeys);
+            assist.waypoints.add(new WaypointState(assistAnchor, assistSlots));
+            for (GuardKey guardKey : guardKeys) {
+                ORDERS.put(guardKey, new OrderEntry(assist, 0));
+            }
         }
         nudgeAll(all);
     }
@@ -837,7 +867,8 @@ public final class GuardCommandService {
     // ---------------------------------------------------------------------
 
     private static void assignDefenseForColony(
-        ServerLevel world, IColony colony, List<BlockPos> anchors, List<BuildingGuards> buildings
+        ServerLevel world, IColony colony, List<BlockPos> anchors, List<BuildingGuards> buildings,
+        Map<BuildingKey, BlockPos> assignedPosts
     ) {
         List<DefenseGroup> multiGroups = new ArrayList<>();
         List<BuildingGuards> meleeSingles = new ArrayList<>();
@@ -948,6 +979,7 @@ public final class GuardCommandService {
             if (group.multiBuilding) {
                 for (BuildingGuards bg : group.members) {
                     applyGuardPost(world, colony, bg, node, anchors);
+                    assignedPosts.put(bg.key, node);
                 }
                 continue;
             }
@@ -955,9 +987,9 @@ public final class GuardCommandService {
             // toward it. A group can be pure (only majority category) as long as pure melee and
             // pure ranged groups never coexist.
             assignCategoryPosts(world, colony, group.meleeMembers, node,
-                awayX, awayZ, perpX, perpZ, 1.0D, anchors);
+                awayX, awayZ, perpX, perpZ, 1.0D, anchors, assignedPosts);
             assignCategoryPosts(world, colony, group.rangedMembers, node,
-                awayX, awayZ, perpX, perpZ, -1.0D, anchors);
+                awayX, awayZ, perpX, perpZ, -1.0D, anchors, assignedPosts);
         }
     }
 
@@ -1033,7 +1065,8 @@ public final class GuardCommandService {
 
     private static void assignCategoryPosts(
         ServerLevel world, IColony colony, List<BuildingGuards> members, BlockPos node,
-        double awayX, double awayZ, double perpX, double perpZ, double sign, List<BlockPos> anchors
+        double awayX, double awayZ, double perpX, double perpZ, double sign, List<BlockPos> anchors,
+        Map<BuildingKey, BlockPos> assignedPosts
     ) {
         for (int j = 0; j < members.size(); j++) {
             int row = j / 3;
@@ -1046,6 +1079,7 @@ public final class GuardCommandService {
             post = surface(world, post);
             post = correctInside(colony, world, post, node);
             applyGuardPost(world, colony, members.get(j), post, anchors);
+            assignedPosts.put(members.get(j).key, post);
         }
     }
 

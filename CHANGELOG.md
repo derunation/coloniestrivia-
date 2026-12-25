@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.11 — 2026-12-26
+
+### 中文
+
+- 修复重命名输入框文字偏左上：Minecraft `EditBox` 在 `setBordered(false)` 时文本按控件的 `(x, y)` 直接绘制、不带边框内边距；现在把 EditBox 以 `(+4, +4)` 内嵌到自绘输入框内（宽高同步缩小），文本/选区/光标居中显示，外框仍由对话框绘制。
+- 防线（部署 → 驻守 → 防线）原先只设置原生 `GUARD_TASK=GUARD` 与建筑级 `guardPos`，并**没有**像普通驻守那样安装逐卫兵移动辅助；因此部分卫兵只依赖原生 guardMovement 的概率轮询/自身 AI 状态，可能不移动。现在设置防线后同时为每个卫兵安装一次性的服务端 MOVE 辅助槽位（各自指向所属建筑分配到的防线岗位），全部使用同一个逐卫兵槽位组；到达后仍释放辅助，保留原生防线任务与 guardPos 作为持久状态。客户端仍只发送一条 `RemoteGuardDefenseLineMessage`，不是每个卫兵单独一个网络包。
+- 建筑工队列繁忙统计现在包含本地连续升级链中尚未提交的后续任务：`builderQueueLength()` 会把分配给该建筑工小屋的 `PENDING_UPGRADES` 剩余等级数（扣除已经存在的、属于该小屋的该建筑工作订单）计入队列。两个卫兵塔升到 5 级等连续任务队列达到 9 个后会正确显示“繁忙”而不是“工作中”；装饰升级链按记录的剩余等级同样计入。
+- 左侧菜单行悬停/选中高亮右边界改为与右侧菜单一致：减去滚动条区域宽度，不再延伸到滚动条下方；名称文本也预留详情箭头位置并截断。
+- 左侧菜单悬停任意公民条目时，右端显示与右侧建筑列表一致的绿色 `→` 详情按钮；鼠标悬停该按钮的 Tooltip 为“公民信息”；点击后打开 MineColonies 原生 `WindowInteraction`（与世界点击公民相同的公民信息窗口及交互层），不再触发拖动/选中。
+
+### English
+
+- Fixed rename input text sitting at the top-left: a borderless Minecraft `EditBox` draws text at its raw `(x, y)` without inset. The EditBox is now inset by `(+4, +4)` inside the custom field (with matching reduced width/height), so text/selection/caret are centred; the outer border stays custom-drawn.
+- Defense line previously only wrote native `GUARD_TASK=GUARD` and the building-level `guardPos` without the per-guard MOVE assist used by plain HOLD, so some guards relied only on native guardMovement's probabilistic polling/AI state and could fail to move. It now also installs a one-shot per-guard server-side MOVE assist slot group (each guard's slot points to its building's assigned defense post); after arrival the assist is released while native GUARD/guardPos stay persistent. The client still sends one `RemoteGuardDefenseLineMessage`, not one network packet per guard.
+- Builder busy status now counts the not-yet-submitted tail of local chained upgrades: `builderQueueLength()` adds the remaining levels of `PENDING_UPGRADES` assigned to that builder hut (minus matching work orders already claimed by that hut at that building). A chain of 9 tasks for two guard towers up to level 5 now reports Busy instead of Working; decoration chains use their recorded remaining levels too.
+- Left menu hover/selection highlight now ends before the scrollbar exactly like the right menu, and names reserve room for the detail arrow.
+- Hovering any citizen row in the left menu shows the same green `→` details button at the right edge as the right building list; its tooltip is “Citizen information”. Clicking opens MineColonies' native `WindowInteraction` (the citizen info window/overlay opened by clicking a citizen in the world) instead of starting a drag/selection.
+
 ## 0.3.10 — 2026-12-25
 
 ### 中文
