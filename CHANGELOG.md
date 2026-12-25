@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.12 — 2026-12-26
+
+### 中文
+
+- 编队成员改为严格独占：服务端 `FormationService.setMembers` 在覆盖或追加成员后，会把本次归属于目标编队的成员建筑从所有其他编队中移除；因此把原属于编队 A 的卫兵建筑加入编队 B（快捷键或详情页选择编辑）后，它会自动从 A 剔除，并随下一次状态同步反映到客户端。
+- 旧存档可能已有同一建筑同时属于多个编队；加载时按编号较高的编队优先保留，清理低编号编队中的重复成员并写回存档。
+- 研究系统规则确认与设计规划（尚未写入代码）：理解并约定 MineColonies 原生研究为殖民地共享，待用户提供具体科技树内容后接入。
+
+### English
+
+- Formation membership is now strictly exclusive server-side: after replace or append in `FormationService.setMembers`, members owned by the target formation are removed from every other formation. Adding a guard building from formation A to B (hotkey or detail selection editing) automatically removes it from A and syncs both to clients.
+- Legacy saves with duplicate membership are repaired on load: the higher-numbered formation keeps the building, lower-numbered formations drop the duplicate, and the save is rewritten.
+- Research rules confirmed/planned only (not implemented yet): native MineColonies research is colony-shared; implementation awaits the concrete tree design from the user.
+
 ## 0.3.11 — 2026-12-26
 
 ### 中文

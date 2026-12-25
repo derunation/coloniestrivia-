@@ -193,6 +193,14 @@ public final class FormationService {
         } else {
             formation.members = new ArrayList<>(validated);
         }
+        // Exclusive membership: the most recent formation a guard building is written into owns it.
+        // Remove those members from every other formation (including stale duplicates).
+        Set<Member> owned = new LinkedHashSet<>(formation.members);
+        for (Formation other : FORMATIONS) {
+            if (other != formation) {
+                other.members.removeIf(owned::contains);
+            }
+        }
         save(player.server);
     }
 
@@ -392,6 +400,16 @@ public final class FormationService {
                 // 0.3.8 had no per-player capacity map; treat the first player touching the save
                 // (the singleplayer owner) as having capacity for the formations already present.
                 capacityMigrationPending = true;
+            }
+            // Repair legacy saves that could store one guard building in several formations.
+            // Higher-numbered (later/edited) formations keep the building.
+            Set<Member> claimed = new LinkedHashSet<>();
+            boolean cleaned = false;
+            for (int i = FORMATIONS.size() - 1; i >= 0; i--) {
+                cleaned |= FORMATIONS.get(i).members.removeIf(member -> !claimed.add(member));
+            }
+            if (cleaned) {
+                save(server);
             }
         } catch (IOException | RuntimeException exception) {
             ColoniesTrivia.LOGGER.warn("Could not read formations from {}", file, exception);
