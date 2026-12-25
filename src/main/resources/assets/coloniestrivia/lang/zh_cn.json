@@ -80,6 +80,7 @@
   "coloniestrivia.formation.add": "新增",
   "coloniestrivia.formation.job_count": "%d%s",
   "coloniestrivia.formation.add.tooltip": "消耗集结旗帜新建一个编队",
+  "coloniestrivia.formation.add.free_tooltip": "新建一个编队",
   "coloniestrivia.formation.missing_banner": "缺少集结旗帜",
   "coloniestrivia.formation.dialog.rename": "重命名编队",
   "coloniestrivia.formation.dialog.delete": "删除编队",
@@ -97,7 +98,7 @@
   "coloniestrivia.hiring.auto": "自动",
   "coloniestrivia.hiring.manual": "手动",
   "coloniestrivia.hiring.locked": "锁定",
-  "coloniestrivia.planner.help": "左键拖动平移·滚轮缩放·右键拖动选择目标·Shift+右键拖动移除目标·ESC退出"
+  "coloniestrivia.planner.help": "左键拖动平移·滚轮缩放·右键拖动选择目标·Shift+右键拖动移除目标·中键清除选择·ESC退出"
   ,
   "coloniestrivia.planner.tooltip.details": "详情",
   "coloniestrivia.planner.tooltip.visibility": "显示/隐藏",

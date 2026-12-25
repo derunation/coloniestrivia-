@@ -80,6 +80,7 @@
   "coloniestrivia.formation.add": "Add",
   "coloniestrivia.formation.job_count": "%d %s",
   "coloniestrivia.formation.add.tooltip": "Consume a rally banner to create a formation",
+  "coloniestrivia.formation.add.free_tooltip": "Create a new formation",
   "coloniestrivia.formation.missing_banner": "Missing rally banner",
   "coloniestrivia.formation.dialog.rename": "Rename formation",
   "coloniestrivia.formation.dialog.delete": "Delete formation",
@@ -97,7 +98,7 @@
   "coloniestrivia.hiring.auto": "Auto",
   "coloniestrivia.hiring.manual": "Manual",
   "coloniestrivia.hiring.locked": "Locked",
-  "coloniestrivia.planner.help": "LMB drag: pan · Wheel: zoom · RMB drag: select · Shift+RMB drag: remove · ESC to exit"
+  "coloniestrivia.planner.help": "LMB drag: pan · Wheel: zoom · RMB drag: select · Shift+RMB drag: remove · MMB clear selection · ESC to exit"
   ,
   "coloniestrivia.planner.tooltip.details": "Details",
   "coloniestrivia.planner.tooltip.visibility": "Show/Hide",

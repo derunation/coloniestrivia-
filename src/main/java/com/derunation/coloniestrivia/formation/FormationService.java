@@ -29,6 +29,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
@@ -53,8 +54,10 @@ public final class FormationService {
     private static final int MAX_MEMBERS = 256;
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final List<Formation> FORMATIONS = new ArrayList<>();
+    private static final Map<UUID, Integer> CAPACITIES = new LinkedHashMap<>();
     private static int nextId = 1;
     private static Path loadedFile;
+    private static boolean capacityMigrationPending;
 
     private FormationService() {
     }
@@ -78,8 +81,10 @@ public final class FormationService {
 
     public static void reset() {
         FORMATIONS.clear();
+        CAPACITIES.clear();
         nextId = 1;
         loadedFile = null;
+        capacityMigrationPending = false;
     }
 
     public static void sync(ServerPlayer player) {
@@ -87,7 +92,12 @@ public final class FormationService {
             return;
         }
         ensureLoaded(player.server);
-        new RemoteFormationStateMessage(snapshot(player.server)).sendToPlayer(player);
+        if (capacityMigrationPending && !CAPACITIES.containsKey(player.getUUID())) {
+            CAPACITIES.put(player.getUUID(), FORMATIONS.size());
+            capacityMigrationPending = false;
+            save(player.server);
+        }
+        new RemoteFormationStateMessage(snapshot(player.server), capacityOf(player)).sendToPlayer(player);
     }
 
     public static void handleAction(
@@ -111,12 +121,39 @@ public final class FormationService {
     }
 
     private static void create(ServerPlayer player) {
-        if (!consumeBanner(player)) {
-            return;
+        int capacity = capacityOf(player);
+        if (player.isCreative()) {
+            int needed = FORMATIONS.size() + 1;
+            if (needed > capacity) {
+                CAPACITIES.put(player.getUUID(), needed);
+            }
+        } else if (FORMATIONS.size() >= capacity) {
+            if (!consumeBanner(player)) {
+                return;
+            }
+            CAPACITIES.put(player.getUUID(), capacity + 1);
         }
-        int id = nextId++;
+        int id = nextFreeId();
+        nextId = Math.max(nextId, id + 1);
         FORMATIONS.add(new Formation(id, "编队" + id, List.of()));
+        FORMATIONS.sort(Comparator.comparingInt(formation -> formation.id));
         save(player.server);
+    }
+
+    private static int capacityOf(ServerPlayer player) {
+        return CAPACITIES.getOrDefault(player.getUUID(), 0);
+    }
+
+    private static int nextFreeId() {
+        Set<Integer> used = new LinkedHashSet<>();
+        for (Formation formation : FORMATIONS) {
+            used.add(formation.id);
+        }
+        int id = 1;
+        while (used.contains(id)) {
+            id++;
+        }
+        return id;
     }
 
     private static void rename(MinecraftServer server, int formationId, String name) {
@@ -222,7 +259,13 @@ public final class FormationService {
     private static List<FormationEntry> snapshot(MinecraftServer server) {
         List<FormationEntry> result = new ArrayList<>();
         for (Formation formation : FORMATIONS) {
-            result.add(new FormationEntry(formation.id, formation.name, guardsOf(server, formation)));
+            List<MemberRef> members = new ArrayList<>();
+            for (Member member : formation.members) {
+                members.add(new MemberRef(member.colonyId, member.pos,
+                    ResourceLocation.parse(member.dimension)));
+            }
+            result.add(new FormationEntry(formation.id, formation.name,
+                guardsOf(server, formation), List.copyOf(members)));
         }
         return result;
     }
@@ -296,7 +339,9 @@ public final class FormationService {
         }
         loadedFile = file;
         FORMATIONS.clear();
+        CAPACITIES.clear();
         nextId = 1;
+        capacityMigrationPending = false;
         if (!Files.isRegularFile(file)) {
             return;
         }
@@ -334,9 +379,24 @@ public final class FormationService {
                     nextId = Math.max(nextId, id + 1);
                 }
             }
+            FORMATIONS.sort(Comparator.comparingInt(formation -> formation.id));
+            JsonObject capacities = root.getAsJsonObject("capacities");
+            if (capacities != null) {
+                for (var entry : capacities.entrySet()) {
+                    try {
+                        CAPACITIES.put(UUID.fromString(entry.getKey()), entry.getValue().getAsInt());
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+            } else if (!FORMATIONS.isEmpty()) {
+                // 0.3.8 had no per-player capacity map; treat the first player touching the save
+                // (the singleplayer owner) as having capacity for the formations already present.
+                capacityMigrationPending = true;
+            }
         } catch (IOException | RuntimeException exception) {
             ColoniesTrivia.LOGGER.warn("Could not read formations from {}", file, exception);
             FORMATIONS.clear();
+            CAPACITIES.clear();
             nextId = 1;
         }
     }
@@ -347,6 +407,11 @@ public final class FormationService {
         }
         JsonObject root = new JsonObject();
         root.addProperty("nextId", nextId);
+        JsonObject capacities = new JsonObject();
+        for (Map.Entry<UUID, Integer> entry : CAPACITIES.entrySet()) {
+            capacities.addProperty(entry.getKey().toString(), entry.getValue());
+        }
+        root.add("capacities", capacities);
         JsonArray array = new JsonArray();
         for (Formation formation : FORMATIONS) {
             JsonObject object = new JsonObject();

@@ -26,19 +26,24 @@ public final class RemoteFormationStateMessage extends AbstractClientPlayMessage
     public record GuardEntry(String name, String jobPath) {
     }
 
-    public record FormationEntry(int id, String name, List<GuardEntry> guards) {
+    public record FormationEntry(
+        int id, String name, List<GuardEntry> guards, List<MemberRef> members
+    ) {
     }
 
     private final List<FormationEntry> formations;
+    private final int capacity;
 
-    public RemoteFormationStateMessage(List<FormationEntry> formations) {
+    public RemoteFormationStateMessage(List<FormationEntry> formations, int capacity) {
         super(TYPE);
         this.formations = List.copyOf(formations);
+        this.capacity = Math.max(0, capacity);
     }
 
     protected RemoteFormationStateMessage(RegistryFriendlyByteBuf buf, PlayMessageType<?> type) {
         super(buf, type);
         int count = Math.min(buf.readVarInt(), MAX_FORMATIONS);
+        this.capacity = buf.readVarInt();
         List<FormationEntry> decoded = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             int id = buf.readVarInt();
@@ -48,7 +53,8 @@ public final class RemoteFormationStateMessage extends AbstractClientPlayMessage
             for (int j = 0; j < guardCount; j++) {
                 guards.add(new GuardEntry(buf.readUtf(128), buf.readUtf(128)));
             }
-            decoded.add(new FormationEntry(id, name, List.copyOf(guards)));
+            List<MemberRef> members = readMembers(buf);
+            decoded.add(new FormationEntry(id, name, List.copyOf(guards), members));
         }
         this.formations = List.copyOf(decoded);
     }
@@ -56,6 +62,7 @@ public final class RemoteFormationStateMessage extends AbstractClientPlayMessage
     @Override
     protected void toBytes(RegistryFriendlyByteBuf buf) {
         buf.writeVarInt(this.formations.size());
+        buf.writeVarInt(this.capacity);
         for (FormationEntry formation : this.formations) {
             buf.writeVarInt(formation.id());
             buf.writeUtf(formation.name(), 128);
@@ -64,16 +71,21 @@ public final class RemoteFormationStateMessage extends AbstractClientPlayMessage
                 buf.writeUtf(guard.name(), 128);
                 buf.writeUtf(guard.jobPath(), 128);
             }
+            writeMembers(buf, formation.members());
         }
     }
 
     @Override
     protected void onExecute(IPayloadContext context, Player player) {
-        BuildPlanner.handleFormationState(this.formations);
+        BuildPlanner.handleFormationState(this.formations, this.capacity);
     }
 
     public List<FormationEntry> formations() {
         return this.formations;
+    }
+
+    public int capacity() {
+        return this.capacity;
     }
 
     public static void writeMembers(RegistryFriendlyByteBuf buf, List<MemberRef> members) {

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.9 — 2026-12-25
+
+### 中文
+
+- 编队容量持久化：`FormationService` 新增按玩家 UUID 存储的 `capacities`（写入 `coloniestrivia-formations.json`）。生存模式下，当前编队数 < 容量时新建编队不消耗物品且 Tooltip 为“新建一个编队”；达到容量时才显示“消耗集结旗帜新建一个编队”，成功消耗 1 个 `banner_rally_guards` 后容量 +1。创造模式新建不请求/消耗旗帜，若新建后编队数超过容量则自动把容量扩到新数量。旧 0.3.8 存档无容量字段时，首个访问存档的玩家按现有编队数迁移容量。
+- 编队编号：新建编队分配最小可用正整数编号（id 与默认名“编队N”一致），删除后编号可复用；编队列表始终按编号升序排列。快捷键数字对应编队编号（id）而非列表位置。
+- 进入编队详情页自动选中该编队全部成员建筑；详情页内的点击图标选中/取消、框选/框选删除、右侧删除、过滤模式隐藏按钮、隐藏模式实体框选、中键清除等选择变更都会实时同步回该编队的成员建筑（经 `RemoteFormationStateMessage` 新增的 members 成员列表与 `RemoteFormationActionMessage` 的 SET_MEMBERS）。返回箭头会清空选择并回到编队列表。快捷键 `Ctrl+数字` / `Shift+数字` 修改成员后立即进入对应编号编队详情页。
+- 空编队不再特殊处理：`→` 保持正常绿色可点击，可进入详情页并通过选择地图建筑添加成员；不再有深绿禁用态。
+- 所有规划子模式支持鼠标中键点击地图清除全部已选建筑（清除时若在编队详情页同步更新编队），底部帮助文本追加“中键清除选择 / MMB clear selection”。
+- 编队重命名按钮改用 AI 工作区 `edit.png`（复制为 `assets/coloniestrivia/textures/gui/edit.png`）作为 12×12 图标。重命名输入框支持光标/选区（Shift+方向键、Home/End）、`Ctrl+A` 全选、`Ctrl+C` 复制、`Ctrl+X` 剪切、`Ctrl+V` 粘贴、Backspace/Delete、Enter 确认、ESC 取消，并带选区高亮与光标显示。
+
+### English
+
+- Persistent per-player formation capacity stored by UUID in `coloniestrivia-formations.json` (`capacities`). In survival, creating when formation count < capacity costs nothing and shows “Create a new formation”; only at capacity does it show “Consume a rally banner to create a formation”, consuming one `banner_rally_guards` and increasing capacity by 1. Creative creates never request a banner and expand capacity automatically when the new count exceeds it. Legacy 0.3.8 saves without capacities migrate the first accessing player's capacity to the current formation count.
+- New formations reuse the smallest free positive integer id, so default names remain 编队N after delete/recreate; list order is id ascending. Number hotkeys target formation ids, not list positions.
+- Entering formation detail auto-selects all member buildings; selection edits there (icon click, box select/delete, row delete, filter-mode hide, hidden-mode entity selection, middle-click clear) sync back to the formation's members. Back clears selection and returns to the list. Ctrl/Shift number edits jump directly into that formation's detail page after updating members.
+- Empty formations now have normal green clickable → arrows and can be edited from the detail page.
+- Middle-click on the map clears all selected buildings in every planner sub-mode (and updates the active formation detail); help text now includes “MB clear selection”.
+- Rename button uses AI workspace `edit.png` (copied to `assets/coloniestrivia/textures/gui/edit.png`) as 12×12 icon. Rename field supports cursor/selection (Shift+arrows, Home/End), Ctrl+A/C/X/V, Backspace/Delete, Enter confirm, ESC cancel, with selection highlight and caret.
+
 ## 0.3.8 — 2026-12-25
 
 ### 中文

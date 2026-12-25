@@ -89,6 +89,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -147,6 +148,15 @@ public final class BuildPlanner {
     private static final int KEY_ENTER = 257;
     private static final int KEY_BACKSPACE = 259;
     private static final int KEY_KP_ENTER = 335;
+    private static final int KEY_DELETE = 261;
+    private static final int KEY_RIGHT = 262;
+    private static final int KEY_LEFT = 263;
+    private static final int KEY_HOME = 268;
+    private static final int KEY_END = 269;
+    private static final int KEY_A = 65;
+    private static final int KEY_C = 67;
+    private static final int KEY_V = 86;
+    private static final int KEY_X = 88;
     private static final int MOD_SHIFT = 1;
     private static final int MOD_CONTROL = 2;
     private static final int DECORATION_MAX_LEVEL = 5;
@@ -171,6 +181,8 @@ public final class BuildPlanner {
         ResourceLocation.fromNamespaceAndPath("coloniestrivia", "textures/gui/guard.png");
     private static final ResourceLocation PATROL_MARKER =
         ResourceLocation.fromNamespaceAndPath("coloniestrivia", "textures/gui/patrol.png");
+    private static final ResourceLocation EDIT_ICON =
+        ResourceLocation.fromNamespaceAndPath("coloniestrivia", "textures/gui/edit.png");
 
     public enum DeployOrderMode {
         MOVE,
@@ -223,6 +235,7 @@ public final class BuildPlanner {
     private static Component deployNotice;
     private static long deployNoticeUntilTick;
     private static List<RemoteFormationStateMessage.FormationEntry> formationEntries = List.of();
+    private static int formationCapacity;
     private static long lastFormationRequestTick;
     private static int formationDetailId = -1;
     private static int formationScrollOffset;
@@ -234,7 +247,10 @@ public final class BuildPlanner {
     private static long formationMissingBannerUntil;
     private static int renameFormationId = -1;
     private static String renameFormationInput = "";
+    private static int renameFormationCursor;
+    private static int renameFormationAnchor = -1;
     private static int deleteConfirmFormationId = -1;
+    private static boolean suppressFormationSelectionSync;
     private static int upgradeTarget = 1;
     private static boolean draggingUpgradeSlider;
     private static final List<PendingUpgrade> PENDING_UPGRADES = new ArrayList<>();
@@ -845,6 +861,7 @@ public final class BuildPlanner {
         latestDeployStateRequestId = -1;
         lastDeployStateSignature = "";
         formationEntries = List.of();
+        formationCapacity = 0;
         lastFormationRequestTick = 0L;
     }
 
@@ -877,6 +894,8 @@ public final class BuildPlanner {
         formationMissingBannerUntil = 0L;
         renameFormationId = -1;
         renameFormationInput = "";
+        renameFormationCursor = 0;
+        renameFormationAnchor = -1;
         deleteConfirmFormationId = -1;
         lastFormationRequestTick = 0L;
     }
@@ -898,6 +917,23 @@ public final class BuildPlanner {
         }
         clampScroll();
         resetUpgradeTarget();
+        onFormationSelectionEdited();
+    }
+
+    private static void clearSelectedBuildingsByUser() {
+        if (selected.isEmpty()) {
+            return;
+        }
+        selected.clear();
+        focused = null;
+        scrollOffset = 0;
+        hoveredRow = -1;
+        hoveredDelete = false;
+        hoveredVisibility = false;
+        hoveredArrow = false;
+        hoveredMarker = null;
+        resetUpgradeTarget();
+        onFormationSelectionEdited();
     }
 
     private static void toggleIconHidden(MapIcon marker) {
@@ -909,6 +945,7 @@ public final class BuildPlanner {
             }
             clampScroll();
             resetUpgradeTarget();
+            onFormationSelectionEdited();
         }
     }
 
@@ -931,6 +968,7 @@ public final class BuildPlanner {
         clampScroll();
         if (selected.size() != before) {
             resetUpgradeTarget();
+            onFormationSelectionEdited();
         }
     }
 
@@ -1419,16 +1457,98 @@ public final class BuildPlanner {
         lastFormationRequestTick = 0L;
     }
 
+    private static void onFormationSelectionEdited() {
+        if (suppressFormationSelectionSync || formationDetailId < 0 || mode != Mode.DEPLOY) {
+            return;
+        }
+        if (formationById(formationDetailId) == null) {
+            return;
+        }
+        sendFormationAction(FormationAction.SET_MEMBERS, formationDetailId, "",
+            formationMembersFromSelection());
+    }
+
+    private static void loadFormationDetailSelection(List<RemoteFormationStateMessage.MemberRef> members) {
+        suppressFormationSelectionSync = true;
+        try {
+            selected.clear();
+            focused = null;
+            scrollOffset = 0;
+            hoveredRow = -1;
+            hoveredDelete = false;
+            hoveredVisibility = false;
+            hoveredArrow = false;
+            hoveredMarker = null;
+            if (members != null) {
+                for (RemoteFormationStateMessage.MemberRef member : members) {
+                    if (member == null || member.dimension() == null || member.pos() == null) {
+                        continue;
+                    }
+                    ResourceKey<Level> dimension = ResourceKey.create(
+                        Registries.DIMENSION, member.dimension()
+                    );
+                    MapIcon marker = MapIcons.findMarker(dimension, member.pos(), MapIcon.Kind.HUT);
+                    if (marker != null && isMarkerVisible(marker)) {
+                        selected.put(keyOf(marker), marker);
+                    }
+                }
+            }
+            clampScroll();
+        } finally {
+            suppressFormationSelectionSync = false;
+        }
+    }
+
+    private static void enterFormationDetail(int id) {
+        RemoteFormationStateMessage.FormationEntry formation = formationById(id);
+        formationDetailId = id;
+        formationScrollOffset = 0;
+        hoveredFormationIndex = -1;
+        hoveredFormationAction = 0;
+        hoveredFormationAdd = false;
+        hoveredFormationBack = false;
+        loadFormationDetailSelection(formation == null ? List.of() : formation.members());
+        requestFormationStateSoon();
+    }
+
+    private static void leaveFormationDetail() {
+        suppressFormationSelectionSync = true;
+        try {
+            formationDetailId = -1;
+            formationScrollOffset = 0;
+            hoveredFormationIndex = -1;
+            hoveredFormationAction = 0;
+            hoveredFormationAdd = false;
+            hoveredFormationBack = false;
+            selected.clear();
+            focused = null;
+            scrollOffset = 0;
+            hoveredRow = -1;
+            hoveredDelete = false;
+            hoveredVisibility = false;
+            hoveredArrow = false;
+            hoveredMarker = null;
+        } finally {
+            suppressFormationSelectionSync = false;
+        }
+    }
+
     public static void handleFormationState(
-        List<RemoteFormationStateMessage.FormationEntry> entries
+        List<RemoteFormationStateMessage.FormationEntry> entries, int capacity
     ) {
         formationEntries = List.copyOf(entries == null ? List.of() : entries);
+        formationCapacity = Math.max(0, capacity);
         if (formationDetailId >= 0 && formationById(formationDetailId) == null) {
             formationDetailId = -1;
+            formationScrollOffset = 0;
+            selected.clear();
+            focused = null;
         }
         if (renameFormationId >= 0 && formationById(renameFormationId) == null) {
             renameFormationId = -1;
             renameFormationInput = "";
+            renameFormationCursor = 0;
+            renameFormationAnchor = -1;
         }
         if (deleteConfirmFormationId >= 0 && formationById(deleteConfirmFormationId) == null) {
             deleteConfirmFormationId = -1;
@@ -1793,10 +1913,17 @@ public final class BuildPlanner {
         if (hoveredFormationAdd) {
             Minecraft minecraft = Minecraft.getInstance();
             long now = minecraft.level == null ? 0L : minecraft.level.getGameTime();
-            screen.setTooltipForNextRenderPass(Component.translatable(
-                now < formationMissingBannerUntil
-                    ? "coloniestrivia.formation.missing_banner"
-                    : "coloniestrivia.formation.add.tooltip"));
+            boolean freeSlot = minecraft.player != null
+                && (minecraft.player.isCreative() || formationEntries.size() < formationCapacity);
+            String key;
+            if (freeSlot) {
+                key = "coloniestrivia.formation.add.free_tooltip";
+            } else if (now < formationMissingBannerUntil) {
+                key = "coloniestrivia.formation.missing_banner";
+            } else {
+                key = "coloniestrivia.formation.add.tooltip";
+            }
+            screen.setTooltipForNextRenderPass(Component.translatable(key));
         }
     }
 
@@ -1805,21 +1932,20 @@ public final class BuildPlanner {
         RemoteFormationStateMessage.FormationEntry formation
     ) {
         int by = rowTop + (FORMATION_NAME_HEIGHT - FORMATION_ACTION_SIZE) / 2;
-        boolean empty = formation.guards().isEmpty();
         int arrowX = formationActionX(layout, 0);
-        boolean arrowHovered = hoveredFormationAction == 1 && !empty;
+        boolean arrowHovered = hoveredFormationAction == 1;
         graphics.fill(arrowX, by, arrowX + FORMATION_ACTION_SIZE, by + FORMATION_ACTION_SIZE,
-            empty ? 0xFF1B4D22 : (arrowHovered ? 0xFF39A64A : 0xFF2E7D32));
+            arrowHovered ? 0xFF39A64A : 0xFF2E7D32);
         String arrow = "→";
         graphics.drawString(font, arrow,
             arrowX + (FORMATION_ACTION_SIZE - font.width(arrow)) / 2,
-            by + (FORMATION_ACTION_SIZE - 8) / 2, empty ? 0xFF86A88C : TEXT_HOVER, false);
+            by + (FORMATION_ACTION_SIZE - 8) / 2, TEXT_HOVER, false);
         int renameX = formationActionX(layout, 1);
         graphics.fill(renameX, by, renameX + FORMATION_ACTION_SIZE, by + FORMATION_ACTION_SIZE,
             hoveredFormationAction == 2 ? 0xFFFFD24D : 0xFFD8A31A);
-        graphics.drawString(font, "R",
-            renameX + (FORMATION_ACTION_SIZE - font.width("R")) / 2,
-            by + (FORMATION_ACTION_SIZE - 8) / 2, 0xFF201800, false);
+        graphics.blit(EDIT_ICON, renameX, by, 0, 0,
+            FORMATION_ACTION_SIZE, FORMATION_ACTION_SIZE,
+            FORMATION_ACTION_SIZE, FORMATION_ACTION_SIZE);
         int deleteX = formationActionX(layout, 2);
         graphics.fill(deleteX, by, deleteX + FORMATION_ACTION_SIZE, by + FORMATION_ACTION_SIZE,
             hoveredFormationAction == 3 ? 0xFFB03A3A : DELETE_BACKGROUND);
@@ -1884,20 +2010,19 @@ public final class BuildPlanner {
                 }
                 RemoteFormationStateMessage.FormationEntry formation = formationEntries.get(row.formationIndex());
                 if (action == 1) {
-                    if (!formation.guards().isEmpty()) {
-                        formationDetailId = formation.id();
-                        formationScrollOffset = 0;
-                        hoveredFormationIndex = -1;
-                        hoveredFormationAction = 0;
-                    }
+                    enterFormationDetail(formation.id());
                 } else if (action == 2) {
                     renameFormationId = formation.id();
                     renameFormationInput = formation.name();
+                    renameFormationCursor = renameFormationInput.length();
+                    renameFormationAnchor = -1;
                     deleteConfirmFormationId = -1;
                 } else if (action == 3) {
                     deleteConfirmFormationId = formation.id();
                     renameFormationId = -1;
                     renameFormationInput = "";
+                    renameFormationCursor = 0;
+                    renameFormationAnchor = -1;
                 }
                 return true;
             }
@@ -1905,11 +2030,7 @@ public final class BuildPlanner {
                 int[] back = formationBackButtonRect(layout, rows);
                 if (back != null && mouseX >= back[0] && mouseX < back[0] + FORMATION_ACTION_SIZE
                     && mouseY >= back[1] && mouseY < back[1] + FORMATION_ACTION_SIZE) {
-                    formationDetailId = -1;
-                    formationScrollOffset = 0;
-                    hoveredFormationIndex = -1;
-                    hoveredFormationAction = 0;
-                    hoveredFormationBack = false;
+                    leaveFormationDetail();
                 }
                 return true;
             }
@@ -1947,11 +2068,18 @@ public final class BuildPlanner {
     }
 
     private static void handleFormationAdd() {
-        if (!hasFormationBanner()) {
-            Minecraft minecraft = Minecraft.getInstance();
-            long now = minecraft.level == null ? 0L : minecraft.level.getGameTime();
-            formationMissingBannerUntil = now + 20L;
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player == null) {
             return;
+        }
+        boolean freeSlot = minecraft.player.isCreative()
+            || formationEntries.size() < formationCapacity;
+        if (!freeSlot) {
+            if (!hasFormationBanner()) {
+                long now = minecraft.level == null ? 0L : minecraft.level.getGameTime();
+                formationMissingBannerUntil = now + 20L;
+                return;
+            }
         }
         sendFormationAction(FormationAction.CREATE, 0, "", List.of());
     }
@@ -1973,16 +2101,36 @@ public final class BuildPlanner {
     }
 
     private static void applyFormationHotkey(int zeroBasedIndex, boolean append) {
-        if (zeroBasedIndex < 0 || zeroBasedIndex >= formationEntries.size()) {
+        RemoteFormationStateMessage.FormationEntry formation = formationById(zeroBasedIndex + 1);
+        if (formation == null) {
             return;
         }
-        RemoteFormationStateMessage.FormationEntry formation = formationEntries.get(zeroBasedIndex);
-        List<RemoteFormationStateMessage.MemberRef> members = formationMembersFromSelection();
-        if (append && members.isEmpty()) {
+        List<RemoteFormationStateMessage.MemberRef> selectedMembers = formationMembersFromSelection();
+        if (append && selectedMembers.isEmpty()) {
+            enterFormationDetail(formation.id());
             return;
+        }
+        List<RemoteFormationStateMessage.MemberRef> result = new ArrayList<>();
+        if (append) {
+            result.addAll(formation.members());
+            for (RemoteFormationStateMessage.MemberRef member : selectedMembers) {
+                if (!result.contains(member)) {
+                    result.add(member);
+                }
+            }
+        } else {
+            result.addAll(selectedMembers);
         }
         sendFormationAction(append ? FormationAction.ADD_MEMBERS : FormationAction.SET_MEMBERS,
-            formation.id(), "", members);
+            formation.id(), "", selectedMembers);
+        formationDetailId = formation.id();
+        formationScrollOffset = 0;
+        hoveredFormationIndex = -1;
+        hoveredFormationAction = 0;
+        hoveredFormationAdd = false;
+        hoveredFormationBack = false;
+        loadFormationDetailSelection(result);
+        requestFormationStateSoon();
     }
 
     /** Dialog keyboard input (rename/delete confirmation). Called from MapScreen keyPressed. */
@@ -1991,11 +2139,12 @@ public final class BuildPlanner {
             if (key == KEY_ESCAPE) {
                 renameFormationId = -1;
                 renameFormationInput = "";
+                renameFormationCursor = 0;
+                renameFormationAnchor = -1;
             } else if (key == KEY_ENTER || key == KEY_KP_ENTER) {
                 confirmFormationRename();
-            } else if (key == KEY_BACKSPACE && !renameFormationInput.isEmpty()) {
-                renameFormationInput = renameFormationInput.substring(0,
-                    renameFormationInput.offsetByCodePoints(renameFormationInput.length(), -1));
+            } else {
+                handleFormationRenameKey(key, modifiers);
             }
             return true;
         }
@@ -2027,12 +2176,153 @@ public final class BuildPlanner {
     /** Character input while the rename dialog is open. Registered via ScreenEvent.CharacterTyped.Pre. */
     public static boolean handleCharTyped(char character) {
         if (renameFormationId >= 0) {
-            if (!Character.isISOControl(character) && renameFormationInput.length() < 48) {
-                renameFormationInput += character;
+            if (!Character.isISOControl(character)) {
+                renameInsertText(String.valueOf(character));
             }
             return true;
         }
         return deleteConfirmFormationId >= 0;
+    }
+
+    private static void handleFormationRenameKey(int key, int modifiers) {
+        boolean ctrl = (modifiers & MOD_CONTROL) != 0;
+        boolean shift = (modifiers & MOD_SHIFT) != 0;
+        int length = renameFormationInput.length();
+        renameFormationCursor = Math.max(0, Math.min(renameFormationCursor, length));
+        if (ctrl && key == KEY_A) {
+            renameFormationAnchor = 0;
+            renameFormationCursor = length;
+            return;
+        }
+        if (ctrl && key == KEY_C) {
+            String selected = renameSelectedText();
+            if (!selected.isEmpty()) {
+                Minecraft.getInstance().keyboardHandler.setClipboard(selected);
+            }
+            return;
+        }
+        if (ctrl && key == KEY_X) {
+            String selected = renameSelectedText();
+            if (!selected.isEmpty()) {
+                Minecraft.getInstance().keyboardHandler.setClipboard(selected);
+                renameDeleteSelection();
+            }
+            return;
+        }
+        if (ctrl && key == KEY_V) {
+            String clipboard = Minecraft.getInstance().keyboardHandler.getClipboard();
+            renameInsertText(clipboard);
+            return;
+        }
+        if (key == KEY_BACKSPACE) {
+            if (!renameDeleteSelection() && renameFormationCursor > 0) {
+                int previous = renameFormationInput.offsetByCodePoints(renameFormationCursor, -1);
+                renameDeleteRange(previous, renameFormationCursor);
+            }
+            return;
+        }
+        if (key == KEY_DELETE) {
+            if (!renameDeleteSelection() && renameFormationCursor < length) {
+                int next = renameFormationInput.offsetByCodePoints(renameFormationCursor, 1);
+                renameDeleteRange(renameFormationCursor, next);
+            }
+            return;
+        }
+        if (key == KEY_LEFT) {
+            if (renameFormationCursor > 0) {
+                renameMoveCursor(renameFormationInput.offsetByCodePoints(renameFormationCursor, -1), shift);
+            } else if (!shift) {
+                renameFormationAnchor = -1;
+            }
+            return;
+        }
+        if (key == KEY_RIGHT) {
+            if (renameFormationCursor < length) {
+                renameMoveCursor(renameFormationInput.offsetByCodePoints(renameFormationCursor, 1), shift);
+            } else if (!shift) {
+                renameFormationAnchor = -1;
+            }
+            return;
+        }
+        if (key == KEY_HOME) {
+            renameMoveCursor(0, shift);
+            return;
+        }
+        if (key == KEY_END) {
+            renameMoveCursor(length, shift);
+        }
+    }
+
+    private static void renameMoveCursor(int position, boolean extendSelection) {
+        int clamped = Math.max(0, Math.min(renameFormationInput.length(), position));
+        if (extendSelection) {
+            if (renameFormationAnchor < 0) {
+                renameFormationAnchor = renameFormationCursor;
+            }
+            renameFormationCursor = clamped;
+            if (renameFormationAnchor == renameFormationCursor) {
+                renameFormationAnchor = -1;
+            }
+        } else {
+            renameFormationAnchor = -1;
+            renameFormationCursor = clamped;
+        }
+    }
+
+    private static String renameSelectedText() {
+        int start = Math.min(renameFormationCursor, renameFormationAnchor);
+        int end = Math.max(renameFormationCursor, renameFormationAnchor);
+        if (renameFormationAnchor < 0 || start < 0 || end > renameFormationInput.length() || start >= end) {
+            return "";
+        }
+        return renameFormationInput.substring(start, end);
+    }
+
+    private static boolean renameDeleteSelection() {
+        if (renameFormationAnchor < 0 || renameFormationAnchor == renameFormationCursor) {
+            return false;
+        }
+        int start = Math.min(renameFormationCursor, renameFormationAnchor);
+        int end = Math.max(renameFormationCursor, renameFormationAnchor);
+        renameDeleteRange(start, end);
+        return true;
+    }
+
+    private static void renameDeleteRange(int start, int end) {
+        int length = renameFormationInput.length();
+        int from = Math.max(0, Math.min(start, length));
+        int to = Math.max(from, Math.min(end, length));
+        renameFormationInput = renameFormationInput.substring(0, from)
+            + renameFormationInput.substring(to);
+        renameFormationCursor = from;
+        renameFormationAnchor = -1;
+    }
+
+    private static void renameInsertText(String text) {
+        if (text == null || text.isEmpty()) {
+            return;
+        }
+        StringBuilder cleaned = new StringBuilder();
+        for (int i = 0; i < text.length() && cleaned.length() < 48; i++) {
+            char c = text.charAt(i);
+            if (!Character.isISOControl(c)) {
+                cleaned.append(c);
+            }
+        }
+        if (cleaned.isEmpty()) {
+            return;
+        }
+        renameDeleteSelection();
+        int available = 48 - renameFormationInput.length();
+        if (available <= 0) {
+            return;
+        }
+        String insert = cleaned.substring(0, Math.min(available, cleaned.length()));
+        int cursor = Math.max(0, Math.min(renameFormationCursor, renameFormationInput.length()));
+        renameFormationInput = renameFormationInput.substring(0, cursor) + insert
+            + renameFormationInput.substring(cursor);
+        renameFormationCursor = cursor + insert.length();
+        renameFormationAnchor = -1;
     }
 
     private static void confirmFormationRename() {
@@ -2040,6 +2330,8 @@ public final class BuildPlanner {
         String name = renameFormationInput.trim();
         renameFormationId = -1;
         renameFormationInput = "";
+        renameFormationCursor = 0;
+        renameFormationAnchor = -1;
         if (id >= 0 && !name.isEmpty()) {
             sendFormationAction(FormationAction.RENAME, id, name, List.of());
         }
@@ -2110,9 +2402,31 @@ public final class BuildPlanner {
             graphics.fill(fx, fy + 15, fx + fw, fy + 16, TAB_BORDER);
             graphics.fill(fx, fy, fx + 1, fy + 16, TAB_BORDER);
             graphics.fill(fx + fw - 1, fy, fx + fw, fy + 16, TAB_BORDER);
-            String shown = renameFormationInput + "_";
-            graphics.drawString(font, font.plainSubstrByWidth(shown, fw - 8),
-                fx + 4, fy + 4, TEXT_HOVER, false);
+            int innerX = fx + 4;
+            int innerWidth = fw - 8;
+            int cursor = Math.max(0, Math.min(renameFormationCursor, renameFormationInput.length()));
+            int start = 0;
+            while (start < cursor && font.width(renameFormationInput.substring(start, cursor)) > innerWidth - 2) {
+                start = renameFormationInput.offsetByCodePoints(start, 1);
+            }
+            int selectionStart = Math.min(cursor, renameFormationAnchor);
+            int selectionEnd = Math.max(cursor, renameFormationAnchor);
+            if (renameFormationAnchor >= 0 && selectionStart < selectionEnd && selectionEnd > start) {
+                int drawStart = Math.max(selectionStart, start);
+                int x1 = innerX + font.width(renameFormationInput.substring(start, drawStart));
+                int x2 = innerX + font.width(renameFormationInput.substring(start, selectionEnd));
+                graphics.fill(Math.min(x1, innerX + innerWidth), fy + 2,
+                    Math.min(x2, innerX + innerWidth), fy + 14, 0xFF3E3E86);
+            }
+            graphics.enableScissor(innerX, fy + 1, innerX + innerWidth, fy + 15);
+            try {
+                graphics.drawString(font, renameFormationInput.substring(start), innerX, fy + 4,
+                    TEXT_HOVER, false);
+                int cursorX = innerX + font.width(renameFormationInput.substring(start, cursor));
+                graphics.fill(cursorX, fy + 3, cursorX + 1, fy + 13, 0xFFFFFFFF);
+            } finally {
+                graphics.disableScissor();
+            }
         } else {
             RemoteFormationStateMessage.FormationEntry formation = formationById(deleteConfirmFormationId);
             String name = formation == null ? "?" : formation.name();
@@ -2152,6 +2466,8 @@ public final class BuildPlanner {
             && mouseY >= cancel[1] && mouseY < cancel[1] + 16) {
             renameFormationId = -1;
             renameFormationInput = "";
+            renameFormationCursor = 0;
+            renameFormationAnchor = -1;
             deleteConfirmFormationId = -1;
         }
     }
@@ -2868,6 +3184,7 @@ public final class BuildPlanner {
                         }
                         clampScroll();
                         resetUpgradeTarget();
+                        onFormationSelectionEdited();
                     } else if (overVisibility(layout, index, mouseX, mouseY)) {
                         toggleIconHidden(entries.get(index));
                     } else if (overArrow(layout, index, mouseX, mouseY)) {
@@ -2890,6 +3207,11 @@ public final class BuildPlanner {
         if (((MapScreenAccessor) (Object) screen).coloniestrivia$overControls(mouseX, mouseY)) {
             capturedPress = false;
             return false; // Diorama's top bar, layer tabs and side control buttons stay usable
+        }
+        if (button == 2) {
+            clearSelectedBuildingsByUser();
+            capturedPress = false;
+            return true;
         }
         if (button == 0) {
             MapIcon icon = MapIcons.iconAt(screen, (int) mouseX, (int) mouseY);
@@ -3069,6 +3391,7 @@ public final class BuildPlanner {
                     }
                     clampScroll();
                     resetUpgradeTarget();
+                    onFormationSelectionEdited();
                 }
             } else {
                 boolean changed = false;
@@ -3082,6 +3405,7 @@ public final class BuildPlanner {
                     MenuLayout layout = menuLayout(screen, entries);
                     scrollOffset = maxScroll(entries, layout);
                     resetUpgradeTarget();
+                    onFormationSelectionEdited();
                 }
             }
             return;
@@ -3099,6 +3423,7 @@ public final class BuildPlanner {
                 }
                 clampScroll();
                 resetUpgradeTarget();
+                onFormationSelectionEdited();
             }
             return;
         }
@@ -3113,6 +3438,7 @@ public final class BuildPlanner {
             MenuLayout layout = menuLayout(screen, entries);
             scrollOffset = maxScroll(entries, layout);
             resetUpgradeTarget();
+            onFormationSelectionEdited();
         }
     }
 
@@ -4796,6 +5122,9 @@ public final class BuildPlanner {
     }
 
     private static void renderBuilderGuide(MapScreen screen, GuiGraphics graphics) {
+        if (mode == Mode.DEPLOY && formationMenuActive()) {
+            return;
+        }
         if (selectedBuilder == null || selectedBuilder.hutPos() == null
             || (mode != Mode.UPGRADE && mode != Mode.REPAIR && mode != Mode.DEPLOY
                 && mode != Mode.HIRE && mode != Mode.HOUSING)) {
