@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.13 — 2026-12-26
+
+### 中文
+
+- 新增 MineColonies 原生研究类别“行政 / Administration”（分支 ID `coloniestrivia:administration`，位于“科技”之后），根节点“沙盘 / Sand Table”：建筑前置为 3 级市政厅，消耗 8 张空地图（`minecraft:map`），研究深度 1，效果为“在地图上管理你的殖民地”。节点/效果/分类的中文及英文文本均已补齐；研究分支沿用默认基础时间倍率 1.0。
+- “沙盘”研究门禁：只有当前玩家是某殖民地成员、拥有该殖民地 `ACCESS_HUTS` 权限，且该殖民地研究树已完成 `coloniestrivia:administration/sandtable` 时，模组地图内容才显示。未解锁/非管理人员时：规划入口、子模式按钮、左侧编队/公民/建筑工菜单、右侧选择菜单、所有本模组地图图标、图钉悬停/提示、图标过滤按钮、选择框/高亮、移动与防线覆盖层、快捷键及鼠标交互全部隐藏/停用；Diorama 与 MineColonies 原生内容不受影响。解锁后自动恢复（检查缓存最多 200ms）。
+- 删除临时 `/minecoloniest fire` 命令：移除 `TemporaryFireCommand.java`、事件总线注册、import 以及所有相关语言键；命令不再存在。
+- 规划模式各子模式隐藏状态独立：`HiddenIcons` 由单一全局集合改为按 `BuildPlanner.Mode`（升级/维修/部署/雇佣/住房）分开保存。升级模式隐藏某建筑不会再影响维修、部署、雇佣或住房模式，切回升级模式时仍保持该子模式自己的隐藏集合；离开规划器后普通地图沿用最后使用的子模式隐藏集合。
+
+### English
+
+- Added native MineColonies research category “Administration” (branch `coloniestrivia:administration`, after Technology) and root “Sand Table”: Town Hall level 3 requirement, cost 8 empty maps (`minecraft:map`), research depth 1, effect “Manage your colony on the map”. All category/node/effect texts are provided in Chinese and English; branch base-time uses default 1.0.
+- “Sand Table” gate: the mod map UI is shown only if the player is a colony member with `ACCESS_HUTS` in at least one colony whose research tree has completed `coloniestrivia:administration/sandtable`. Before unlock or for non-managers, the planner entry, mode buttons, left formation/citizen/builder menus, right selection menu, all mod map icons, icon tooltips, filter buttons, selection frames, highlights, movement/defense overlays, hotkeys and mouse handling are hidden/disabled. Native Diorama and MineColonies content is untouched. Once researched the UI reappears (gate cache max 200ms).
+- Removed the temporary `/minecoloniest fire` command entirely (source file, listener registration, import and lang keys).
+- Hidden icon state is now per planner sub-mode in `HiddenIcons` (Upgrade/Repair/Deploy/Hire/Housing each have their own set). Hiding a building in Upgrade no longer affects the other modes and returns when switching back to Upgrade; outside the planner the last-used mode's set remains active for ordinary-map hidden backgrounds.
+
 ## 0.3.12 — 2026-12-26
 
 ### 中文

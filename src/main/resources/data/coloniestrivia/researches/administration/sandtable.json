@@ -1,0 +1,26 @@
+{
+  "branch": "coloniestrivia:administration",
+  "name": "coloniestrivia.research.administration.sandtable.name",
+  "subtitle": "coloniestrivia.research.administration.sandtable.subtitle",
+  "researchLevel": 1,
+  "sortOrder": 1,
+  "costs": [
+    {
+      "item": "minecraft:map",
+      "count": 8
+    }
+  ],
+  "requirements": [
+    {
+      "type": "minecolonies:single-building",
+      "building": "minecolonies:townhall",
+      "level": 3
+    }
+  ],
+  "effects": [
+    {
+      "id": "coloniestrivia:effects/sandtable",
+      "level": 1
+    }
+  ]
+}

@@ -163,6 +163,10 @@ public final class BuildPlanner {
     private static final int KEY_X = 88;
     private static final int MOD_SHIFT = 1;
     private static final int MOD_CONTROL = 2;
+    private static final ResourceLocation SANDTABLE_RESEARCH_ID =
+        ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/sandtable");
+    private static long researchGateCheckedAt;
+    private static boolean researchGateUnlocked;
     private static final int DECORATION_MAX_LEVEL = 5;
     private static final int BACKGROUND = 0xF0181825;
     private static final int BORDER = 0xFFB2B2D0;
@@ -474,6 +478,9 @@ public final class BuildPlanner {
 
     /** Whether any planner UI (the two buttons or the right-hand panel) is under the pointer. */
     public static boolean overPlannerUi(MapScreen screen, int mouseX, int mouseY) {
+        if (!isSandTableUnlocked()) {
+            return false;
+        }
         if (hiringPopup != null) {
             return true;
         }
@@ -498,7 +505,49 @@ public final class BuildPlanner {
     }
 
     public static boolean isActive() {
-        return mode != null && owner != null;
+        return mode != null && owner != null && isSandTableUnlocked();
+    }
+
+    public static Mode hiddenScopeMode() {
+        if (mode != null) {
+            return mode;
+        }
+        return lastPlanningMode == null ? Mode.UPGRADE : lastPlanningMode;
+    }
+
+    /**
+     * The "Administration / Sand Table" root research is a colony-level unlock for its managers.
+     * A player sees the mod's map UI only when they are a member with hut-operations permission in
+     * at least one colony that has completed that research.
+     */
+    public static boolean isSandTableUnlocked() {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player == null || minecraft.level == null) {
+            return false;
+        }
+        long now = System.currentTimeMillis();
+        if (researchGateCheckedAt != 0L && now - researchGateCheckedAt >= 0L
+            && now - researchGateCheckedAt < 200L) {
+            return researchGateUnlocked;
+        }
+        boolean unlocked = false;
+        for (IColonyView colony : IColonyManager.getInstance().getColonyViews(minecraft.level)) {
+            if (colony == null || colony.getPermissions() == null) {
+                continue;
+            }
+            if (!colony.getPermissions().isColonyMember(minecraft.player)
+                || !colony.getPermissions().hasPermission(minecraft.player, Action.ACCESS_HUTS)) {
+                continue;
+            }
+            var tree = colony.getResearchManager().getResearchTree();
+            if (tree != null && tree.isComplete(SANDTABLE_RESEARCH_ID)) {
+                unlocked = true;
+                break;
+            }
+        }
+        researchGateCheckedAt = now;
+        researchGateUnlocked = unlocked;
+        return unlocked;
     }
 
     public static MapIcon hoveredMarker() {
@@ -820,6 +869,9 @@ public final class BuildPlanner {
     }
 
     private static void enterPlanning(MapScreen screen) {
+        if (!isSandTableUnlocked()) {
+            return;
+        }
         mode = lastPlanningMode == null ? Mode.UPGRADE : lastPlanningMode;
         owner = screen;
         clearSelection();
@@ -2243,6 +2295,9 @@ public final class BuildPlanner {
 
     /** Dialog keyboard input (rename/delete confirmation). Called from MapScreen keyPressed. */
     public static boolean handleKeyPressed(int key, int scanCode, int modifiers) {
+        if (!isSandTableUnlocked()) {
+            return false;
+        }
         if (renameFormationId >= 0) {
             if (key == KEY_ESCAPE) {
                 closeRenameDialog();
@@ -2280,6 +2335,9 @@ public final class BuildPlanner {
 
     /** Character input while the rename dialog is open. Registered via ScreenEvent.CharacterTyped.Pre. */
     public static boolean handleCharTyped(char character, int modifiers) {
+        if (!isSandTableUnlocked()) {
+            return false;
+        }
         if (renameFormationId >= 0) {
             if (renameEditBox != null) {
                 renameEditBox.charTyped(character, modifiers);
@@ -3185,6 +3243,12 @@ public final class BuildPlanner {
      * click. Diorama's top bar, layer tabs and side control buttons remain usable.
      */
     public static boolean mouseClicked(MapScreen screen, double mouseX, double mouseY, int button) {
+        if (!isSandTableUnlocked()) {
+            if (mode != null || owner != null) {
+                reset();
+            }
+            return false;
+        }
         if (owner != null && owner != screen) {
             reset();
         }
@@ -3726,6 +3790,9 @@ public final class BuildPlanner {
     }
 
     public static boolean handleEscape(int key) {
+        if (!isSandTableUnlocked()) {
+            return false;
+        }
         if (key == 256 && hiringRedirect != null) {
             hiringRedirect = null;
             return true;
@@ -5540,6 +5607,12 @@ public final class BuildPlanner {
 
     /** Called at MapScreen render TAIL: the two persistent buttons and, when active, the panel. */
     public static boolean render(MapScreen screen, GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        if (!isSandTableUnlocked()) {
+            if (mode != null || owner != null) {
+                reset();
+            }
+            return false;
+        }
         PlannerButtons buttons = buttons(screen);
         layoutButtons(screen, buttons);
         if (!isActive()) {

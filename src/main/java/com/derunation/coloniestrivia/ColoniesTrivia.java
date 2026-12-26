@@ -2,7 +2,6 @@ package com.derunation.coloniestrivia;
 
 import com.derunation.coloniestrivia.client.BuildPlanner;
 import com.derunation.coloniestrivia.client.MapIcons;
-import com.derunation.coloniestrivia.command.TemporaryFireCommand;
 import com.derunation.coloniestrivia.formation.FormationService;
 import com.derunation.coloniestrivia.guard.GuardCommandService;
 import com.derunation.coloniestrivia.network.RemoteBuildingRequestMessage;
@@ -61,14 +60,13 @@ public final class ColoniesTrivia {
             GuardCommandService.clearAll();
             FormationService.reset();
         });
-        NeoForge.EVENT_BUS.addListener(TemporaryFireCommand::register);
         NeoForge.EVENT_BUS.addListener(ScreenEvent.CharacterTyped.Pre.class, event -> {
             if (event.getScreen() instanceof dev.diorama.MapScreen
                 && BuildPlanner.handleCharTyped(event.getCodePoint(), event.getModifiers())) {
                 event.setCanceled(true);
             }
         });
-        LOGGER.info("Colonies Trivia 0.3.12 loaded: MineColonies huts and fields will be drawn on Diorama's map.");
+        LOGGER.info("Colonies Trivia 0.3.13 loaded: MineColonies huts and fields will be drawn on Diorama's map.");
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {

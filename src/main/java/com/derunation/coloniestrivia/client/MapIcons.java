@@ -654,6 +654,9 @@ public final class MapIcons {
     }
 
     private static List<Placed> layout(MapViewport.View view, String dimension) {
+        if (!BuildPlanner.isSandTableUnlocked()) {
+            return List.of();
+        }
         if (view.zoom() < TriviaConfig.minZoom()) {
             return List.of();
         }

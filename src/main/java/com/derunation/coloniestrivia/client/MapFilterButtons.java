@@ -120,6 +120,9 @@ public final class MapFilterButtons {
     }
 
     public static void render(MapScreen screen, GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        if (!BuildPlanner.isSandTableUnlocked()) {
+            return;
+        }
         Buttons buttons = buttons(screen);
         layout(screen, buttons);
         Font font = Minecraft.getInstance().font;
@@ -136,6 +139,9 @@ public final class MapFilterButtons {
      * of our buttons must not become a map/icon click underneath it.
      */
     public static boolean mouseClicked(MapScreen screen, double mouseX, double mouseY, int button) {
+        if (!BuildPlanner.isSandTableUnlocked()) {
+            return false;
+        }
         Buttons buttons = buttons(screen);
         layout(screen, buttons);
         return buttons.citizens.mouseClicked(mouseX, mouseY, button)
@@ -144,6 +150,9 @@ public final class MapFilterButtons {
     }
 
     public static boolean isOver(MapScreen screen, double mouseX, double mouseY) {
+        if (!BuildPlanner.isSandTableUnlocked()) {
+            return false;
+        }
         Buttons buttons = buttons(screen);
         layout(screen, buttons);
         return buttons.citizens.isMouseOver(mouseX, mouseY)

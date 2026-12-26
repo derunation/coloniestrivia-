@@ -1,5 +1,7 @@
 package com.derunation.coloniestrivia.client;
 
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.core.BlockPos;
@@ -7,13 +9,14 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 
 /**
- * Client-session visibility state for icons hidden through the planner menu's 显示/隐藏 button.
- * Filtered icon mode hides these markers; All mode shows them again. The state survives leaving
- * the planner (so a hidden icon really stays hidden on the ordinary map) until the game session
- * ends or the button is toggled back to visible.
+ * Client-session visibility state for icons hidden through the planner menu's show/hide button.
+ * Each planner sub-mode owns an independent hidden set so hiding a building while upgrading does
+ * not hide it while repairing/deploying/hiring/housing. Outside the planner the last-used mode's
+ * set is used, preserving the ordinary map's hidden-background behaviour.
  */
 public final class HiddenIcons {
-    private static final Set<Key> HIDDEN = ConcurrentHashMap.newKeySet();
+    private static final Map<BuildPlanner.Mode, Set<Key>> HIDDEN =
+        new EnumMap<>(BuildPlanner.Mode.class);
 
     private HiddenIcons() {
     }
@@ -25,8 +28,20 @@ public final class HiddenIcons {
         return new Key(marker.dimension(), marker.kind(), marker.pos().immutable());
     }
 
+    private static BuildPlanner.Mode scope() {
+        return BuildPlanner.hiddenScopeMode();
+    }
+
+    private static Set<Key> hiddenSet(BuildPlanner.Mode mode) {
+        return HIDDEN.computeIfAbsent(mode, ignored -> ConcurrentHashMap.newKeySet());
+    }
+
     public static boolean isHidden(MapIcon marker) {
-        return marker != null && HIDDEN.contains(key(marker));
+        return marker != null && hiddenSet(scope()).contains(key(marker));
+    }
+
+    public static boolean isHidden(MapIcon marker, BuildPlanner.Mode mode) {
+        return marker != null && hiddenSet(mode).contains(key(marker));
     }
 
     public static void setHidden(MapIcon marker, boolean hidden) {
@@ -34,9 +49,9 @@ public final class HiddenIcons {
             return;
         }
         if (hidden) {
-            HIDDEN.add(key(marker));
+            hiddenSet(scope()).add(key(marker));
         } else {
-            HIDDEN.remove(key(marker));
+            hiddenSet(scope()).remove(key(marker));
         }
     }
 
