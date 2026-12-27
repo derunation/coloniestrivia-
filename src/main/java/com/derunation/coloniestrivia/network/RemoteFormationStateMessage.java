@@ -1,7 +1,6 @@
 package com.derunation.coloniestrivia.network;
 
 import com.derunation.coloniestrivia.ColoniesTrivia;
-import com.derunation.coloniestrivia.client.BuildPlanner;
 import com.ldtteam.common.network.AbstractClientPlayMessage;
 import com.ldtteam.common.network.PlayMessageType;
 import java.util.ArrayList;
@@ -77,7 +76,7 @@ public final class RemoteFormationStateMessage extends AbstractClientPlayMessage
 
     @Override
     protected void onExecute(IPayloadContext context, Player player) {
-        BuildPlanner.handleFormationState(this.formations, this.capacity);
+        ClientMessageRouter.dispatch(this);
     }
 
     public List<FormationEntry> formations() {

@@ -1,7 +1,6 @@
 package com.derunation.coloniestrivia.network;
 
 import com.derunation.coloniestrivia.ColoniesTrivia;
-import com.derunation.coloniestrivia.client.remote.RemoteBuildingData;
 import com.ldtteam.common.network.AbstractClientPlayMessage;
 import com.ldtteam.common.network.PlayMessageType;
 import net.minecraft.core.BlockPos;
@@ -57,7 +56,7 @@ public final class RemoteFarmFieldResponseMessage extends AbstractClientPlayMess
 
     @Override
     protected void onExecute(IPayloadContext context, Player player) {
-        RemoteBuildingData.handleFarmField(this);
+        ClientMessageRouter.dispatch(this);
     }
 
     public int requestId() {

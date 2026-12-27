@@ -1,7 +1,6 @@
 package com.derunation.coloniestrivia;
 
-import com.derunation.coloniestrivia.client.BuildPlanner;
-import com.derunation.coloniestrivia.client.MapIcons;
+import com.derunation.coloniestrivia.client.ClientBootstrap;
 import com.derunation.coloniestrivia.formation.FormationService;
 import com.derunation.coloniestrivia.guard.GuardCommandService;
 import com.derunation.coloniestrivia.network.RemoteBuildingRequestMessage;
@@ -29,13 +28,10 @@ import com.derunation.coloniestrivia.network.RemoteSlotsRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteSlotsResponseMessage;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
-import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
-import net.neoforged.fml.config.ModConfig;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.ScreenEvent;
+import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.slf4j.Logger;
@@ -44,29 +40,21 @@ import org.slf4j.LoggerFactory;
 /**
  * Colonies Trivia: shows MineColonies huts and farm fields on Diorama's full map.
  */
-@Mod(value = ColoniesTrivia.MODID, dist = Dist.CLIENT)
+@Mod(ColoniesTrivia.MODID)
 public final class ColoniesTrivia {
     public static final String MODID = "coloniestrivia";
     public static final Logger LOGGER = LoggerFactory.getLogger("Colonies Trivia");
 
     public ColoniesTrivia(IEventBus modEventBus, ModContainer container) {
-        container.registerConfig(ModConfig.Type.CLIENT, TriviaConfig.SPEC);
         modEventBus.addListener(ColoniesTrivia::registerPayloads);
-        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> {
-            MapIcons.tick();
-            BuildPlanner.tick();
-        });
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
             GuardCommandService.clearAll();
             FormationService.reset();
         });
-        NeoForge.EVENT_BUS.addListener(ScreenEvent.CharacterTyped.Pre.class, event -> {
-            if (event.getScreen() instanceof dev.diorama.MapScreen
-                && BuildPlanner.handleCharTyped(event.getCodePoint(), event.getModifiers())) {
-                event.setCanceled(true);
-            }
-        });
-        LOGGER.info("Colonies Trivia 0.3.14 loaded: MineColonies huts and fields will be drawn on Diorama's map.");
+        if (FMLEnvironment.dist.isClient()) {
+            ClientBootstrap.init(container);
+        }
+        LOGGER.info("Colonies Trivia 0.4.0 loaded: common server logic and client map UI are initialized by side.");
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {

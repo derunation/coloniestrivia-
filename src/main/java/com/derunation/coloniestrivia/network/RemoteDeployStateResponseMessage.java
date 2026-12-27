@@ -1,7 +1,6 @@
 package com.derunation.coloniestrivia.network;
 
 import com.derunation.coloniestrivia.ColoniesTrivia;
-import com.derunation.coloniestrivia.client.BuildPlanner;
 import com.derunation.coloniestrivia.guard.GuardCommandService;
 import com.ldtteam.common.network.AbstractClientPlayMessage;
 import com.ldtteam.common.network.PlayMessageType;
@@ -106,7 +105,7 @@ public final class RemoteDeployStateResponseMessage extends AbstractClientPlayMe
 
     @Override
     protected void onExecute(IPayloadContext context, Player player) {
-        BuildPlanner.handleDeployStateResponse(this.requestId, this.states);
+        ClientMessageRouter.dispatch(this);
     }
 
     public int requestId() {

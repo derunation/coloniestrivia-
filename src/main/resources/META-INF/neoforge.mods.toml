@@ -5,15 +5,13 @@ issueTrackerURL = "https://github.com/derunation/coloniestrivia-/issues"
 
 [[mods]]
 modId = "coloniestrivia"
-version = "0.3.14"
+version = "0.4.0"
 displayName = "Colonies Trivia"
 authors = "Derunation"
 logoFile = "icon.png"
-description = '''Client-side compatibility mod that shows MineColonies huts, farm fields and plantation fields on Diorama's full map.
-Icons are the actual MineColonies items, so resource packs that change hut icons are respected.
-Clicking an icon opens the same building or field GUI without losing the map, and tooltips show building level and current crops.
-Map filter buttons switch hut/field and child-building icons independently for surface and cave layers.
-Clicking a far building loads its chunk area on demand; inventory, field and repair-preview statistics are server-backed.'''
+description = '''Dual-side administration and planning addon for MineColonies and Diorama.
+The client UI shows MineColonies huts, farm fields and plantation fields on Diorama's full map, with research-gated remote management, formations and guard commands.
+Server-side logic (formation persistence, guard commands, remote data services and MineColonies AI compatibility fixes) runs on dedicated servers as well as the integrated server.'''
 
 [[mixins]]
 config = "coloniestrivia.mixins.json"
@@ -23,21 +21,21 @@ modId = "neoforge"
 type = "required"
 versionRange = "[21.1.178,)"
 ordering = "NONE"
-side = "CLIENT"
+side = "BOTH"
 
 [[dependencies.coloniestrivia]]
 modId = "minecraft"
 type = "required"
 versionRange = "[1.21.1]"
 ordering = "NONE"
-side = "CLIENT"
+side = "BOTH"
 
 [[dependencies.coloniestrivia]]
 modId = "minecolonies"
 type = "required"
 versionRange = "[1.1.0,)"
 ordering = "AFTER"
-side = "CLIENT"
+side = "BOTH"
 
 [[dependencies.coloniestrivia]]
 modId = "diorama"

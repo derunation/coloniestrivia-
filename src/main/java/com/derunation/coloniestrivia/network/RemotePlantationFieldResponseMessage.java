@@ -1,7 +1,6 @@
 package com.derunation.coloniestrivia.network;
 
 import com.derunation.coloniestrivia.ColoniesTrivia;
-import com.derunation.coloniestrivia.client.remote.RemoteBuildingData;
 import com.ldtteam.common.network.AbstractClientPlayMessage;
 import com.ldtteam.common.network.PlayMessageType;
 import java.util.ArrayList;
@@ -80,7 +79,7 @@ public final class RemotePlantationFieldResponseMessage extends AbstractClientPl
 
     @Override
     protected void onExecute(IPayloadContext context, Player player) {
-        RemoteBuildingData.handlePlantationField(this);
+        ClientMessageRouter.dispatch(this);
     }
 
     public int requestId() {

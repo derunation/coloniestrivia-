@@ -1,9 +1,9 @@
 {
   "branch": "coloniestrivia:administration",
-  "parentResearch": "coloniestrivia:administration/sandtable",
+  "parentResearch": "coloniestrivia:administration/messenger",
   "name": "coloniestrivia.research.administration.city_planning.name",
   "subtitle": "coloniestrivia.research.administration.city_planning.subtitle",
-  "researchLevel": 2,
+  "researchLevel": 3,
   "sortOrder": 5,
   "costs": [
     {

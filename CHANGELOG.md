@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.4.0 — 2026-12-28
+
+### 中文
+
+- 双端化重构：主类从 `dist = CLIENT` 改为 common `@Mod`，专用服务器与物理客户端都会加载。
+  - 公共入口只注册 payload、服务端停止清理，并在 `FMLEnvironment.dist.isClient()` 分支调用客户端引导。
+  - 新增 `client/ClientBootstrap`：客户端配置、ClientTick/Screen 事件以及 S2C 客户端处理器只在物理客户端注册；专用服务器不会加载 Diorama/GUI/BlockUI 客户端类。
+  - 新增 common `network/ClientMessageRouter`：8 个 S2C 响应/状态消息不再直接 import `client.*`，而是通过无客户端依赖的回调路由；客户端启动时由 `ClientBootstrap` 设置实际处理器，专用服务器保持 no-op。
+  - `neoforge.mods.toml` 的 neoforge/minecraft/minecolonies 依赖改为 BOTH，Diorama 保持 CLIENT-only；版本提升为 0.4.0。
+  - 已有服务端逻辑（FormationService、GuardCommandService、RemoteBuildingService/ChunkLoader、服务端 Mixin，以及德鲁伊仇恨修复）现在在专用服务器上也可加载；既有存档编队文件格式不变。
+- “市政规划 / Urban Planning”父节点由“沙盘”改为“信使 / Messenger”，避免只解锁规划模式却因未研究信使而远程操作距离为 0；为满足原生子节点深度必须比父节点大 1 的规则，深度从 2 调整为 3，前置建筑与成本不变。
+
+### English
+
+- Dual-side refactor: the main class is now a common `@Mod` instead of `dist = CLIENT`, so dedicated servers and physical clients both load the mod.
+  - The common entry point only registers payloads, server-stop cleanup, and calls the client bootstrap inside an `FMLEnvironment.dist.isClient()` branch.
+  - New `client/ClientBootstrap` registers client config, ClientTick/Screen events and S2C client handlers only on the physical client, keeping Diorama/GUI/BlockUI classes off dedicated servers.
+  - New common `network/ClientMessageRouter`: the eight S2C response/state messages no longer import `client.*`; they dispatch through a client-free callback router configured by `ClientBootstrap` on the client (no-op on dedicated servers).
+  - `neoforge.mods.toml`: neoforge/minecraft/minecolonies dependencies are now BOTH; Diorama remains CLIENT-only. Version bumped to 0.4.0.
+  - Existing server-side logic (FormationService, GuardCommandService, RemoteBuildingService/ChunkLoader, server mixins and the Druid aggro fix) now also loads on dedicated servers; the existing formation JSON format is unchanged.
+- Urban Planning's parent is changed from Sand Table to Messenger to prevent unlocking the planner with zero remote-operation range. Its depth is changed from 2 to 3 because native tree validation requires child depth = parent depth + 1; building prerequisite and cost are unchanged.
+
 ## 0.3.14 — 2026-12-28
 
 ### 中文
