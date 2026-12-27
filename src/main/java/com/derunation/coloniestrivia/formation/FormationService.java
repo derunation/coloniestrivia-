@@ -52,6 +52,8 @@ public final class FormationService {
 
     private static final int MAX_NAME_LENGTH = 48;
     private static final int MAX_MEMBERS = 256;
+    private static final ResourceLocation FORMATION_TRAINING_RESEARCH =
+        ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/formation_training");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final List<Formation> FORMATIONS = new ArrayList<>();
     private static final Map<UUID, Integer> CAPACITIES = new LinkedHashMap<>();
@@ -141,7 +143,34 @@ public final class FormationService {
     }
 
     private static int capacityOf(ServerPlayer player) {
-        return CAPACITIES.getOrDefault(player.getUUID(), 0);
+        int capacity = CAPACITIES.getOrDefault(player.getUUID(), 0);
+        // Formation Training is a colony research. Its two rally banners are represented by two
+        // free formation slots for every manager of a colony that has completed it; previously
+        // purchased slots above two are kept.
+        if (capacity < 2 && hasFormationTraining(player)) {
+            CAPACITIES.put(player.getUUID(), 2);
+            save(player.server);
+            return 2;
+        }
+        return capacity;
+    }
+
+    private static boolean hasFormationTraining(ServerPlayer player) {
+        for (ServerLevel level : player.server.getAllLevels()) {
+            for (IColony colony : IColonyManager.getInstance().getColonies(level)) {
+                if (colony == null || colony.getPermissions() == null
+                    || !colony.getPermissions().isColonyMember(player)
+                    || !colony.getPermissions().hasPermission(player, Action.ACCESS_HUTS)) {
+                    continue;
+                }
+                var researchManager = colony.getResearchManager();
+                var researchTree = researchManager == null ? null : researchManager.getResearchTree();
+                if (researchTree != null && researchTree.isComplete(FORMATION_TRAINING_RESEARCH)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static int nextFreeId() {

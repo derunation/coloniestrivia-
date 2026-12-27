@@ -607,6 +607,12 @@ public final class BuildPlanner {
             && ResearchAccess.isUnlockedInAnyManagedColony(ResearchAccess.BATTLEFIELD_COMMAND);
     }
 
+    /** Information Filtering unlocks the hut PRIMARY/FULL/OFF switch and the planner icon filter. */
+    public static boolean isInformationFilteringUnlocked() {
+        return isSandTableUnlocked()
+            && ResearchAccess.isUnlockedInAnyManagedColony(ResearchAccess.INFORMATION_FILTERING);
+    }
+
     public static boolean isModeUnlocked(Mode candidate) {
         if (candidate == null) {
             return false;
@@ -655,7 +661,7 @@ public final class BuildPlanner {
     private static boolean isHiddenEntitySelectionActive() {
         return mode == Mode.DEPLOY && isBattlefieldCommandUnlocked()
             && owner != null && owner.view() != null
-            && MapIconFilters.iconMode(owner.view().layer()) == MapIconFilters.IconMode.HIDDEN
+            && MapIconFilters.effectiveIconMode(owner.view().layer()) == MapIconFilters.IconMode.HIDDEN
             && MapIconFilters.showCitizens(owner.view().layer());
     }
 
@@ -1107,6 +1113,9 @@ public final class BuildPlanner {
     }
 
     private static void toggleIconHidden(MapIcon marker) {
+        if (!isInformationFilteringUnlocked()) {
+            return;
+        }
         boolean nowHidden = HiddenIcons.toggle(marker);
         if (nowHidden && isFilteringHiddenIcons()) {
             selected.remove(keyOf(marker));
@@ -3058,6 +3067,9 @@ public final class BuildPlanner {
     }
 
     private static boolean overVisibility(MenuLayout layout, int index, double mouseX, double mouseY) {
+        if (!isInformationFilteringUnlocked()) {
+            return false;
+        }
         if (index < scrollOffset || index >= scrollOffset + layout.visibleRows) {
             return false;
         }
@@ -3343,6 +3355,9 @@ public final class BuildPlanner {
             if (mode != null || owner != null) {
                 reset();
             }
+            return false;
+        }
+        if (StockView.isActive()) {
             return false;
         }
         if (owner != null && owner != screen) {
@@ -5746,7 +5761,7 @@ public final class BuildPlanner {
         PlannerButtons buttons = buttons(screen);
         layoutButtons(screen, buttons);
         if (!isActive()) {
-            if (!isDioramaDrawingMode(screen)) {
+            if (!isDioramaDrawingMode(screen) && !StockView.isActive()) {
                 buttons.planning.render(graphics, mouseX, mouseY, partialTick);
             }
         } else {
@@ -5939,17 +5954,19 @@ public final class BuildPlanner {
                         arrowX + (ARROW_SIZE - font.width(arrow)) / 2,
                         arrowY + (ARROW_SIZE - 8) / 2,
                         TEXT_HOVER, false);
-                    int visibilityX = visibilityX(layout);
-                    int visibilityY = rowY + (ROW_HEIGHT - VISIBILITY_SIZE) / 2;
-                    boolean hiddenIcon = HiddenIcons.isHidden(marker);
-                    graphics.fill(visibilityX, visibilityY,
-                        visibilityX + VISIBILITY_SIZE, visibilityY + VISIBILITY_SIZE,
-                        hiddenIcon ? 0xFFD8A31A : 0xFF2468C8);
-                    graphics.blit(
-                        hiddenIcon ? INVISIBLE_ICON : VISIBLE_ICON,
-                        visibilityX, visibilityY, 0, 0,
-                        VISIBILITY_SIZE, VISIBILITY_SIZE, VISIBILITY_SIZE, VISIBILITY_SIZE
-                    );
+                    if (isInformationFilteringUnlocked()) {
+                        int visibilityX = visibilityX(layout);
+                        int visibilityY = rowY + (ROW_HEIGHT - VISIBILITY_SIZE) / 2;
+                        boolean hiddenIcon = HiddenIcons.isHidden(marker);
+                        graphics.fill(visibilityX, visibilityY,
+                            visibilityX + VISIBILITY_SIZE, visibilityY + VISIBILITY_SIZE,
+                            hiddenIcon ? 0xFFD8A31A : 0xFF2468C8);
+                        graphics.blit(
+                            hiddenIcon ? INVISIBLE_ICON : VISIBLE_ICON,
+                            visibilityX, visibilityY, 0, 0,
+                            VISIBILITY_SIZE, VISIBILITY_SIZE, VISIBILITY_SIZE, VISIBILITY_SIZE
+                        );
+                    }
                     int deleteX = deleteX(layout);
                     int deleteY = rowY + (ROW_HEIGHT - DELETE_SIZE) / 2;
                     graphics.fill(deleteX, deleteY, deleteX + DELETE_SIZE, deleteY + DELETE_SIZE, DELETE_BACKGROUND);

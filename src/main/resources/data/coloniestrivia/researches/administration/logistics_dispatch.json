@@ -1,0 +1,26 @@
+{
+  "branch": "coloniestrivia:administration",
+  "name": "coloniestrivia.research.administration.logistics_dispatch.name",
+  "subtitle": "coloniestrivia.research.administration.logistics_dispatch.subtitle",
+  "researchLevel": 1,
+  "sortOrder": 14,
+  "costs": [
+    {
+      "item": "minecolonies:clipboard",
+      "count": 1
+    }
+  ],
+  "requirements": [
+    {
+      "type": "minecolonies:single-building",
+      "building": "minecolonies:warehouse",
+      "level": 2
+    }
+  ],
+  "effects": [
+    {
+      "id": "coloniestrivia:effects/logistics_dispatch",
+      "level": 1
+    }
+  ]
+}

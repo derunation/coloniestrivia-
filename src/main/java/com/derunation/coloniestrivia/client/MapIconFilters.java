@@ -65,21 +65,36 @@ public final class MapIconFilters {
         return layer == Integer.MIN_VALUE ? 0 : 1;
     }
 
+    private static boolean filteringUnlocked() {
+        return BuildPlanner.isInformationFilteringUnlocked();
+    }
+
+    /**
+     * Battlefield Command independently unlocks the Deploy-only HIDDEN state. Without Information
+     * Filtering there is no FILTER or PRIMARY state; only FULL and (in Deploy) HIDDEN are exposed.
+     */
+    private static boolean hiddenStateAvailable() {
+        return BuildPlanner.isDeployMode() && BuildPlanner.isBattlefieldCommandUnlocked();
+    }
+
     public static HutMode hutMode(int layer) {
-        return HUT_MODES[mode(layer)];
+        return filteringUnlocked() ? HUT_MODES[mode(layer)] : HutMode.FULL;
     }
 
     /** Ordinary map: true when the old hut layer is not OFF. Fields follow this master switch. */
     public static boolean showIcons(int layer) {
-        return HUT_MODES[mode(layer)] != HutMode.OFF;
+        return !filteringUnlocked() || HUT_MODES[mode(layer)] != HutMode.OFF;
     }
 
     /** Ordinary map: children are shown in FULL mode only; PRIMARY keeps main huts. */
     public static boolean showChildren(int layer) {
-        return HUT_MODES[mode(layer)] == HutMode.FULL;
+        return !filteringUnlocked() || HUT_MODES[mode(layer)] == HutMode.FULL;
     }
 
     public static void cycleHutMode(int layer) {
+        if (!filteringUnlocked()) {
+            return;
+        }
         int mode = mode(layer);
         HUT_MODES[mode] = HUT_MODES[mode].next();
         save();
@@ -96,7 +111,16 @@ public final class MapIconFilters {
      */
     public static IconMode effectiveIconMode(int layer) {
         IconMode stored = ICON_MODES[mode(layer)];
-        return stored == IconMode.HIDDEN && !BuildPlanner.isDeployMode() ? IconMode.FILTER : stored;
+        if (stored == IconMode.HIDDEN && !BuildPlanner.isDeployMode()) {
+            stored = IconMode.FILTER;
+        }
+        if (!filteringUnlocked()) {
+            if (stored == IconMode.HIDDEN && hiddenStateAvailable()) {
+                return IconMode.HIDDEN;
+            }
+            return IconMode.FULL;
+        }
+        return stored;
     }
 
     /** Planner-only: true when markers hidden via the row visibility button should be skipped. */
@@ -106,6 +130,14 @@ public final class MapIconFilters {
 
     public static void toggleIconMode(int layer, boolean allowHidden) {
         int mode = mode(layer);
+        if (!filteringUnlocked()) {
+            if (!hiddenStateAvailable()) {
+                return;
+            }
+            ICON_MODES[mode] = ICON_MODES[mode] == IconMode.HIDDEN ? IconMode.FULL : IconMode.HIDDEN;
+            save();
+            return;
+        }
         ICON_MODES[mode] = ICON_MODES[mode].next(allowHidden);
         save();
     }

@@ -49,6 +49,10 @@ public final class ResearchAccess {
         ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/formation_training");
     public static final ResourceLocation BATTLEFIELD_COMMAND =
         ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/battlefield_command");
+    public static final ResourceLocation INFORMATION_FILTERING =
+        ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/information_filtering");
+    public static final ResourceLocation LOGISTICS_DISPATCH =
+        ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/logistics_dispatch");
 
     public static final String NOTICE_NEED_MESSENGER = "coloniestrivia.research.access.need_messenger";
     public static final String NOTICE_NEED_HERALD = "coloniestrivia.research.access.need_herald";

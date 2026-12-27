@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.4.2 — 2026-12-28
+
+### 中文
+
+- 编队训练容量：服务端在同步/创建编队时检查“编队训练”研究是否已在玩家所属且拥有管理权限的殖民地完成；完成后玩家编队容量至少提升到 2（对应研究消耗的两个集结旗帜，前两个编队无需再消耗旗帜）。此前通过消耗旗帜扩充到 2 以上的容量不会被降低；容量只增不减并写回编队存档。
+- 新增研究“信息筛选 / Information Filtering”（行政分支，根节点沙盘）：描述“优秀的领袖会忽略一些特定的事物。”，效果“允许精简地图上的显示内容”，父节点沙盘，深度 2，1 级图书馆（`minecolonies:library`）前置，1 个 `minecolonies:build_goggles`。接入实际门控：
+  - 普通地图的小屋过滤（关闭/主要/完全三态，主要模式）需要该研究；未研究时固定为“完全”，不能切换到“主要”或“关闭”。
+  - 规划模式的图标过滤模式（过滤/完全/隐藏）需要该研究；未研究时非部署模式固定为“完全”，“过滤”模式不可用，规划列表中的行内“隐藏/显示”（眼睛）按钮也不显示且不生效。
+  - 为保证“战场指挥”独立可用：部署模式且已完成“战场指挥”时，即使未研究“信息筛选”，仍允许在“完全”和“隐藏”之间切换（隐藏图标后框选卫兵实体），不开放“过滤”和普通地图“主要”模式。
+- 新增研究“物资调度 / Logistics Dispatch”（行政分支根节点，无父节点）：描述“妈妈，我的那个东西在哪里？”，效果“在地图上显示仓库物资总览”，深度 1，2 级仓库（`minecolonies:warehouse`）前置，1 个 `minecolonies:clipboard`。
+  - 地图左上角新增与“规划”同级的“库存 / Stock”按钮，从左到右为“规划、库存”；进入库存模式后该栏显示“退出、库存”（库存高亮），按 ESC 或退出按钮返回。
+  - 库存模式使用与规划模式相同的暗色地图蒙版；屏幕左侧显示大型可滚动列表（鼠标悬停显示完整名称与数量），每行包含物品图标、物品名和殖民地库存总数。
+  - 服务端通过新消息 `RemoteStockRequestMessage`/`RemoteStockCancelMessage`/`RemoteStockResponseMessage` 扫描：优先扫描仓库，然后扫描殖民地内其它带容器的小屋；每服务器 tick 处理 2 个建筑，将仓库优先的物品逐步增量发送给客户端（每个物品发送最新总量）。只统计货架（`TileEntityRack`）库存，与 MineColonies 原生“所有库存”窗口一致；不强制加载区块，未加载容器会被跳过并在列表头部显示跳过数量。退出库存模式时通知服务端取消扫描，服务器停止时清理所有扫描。
+  - 研究门控已按接入点统一设计（`StockView.isUnlocked()`，所有入口都会调用），但目前 `ENFORCE_RESEARCH_GATE = false`，不要求完成“物资调度”即可测试；后续将该常量改为 `true` 即启用研究门控。服务端始终校验殖民地成员身份与 `ACCESS_HUTS` 权限。
+
+### English
+
+- Formation Training capacity: the server checks the research when syncing/creating formations. For a player who is a member with hut access in any colony that has completed Formation Training, the formation capacity is raised to at least 2 (the two rally banners spent on the research become two free formation slots). Capacities already purchased above 2 are kept; the value only increases and is saved with the formation store.
+- New Administration research "Information Filtering" (root-child of Sand Table): "A good leader ignores certain things." / "Allows simplifying what is shown on the map"; depth 2, level 1 library prerequisite, 1 `minecolonies:build_goggles`. Its gate is enforced:
+  - Ordinary map hut filter (Off / Main / Full; Main mode) requires the research; without it the button stays on Full and cannot select Main or Off.
+  - Planner icon filter (Filter / Full / Hidden) requires the research; without it non-Deploy planner pages stay on Full, Filter is unavailable, and the per-row Hide/Show (eye) button is hidden and inactive.
+  - To keep Battlefield Command independently usable: in Deploy mode with Battlefield Command completed, Full <-> Hidden remains available without Information Filtering (so guards can be box-selected after hiding building icons); Filter and ordinary-map Main stay locked.
+- New Administration root research "Logistics Dispatch" (no parent): "Mom, where's that thing of mine?" / "Shows a stockpile overview on the map"; depth 1, level 2 warehouse prerequisite, 1 `minecolonies:clipboard`.
+  - A peer "Stock" button appears next to "Plan" on the map's top-left toolbar, in the order Plan, Stock. Entering Stock mode shows Exit and a highlighted Stock button and returns on ESC/Exit.
+  - Stock mode uses the same dark map mask as the planner and a large scrollable list on the left showing item icon, item name and colony-wide count; hovering a row shows the full name and amount.
+  - The server scans through new `RemoteStockRequestMessage` / `RemoteStockCancelMessage` / `RemoteStockResponseMessage` payloads: warehouses first, then other colony buildings with containers; two buildings per server tick with incremental item updates carrying each item's latest total. Only rack (`TileEntityRack`) stock is summed, matching MineColonies' own "all inventory" window. Chunks are not force-loaded; unloaded containers are counted and reported as skipped. Exiting cancels the scan server-side, and server stop clears all scans.
+  - The Logistics Dispatch gate is wired through `StockView.isUnlocked()` at every entry point, but `ENFORCE_RESEARCH_GATE = false` for now so the feature can be tested without completing the research; set it to `true` to enforce the research. Colony membership and `ACCESS_HUTS` permission are always validated by the server.
+
 ## 0.4.1 — 2026-12-28
 
 ### 中文

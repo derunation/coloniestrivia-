@@ -1,0 +1,27 @@
+{
+  "branch": "coloniestrivia:administration",
+  "parentResearch": "coloniestrivia:administration/sandtable",
+  "name": "coloniestrivia.research.administration.information_filtering.name",
+  "subtitle": "coloniestrivia.research.administration.information_filtering.subtitle",
+  "researchLevel": 2,
+  "sortOrder": 13,
+  "costs": [
+    {
+      "item": "minecolonies:build_goggles",
+      "count": 1
+    }
+  ],
+  "requirements": [
+    {
+      "type": "minecolonies:single-building",
+      "building": "minecolonies:library",
+      "level": 1
+    }
+  ],
+  "effects": [
+    {
+      "id": "coloniestrivia:effects/information_filtering",
+      "level": 1
+    }
+  ]
+}

@@ -11,6 +11,7 @@ import com.derunation.coloniestrivia.network.RemoteFormationStateMessage;
 import com.derunation.coloniestrivia.network.RemotePlantationFieldResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteRepairStatusResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteSlotsResponseMessage;
+import com.derunation.coloniestrivia.network.RemoteStockResponseMessage;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
@@ -58,6 +59,8 @@ public final class ClientBootstrap {
             RemoteBuildingData.handleRepairStatus(message);
         } else if (raw instanceof RemoteSlotsResponseMessage message) {
             RemoteBuildingData.handleSlots(message);
+        } else if (raw instanceof RemoteStockResponseMessage message) {
+            StockView.handleResponse(message);
         }
     }
 }

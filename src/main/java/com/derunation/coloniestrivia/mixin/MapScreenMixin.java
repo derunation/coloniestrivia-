@@ -7,6 +7,7 @@ import com.derunation.coloniestrivia.client.MapIconFilters;
 import com.derunation.coloniestrivia.client.MapIcons;
 import com.derunation.coloniestrivia.client.MapFilterButtons;
 import com.derunation.coloniestrivia.client.ResearchAccess;
+import com.derunation.coloniestrivia.client.StockView;
 import com.derunation.coloniestrivia.client.tooltip.MapTooltips;
 import dev.diorama.MapScreen;
 import dev.diorama.craft.Crafts;
@@ -81,6 +82,10 @@ public abstract class MapScreenMixin {
             BuildPlanner.renderMapLayer(self, graphics, mouseX, mouseY);
             graphics.flush();
             coloniestrivia$resetGuiDepth();
+        } else if (StockView.isActive()) {
+            StockView.renderMapMask(self, graphics);
+            graphics.flush();
+            coloniestrivia$resetGuiDepth();
         } else {
             MapIcons.render(graphics, self);
             // GuiGraphics.renderItem draws in 3D with depth testing. Diorama's later 2D map UI is
@@ -111,6 +116,9 @@ public abstract class MapScreenMixin {
         boolean drawn = BuildPlanner.render(
             (MapScreen) (Object) this, graphics, mouseX, mouseY, partialTick
         );
+        if (StockView.render((MapScreen) (Object) this, graphics, mouseX, mouseY, partialTick)) {
+            drawn = true;
+        }
         if (HutPicker.render((MapScreen) (Object) this, graphics, mouseX, mouseY)) {
             drawn = true;
         }
@@ -146,6 +154,9 @@ public abstract class MapScreenMixin {
         if (ResearchAccess.isNoticeActive()) {
             return null;
         }
+        if (StockView.isActive()) {
+            return null;
+        }
         if (!BuildPlanner.isSandTableUnlocked()) {
             return Radar.under(view, blips, mouseX, mouseY);
         }
@@ -171,7 +182,8 @@ public abstract class MapScreenMixin {
     private WaypointOverlay.Pin coloniestrivia$suppressPlannerWaypointHover(
         List<WaypointOverlay.Pin> pins, double mouseX, double mouseY
     ) {
-        return BuildPlanner.isActive() ? null : WaypointOverlay.under(pins, mouseX, mouseY);
+        return BuildPlanner.isActive() || StockView.isActive()
+            ? null : WaypointOverlay.under(pins, mouseX, mouseY);
     }
 
     /** Keep Diorama's train hover from leaking through the planner mask. */
@@ -187,7 +199,7 @@ public abstract class MapScreenMixin {
         GuiGraphics graphics, MapViewport.View view, MapLevel shown, String dimension,
         Crafts crafts, int mouseX, int mouseY
     ) {
-        return BuildPlanner.isActive()
+        return BuildPlanner.isActive() || StockView.isActive()
             ? null
             : FarTrains.draw(graphics, view, shown, dimension, crafts, mouseX, mouseY);
     }
@@ -229,7 +241,7 @@ public abstract class MapScreenMixin {
         // Deploy mode normally shows only selected-building guards (if citizens are enabled) and
         // raiders. In the Hidden icon mode with citizens enabled, every guard citizen is shown
         // behind the planner mask so right-drag can select buildings through their guards.
-        boolean allGuardCitizens = MapIconFilters.iconMode(view.layer())
+        boolean allGuardCitizens = MapIconFilters.effectiveIconMode(view.layer())
             == MapIconFilters.IconMode.HIDDEN;
         List<Radar.Blip> filtered = new ArrayList<>(blips.size());
         for (Radar.Blip blip : blips) {
@@ -265,6 +277,10 @@ public abstract class MapScreenMixin {
     private void coloniestrivia$clickFilterButtons(double x, double y, int button, CallbackInfoReturnable<Boolean> cir) {
         MapScreen self = (MapScreen) (Object) this;
         if (!BuildPlanner.isSandTableUnlocked()) {
+            return;
+        }
+        if (StockView.mouseClicked(self, x, y, button)) {
+            cir.setReturnValue(true);
             return;
         }
         if (BuildPlanner.mouseClicked(self, x, y, button)) {
@@ -323,6 +339,10 @@ public abstract class MapScreenMixin {
             cir.setReturnValue(true);
             return;
         }
+        if (StockView.mouseScrolled((MapScreen) (Object) this, x, y, scrollY)) {
+            cir.setReturnValue(true);
+            return;
+        }
         if (HutPicker.mouseScrolled((MapScreen) (Object) this, x, y, scrollY)) {
             cir.setReturnValue(true);
         }
@@ -336,6 +356,10 @@ public abstract class MapScreenMixin {
             return;
         }
         if (BuildPlanner.handleKeyPressed(key, scanCode, modifiers)) {
+            cir.setReturnValue(true);
+            return;
+        }
+        if (StockView.handleKeyPressed(key)) {
             cir.setReturnValue(true);
             return;
         }
@@ -362,6 +386,10 @@ public abstract class MapScreenMixin {
             }
             return;
         }
+        if (StockView.isActive()) {
+            cir.setReturnValue(List.of());
+            return;
+        }
         List<FormattedCharSequence> lines = MapTooltips.tooltipAt((MapScreen) (Object) this, mouseX, mouseY);
         if (lines != null) {
             cir.setReturnValue(lines);
@@ -382,7 +410,7 @@ public abstract class MapScreenMixin {
         if (!BuildPlanner.isSandTableUnlocked()) {
             return;
         }
-        if (button != 0 || BuildPlanner.isActive()) {
+        if (button != 0 || BuildPlanner.isActive() || StockView.isActive()) {
             return;
         }
         MapViewport.View view = self.view();
@@ -400,6 +428,7 @@ public abstract class MapScreenMixin {
     @Inject(method = "removed", at = @At("TAIL"), remap = false)
     private void coloniestrivia$clearPlanner(CallbackInfo ci) {
         BuildPlanner.reset();
+        StockView.reset();
     }
 
     /**
@@ -409,7 +438,7 @@ public abstract class MapScreenMixin {
      */
     @Inject(method = "placeControls", at = @At("TAIL"), remap = false)
     private void coloniestrivia$hideRightControlsInPlanner(CallbackInfo ci) {
-        if (!BuildPlanner.isActive()) {
+        if (!BuildPlanner.isActive() && !StockView.isActive()) {
             // Diorama's placeControls sets export/day-night/facing/slice visibility every frame,
             // but does not reset these four widgets after they have been hidden once.
             this.zoomIn.visible = true;

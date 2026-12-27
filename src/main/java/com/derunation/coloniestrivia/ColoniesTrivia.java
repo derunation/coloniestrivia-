@@ -26,6 +26,10 @@ import com.derunation.coloniestrivia.network.RemoteFormationRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteFormationStateMessage;
 import com.derunation.coloniestrivia.network.RemoteSlotsRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteSlotsResponseMessage;
+import com.derunation.coloniestrivia.network.RemoteStockCancelMessage;
+import com.derunation.coloniestrivia.network.RemoteStockRequestMessage;
+import com.derunation.coloniestrivia.network.RemoteStockResponseMessage;
+import com.derunation.coloniestrivia.stock.StockScanService;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 import net.neoforged.bus.api.IEventBus;
@@ -33,6 +37,7 @@ import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -50,11 +55,14 @@ public final class ColoniesTrivia {
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
             GuardCommandService.clearAll();
             FormationService.reset();
+            StockScanService.clearAll();
         });
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event ->
+            StockScanService.tick(event.getServer()));
         if (FMLEnvironment.dist.isClient()) {
             ClientBootstrap.init(container);
         }
-        LOGGER.info("Colonies Trivia 0.4.1 loaded: common server logic and client map UI are initialized by side.");
+        LOGGER.info("Colonies Trivia 0.4.2 loaded: common server logic and client map UI are initialized by side.");
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
@@ -82,5 +90,8 @@ public final class ColoniesTrivia {
         RemoteFormationRequestMessage.TYPE.register(registrar);
         RemoteFormationActionMessage.TYPE.register(registrar);
         RemoteFormationStateMessage.TYPE.register(registrar);
+        RemoteStockRequestMessage.TYPE.register(registrar);
+        RemoteStockResponseMessage.TYPE.register(registrar);
+        RemoteStockCancelMessage.TYPE.register(registrar);
     }
 }
