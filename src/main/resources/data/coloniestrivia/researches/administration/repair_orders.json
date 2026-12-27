@@ -1,0 +1,27 @@
+{
+  "branch": "coloniestrivia:administration",
+  "parentResearch": "coloniestrivia:administration/city_planning",
+  "name": "coloniestrivia.research.administration.repair_orders.name",
+  "subtitle": "coloniestrivia.research.administration.repair_orders.subtitle",
+  "researchLevel": 4,
+  "sortOrder": 6,
+  "costs": [
+    {
+      "item": "minecraft:iron_axe",
+      "count": 4
+    }
+  ],
+  "requirements": [
+    {
+      "type": "minecolonies:single-building",
+      "building": "minecolonies:builder",
+      "level": 4
+    }
+  ],
+  "effects": [
+    {
+      "id": "coloniestrivia:effects/repair_orders",
+      "level": 1
+    }
+  ]
+}

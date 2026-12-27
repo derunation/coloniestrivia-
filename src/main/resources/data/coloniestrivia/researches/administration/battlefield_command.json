@@ -1,0 +1,20 @@
+{
+  "branch": "coloniestrivia:administration",
+  "parentResearch": "coloniestrivia:administration/art_of_war",
+  "name": "coloniestrivia.research.administration.battlefield_command.name",
+  "subtitle": "coloniestrivia.research.administration.battlefield_command.subtitle",
+  "researchLevel": 5,
+  "sortOrder": 12,
+  "costs": [
+    {
+      "item": "minecraft:spyglass",
+      "count": 4
+    }
+  ],
+  "effects": [
+    {
+      "id": "coloniestrivia:effects/battlefield_command",
+      "level": 1
+    }
+  ]
+}

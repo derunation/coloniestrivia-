@@ -1,0 +1,27 @@
+{
+  "branch": "coloniestrivia:administration",
+  "parentResearch": "coloniestrivia:administration/city_planning",
+  "name": "coloniestrivia.research.administration.housing_welfare.name",
+  "subtitle": "coloniestrivia.research.administration.housing_welfare.subtitle",
+  "researchLevel": 4,
+  "sortOrder": 9,
+  "costs": [
+    {
+      "item": "minecraft:white_bed",
+      "count": 4
+    }
+  ],
+  "requirements": [
+    {
+      "type": "minecolonies:single-building",
+      "building": "minecolonies:residence",
+      "level": 5
+    }
+  ],
+  "effects": [
+    {
+      "id": "coloniestrivia:effects/housing_welfare",
+      "level": 1
+    }
+  ]
+}

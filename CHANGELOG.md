@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.4.1 — 2026-12-28
+
+### 中文
+
+- 新增 7 个“行政 / Administration”研究节点，全部沿用原生三行 Tooltip（名称、描述、效果，无效果 `subtitle`）：
+  - 维修订单 / Repair Orders：描述“新三年，旧三年……”，效果“解锁维修模式，批量发送维修订单”；父节点市政规划（深度 4），4 级建筑工小屋（`minecolonies:builder`）前置，4 个 `minecraft:iron_axe`；解锁规划-维修子模式。
+  - 战争艺术 / The Art of War：描述“你的士兵需要命令。”，效果“解锁部署模式，在地图上直接指挥士兵”；父节点市政规划（深度 4），3 级兵营（`minecolonies:barracks`）前置，16 个 `minecolonies:colony_banner`；解锁规划-部署子模式。
+  - 职业介绍 / Job Placement：描述“劳动使人快乐。”，效果“解锁雇佣模式，在地图上快速安排工作”；父节点市政规划（深度 4），4 级图书馆（`minecolonies:library`）前置，8 个 `minecraft:bookshelf`；解锁规划-雇佣子模式。
+  - 住房福利 / Housing Welfare：描述“大庇天下寒士俱欢颜。”，效果“解锁住房模式，在地图上快速安置公民”；父节点市政规划（深度 4），5 级住宅（`minecolonies:residence`）前置，4 个 `minecraft:white_bed`；解锁规划-住房子模式。
+  - 长期工程 / Long-term Projects：描述“我们会把它建好的。”，效果“可对连续升级任务自动下达建造指令”；父节点市政规划，5 级建筑工小屋前置，4 个 `minecolonies:assistanthammer_iron`。原定深度 5，但 MineColonies 原生 `ResearchListener` 强制要求子节点深度 = 父节点深度 + 1（否则该节点会被移出研究树），而市政规划受信使链约束深度为 3，因此实际深度设为 4。解锁升级模式的连续升级队列、右侧等级选择滑条和自动后续建造指令；未研究时滑条隐藏且不可点击/拖动/滚轮调整，每次指派只向当前等级 +1 下达一次升级指令，不创建连续升级任务，也不处理已有的自动后续队列。
+  - 编队训练 / Formation Training：描述“左右左，左右左。”，效果“编制部队，统一命令”；父节点战争艺术（深度 5），5 级兵营前置，2 个 `minecolonies:banner_rally_guards`；解锁部署模式的编队系统。未研究时部署模式左侧菜单标题为“卫兵 / Guards”，显示选中建筑内的卫兵列表；编队菜单、数字编队快捷键与编队状态轮询关闭。
+  - 战场指挥 / Battlefield Command：描述“二队弩手向右移动三寸。”，效果“隐藏建筑图标后，可以在地图上直接选中士兵下令”；父节点战争艺术（深度 5），无建筑前置，4 个 `minecraft:spyglass`；解锁部署模式在隐藏建筑图标后直接框选卫兵实体（映射到其所属卫兵建筑）的功能；未研究时该框选路径禁用。
+- 规划工具栏只显示已经解锁的子模式按钮（升级始终可见；维修、部署、雇佣、住房分别由上述研究解锁），未解锁模式不能进入；部署左侧卫兵列表与隐藏建筑图标后的实体框选分别受编队训练、战场指挥控制。
+- 英文翻译：Repair Orders（“A stitch in time saves nine.”）、The Art of War、Job Placement、Housing Welfare（杜甫诗句英文译法）、Long-term Projects、Formation Training、Battlefield Command 及对应效果描述已写入 `en_us.json`。
+
+### English
+
+- Added seven Administration research nodes, all using the native three-line tooltip (name, description, effect, with no effect `subtitle`):
+  - Repair Orders: "A stitch in time saves nine." / unlocks Repair Mode for sending batch repair orders; parent Urban Planning (depth 4), level 4 builder's hut, 4 `minecraft:iron_axe`.
+  - The Art of War: "Your soldiers need orders." / unlocks Deploy Mode to command soldiers directly on the map; parent Urban Planning (depth 4), level 3 barracks, 16 `minecolonies:colony_banner`.
+  - Job Placement: "Work brings happiness." / unlocks Hire Mode for quickly assigning jobs on the map; parent Urban Planning (depth 4), level 4 library, 8 `minecraft:bookshelf`.
+  - Housing Welfare: "How gladly I would build ten thousand spacious mansions to shelter all the poor scholars of the world!" / unlocks Housing Mode for quickly settling citizens on the map; parent Urban Planning (depth 4), level 5 residence, 4 `minecraft:white_bed`.
+  - Long-term Projects: "We'll get it built." / automatically issues build orders for chained upgrades; parent Urban Planning, level 5 builder's hut, 4 `minecolonies:assistanthammer_iron`. Requested depth 5 was reduced to 4 because native `ResearchListener` requires child depth = parent depth + 1 and Urban Planning is depth 3 under Messenger. Unlocks the upgrade queue, the level slider and automatic follow-up orders; without it the slider is hidden and non-interactive, and each assignment orders exactly one level (current + 1) with no queued follow-ups.
+  - Formation Training: "Left, right, left. Left, right, left." / organize troops and command them as one; parent The Art of War (depth 5), level 5 barracks, 2 `minecolonies:banner_rally_guards`. Unlocks the deploy-mode formation system; without it the deploy left menu is titled "Guards" and lists guards in the selected building, and formation menus, number hotkeys and formation polling stay off.
+  - Battlefield Command: "Second crossbow squad, three inches to the right." / after hiding building icons, select soldiers directly on the map to give orders; parent The Art of War (depth 5), no building requirement, 4 `minecraft:spyglass`. Unlocks right-drag selection of guard entities into their owning guard buildings when building icons are hidden; the path is disabled without the research.
+- Planner toolbar buttons now appear only for unlocked sub-modes (Upgrade is always available; Repair, Deploy, Hire and Housing are unlocked by the new researches), and unlocked modes cannot be entered otherwise. The deploy guard list and hidden-icon entity box selection are gated by Formation Training and Battlefield Command respectively.
+- English translations for all seven nodes and effects were added to `en_us.json`.
+
 ## 0.4.0 — 2026-12-28
 
 ### 中文

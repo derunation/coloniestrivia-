@@ -1,0 +1,27 @@
+{
+  "branch": "coloniestrivia:administration",
+  "parentResearch": "coloniestrivia:administration/city_planning",
+  "name": "coloniestrivia.research.administration.job_placement.name",
+  "subtitle": "coloniestrivia.research.administration.job_placement.subtitle",
+  "researchLevel": 4,
+  "sortOrder": 8,
+  "costs": [
+    {
+      "item": "minecraft:bookshelf",
+      "count": 8
+    }
+  ],
+  "requirements": [
+    {
+      "type": "minecolonies:single-building",
+      "building": "minecolonies:library",
+      "level": 4
+    }
+  ],
+  "effects": [
+    {
+      "id": "coloniestrivia:effects/job_placement",
+      "level": 1
+    }
+  ]
+}

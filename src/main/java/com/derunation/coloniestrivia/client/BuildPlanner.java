@@ -430,6 +430,19 @@ public final class BuildPlanner {
         return BUTTONS.computeIfAbsent(screen, PlannerButtons::new);
     }
 
+    private static List<Button> plannerBarButtons(PlannerButtons buttons) {
+        List<Button> result = new ArrayList<>();
+        result.add(buttons.exit);
+        for (Mode candidate : new Mode[]{
+            Mode.UPGRADE, Mode.REPAIR, Mode.DEPLOY, Mode.HIRE, Mode.HOUSING
+        }) {
+            if (isModeUnlocked(candidate)) {
+                result.add(modeButton(buttons, candidate));
+            }
+        }
+        return result;
+    }
+
     private static void layoutButtons(MapScreen screen, PlannerButtons buttons) {
         MapScreenAccessor accessor = (MapScreenAccessor) (Object) screen;
         int[] tabX = accessor.coloniestrivia$tabX();
@@ -440,13 +453,14 @@ public final class BuildPlanner {
         buttons.planning.setWidth(planWidth);
         buttons.planning.setHeight(16);
         Font font = Minecraft.getInstance().font;
+        List<Button> barButtons = plannerBarButtons(buttons);
         int maxLabel = 0;
-        for (Button button : List.of(buttons.exit, buttons.upgrade, buttons.repair, buttons.deploy, buttons.hire, buttons.housing)) {
+        for (Button button : barButtons) {
             maxLabel = Math.max(maxLabel, font.width(button.getMessage()));
         }
         int modeWidth = Math.max(32, maxLabel + 10);
         int x = startX;
-        for (Button button : List.of(buttons.exit, buttons.upgrade, buttons.repair, buttons.deploy, buttons.hire, buttons.housing)) {
+        for (Button button : barButtons) {
             button.setPosition(x, 20);
             button.setWidth(modeWidth);
             button.setHeight(16);
@@ -466,12 +480,12 @@ public final class BuildPlanner {
             }
             return buttons.planning.isMouseOver(mouseX, mouseY);
         }
-        return buttons.exit.isMouseOver(mouseX, mouseY)
-            || buttons.upgrade.isMouseOver(mouseX, mouseY)
-            || buttons.repair.isMouseOver(mouseX, mouseY)
-            || buttons.deploy.isMouseOver(mouseX, mouseY)
-            || buttons.hire.isMouseOver(mouseX, mouseY)
-            || buttons.housing.isMouseOver(mouseX, mouseY);
+        for (Button button : plannerBarButtons(buttons)) {
+            if (button.isMouseOver(mouseX, mouseY)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Drawing mode reuses the top-left control slot, so our planner entry button is hidden then. */
@@ -509,7 +523,8 @@ public final class BuildPlanner {
     }
 
     public static boolean isActive() {
-        return mode != null && owner != null && isSandTableUnlocked() && isPlanningUnlocked();
+        return mode != null && owner != null && isSandTableUnlocked() && isPlanningUnlocked()
+            && isModeUnlocked(mode);
     }
 
     public static Mode hiddenScopeMode() {
@@ -557,6 +572,54 @@ public final class BuildPlanner {
         return unlocked;
     }
 
+    public static boolean isRepairOrdersUnlocked() {
+        return isPlanningUnlocked()
+            && ResearchAccess.isUnlockedInAnyManagedColony(ResearchAccess.REPAIR_ORDERS);
+    }
+
+    public static boolean isDeployCommandUnlocked() {
+        return isPlanningUnlocked()
+            && ResearchAccess.isUnlockedInAnyManagedColony(ResearchAccess.ART_OF_WAR);
+    }
+
+    public static boolean isHireCommandUnlocked() {
+        return isPlanningUnlocked()
+            && ResearchAccess.isUnlockedInAnyManagedColony(ResearchAccess.JOB_PLACEMENT);
+    }
+
+    public static boolean isHousingCommandUnlocked() {
+        return isPlanningUnlocked()
+            && ResearchAccess.isUnlockedInAnyManagedColony(ResearchAccess.HOUSING_WELFARE);
+    }
+
+    public static boolean isLongTermProjectsUnlocked() {
+        return isPlanningUnlocked()
+            && ResearchAccess.isUnlockedInAnyManagedColony(ResearchAccess.LONG_TERM_PROJECTS);
+    }
+
+    public static boolean isFormationTrainingUnlocked() {
+        return isPlanningUnlocked()
+            && ResearchAccess.isUnlockedInAnyManagedColony(ResearchAccess.FORMATION_TRAINING);
+    }
+
+    public static boolean isBattlefieldCommandUnlocked() {
+        return isPlanningUnlocked()
+            && ResearchAccess.isUnlockedInAnyManagedColony(ResearchAccess.BATTLEFIELD_COMMAND);
+    }
+
+    public static boolean isModeUnlocked(Mode candidate) {
+        if (candidate == null) {
+            return false;
+        }
+        return switch (candidate) {
+            case UPGRADE -> isPlanningUnlocked();
+            case REPAIR -> isRepairOrdersUnlocked();
+            case DEPLOY -> isDeployCommandUnlocked();
+            case HIRE -> isHireCommandUnlocked();
+            case HOUSING -> isHousingCommandUnlocked();
+        };
+    }
+
     public static MapIcon hoveredMarker() {
         return hoveredMarker;
     }
@@ -590,7 +653,8 @@ public final class BuildPlanner {
     }
 
     private static boolean isHiddenEntitySelectionActive() {
-        return mode == Mode.DEPLOY && owner != null && owner.view() != null
+        return mode == Mode.DEPLOY && isBattlefieldCommandUnlocked()
+            && owner != null && owner.view() != null
             && MapIconFilters.iconMode(owner.view().layer()) == MapIconFilters.IconMode.HIDDEN
             && MapIconFilters.showCitizens(owner.view().layer());
     }
@@ -879,7 +943,11 @@ public final class BuildPlanner {
         if (!isSandTableUnlocked() || !isPlanningUnlocked()) {
             return;
         }
-        mode = lastPlanningMode == null ? Mode.UPGRADE : lastPlanningMode;
+        Mode desired = lastPlanningMode == null ? Mode.UPGRADE : lastPlanningMode;
+        mode = isModeUnlocked(desired) ? desired : Mode.UPGRADE;
+        if (!isModeUnlocked(mode)) {
+            return;
+        }
         owner = screen;
         clearSelection();
         draggingScrollbar = false;
@@ -903,7 +971,7 @@ public final class BuildPlanner {
     }
 
     private static void setPlanningMode(MapScreen screen, Mode newMode) {
-        if (mode == newMode) {
+        if (mode == newMode || newMode == null || !isModeUnlocked(newMode)) {
             return;
         }
         mode = newMode;
@@ -1080,6 +1148,10 @@ public final class BuildPlanner {
 
     private static void resetUpgradeTarget() {
         if (mode != Mode.UPGRADE) {
+            return;
+        }
+        if (!isLongTermProjectsUnlocked()) {
+            upgradeTarget = 1;
             return;
         }
         int minimumLevel = Integer.MAX_VALUE;
@@ -1304,7 +1376,7 @@ public final class BuildPlanner {
         if (!isActive() || owner == null || owner.view() == null) {
             return false;
         }
-        return mode != Mode.DEPLOY || formationMenuActive()
+        return mode != Mode.DEPLOY || formationMenuActive() || !isFormationTrainingUnlocked()
             || MapIconFilters.showCitizens(owner.view().layer());
     }
 
@@ -1624,7 +1696,8 @@ public final class BuildPlanner {
     // ---------------------------------------------------------------------
 
     private static boolean formationMenuActive() {
-        return mode == Mode.DEPLOY && (formationDetailId >= 0 || selected.isEmpty());
+        return mode == Mode.DEPLOY && isFormationTrainingUnlocked()
+            && (formationDetailId >= 0 || selected.isEmpty());
     }
 
     private static RemoteFormationStateMessage.FormationEntry formationById(int id) {
@@ -1637,7 +1710,8 @@ public final class BuildPlanner {
     }
 
     private static void pollFormationState(Minecraft minecraft, long now) {
-        if (minecraft.level == null || !isActive() || owner == null || mode != Mode.DEPLOY) {
+        if (minecraft.level == null || !isActive() || owner == null || mode != Mode.DEPLOY
+            || !isFormationTrainingUnlocked()) {
             return;
         }
         if (now - lastFormationRequestTick >= 20L) {
@@ -2261,6 +2335,9 @@ public final class BuildPlanner {
         int action, int formationId, String name,
         List<RemoteFormationStateMessage.MemberRef> members
     ) {
+        if (!isFormationTrainingUnlocked()) {
+            return;
+        }
         new RemoteFormationActionMessage(action, formationId, name, members).sendToServer();
         requestFormationStateSoon();
     }
@@ -2274,6 +2351,9 @@ public final class BuildPlanner {
     }
 
     private static void applyFormationHotkey(int zeroBasedIndex, boolean append) {
+        if (!isFormationTrainingUnlocked()) {
+            return;
+        }
         RemoteFormationStateMessage.FormationEntry formation = formationById(zeroBasedIndex + 1);
         if (formation == null) {
             return;
@@ -2329,7 +2409,7 @@ public final class BuildPlanner {
             }
             return true;
         }
-        if (isActive() && mode == Mode.DEPLOY && hiringPopup == null
+        if (isActive() && mode == Mode.DEPLOY && hiringPopup == null && isFormationTrainingUnlocked()
             && key >= 49 && key <= 57) {
             int index = key - 49;
             boolean ctrl = (modifiers & MOD_CONTROL) != 0;
@@ -3067,7 +3147,7 @@ public final class BuildPlanner {
     }
 
     private static boolean overSlider(MenuLayout layout, double mouseX, double mouseY) {
-        if (mode != Mode.UPGRADE) {
+        if (mode != Mode.UPGRADE || !isLongTermProjectsUnlocked()) {
             return false;
         }
         int y = layout.y + PADDING;
@@ -3076,6 +3156,9 @@ public final class BuildPlanner {
     }
 
     private static void setUpgradeTargetFromMouse(MenuLayout layout, double mouseX) {
+        if (!isLongTermProjectsUnlocked()) {
+            return;
+        }
         int left = sliderLeft(layout);
         int right = sliderRight(layout);
         if (right <= left) {
@@ -3101,7 +3184,7 @@ public final class BuildPlanner {
         String assignLabel = Component.translatable("coloniestrivia.planner.assign").getString();
         graphics.drawString(font, font.plainSubstrByWidth(assignLabel, Math.max(8, assignWidth(layout) - 4)),
             x + (assignWidth(layout) - font.width(assignLabel)) / 2, y + 4, TEXT_HOVER, false);
-        if (mode != Mode.UPGRADE) {
+        if (mode != Mode.UPGRADE || !isLongTermProjectsUnlocked()) {
             return;
         }
         int left = sliderLeft(layout);
@@ -3295,7 +3378,7 @@ public final class BuildPlanner {
                     Mode.UPGRADE, Mode.REPAIR, Mode.DEPLOY, Mode.HIRE, Mode.HOUSING
                 };
                 for (int i = 0; i < modeButtons.length; i++) {
-                    if (modeButtons[i].isMouseOver(mouseX, mouseY)) {
+                    if (isModeUnlocked(modes[i]) && modeButtons[i].isMouseOver(mouseX, mouseY)) {
                         setPlanningMode(screen, modes[i]);
                         capturedPress = true;
                         return true;
@@ -3888,17 +3971,23 @@ public final class BuildPlanner {
                     return false;
                 }
                 if (mode == Mode.UPGRADE) {
-                    int target = Math.min(upgradeTarget, building.getBuildingMaxLevel());
-                    if (forceNextLevel) {
-                        target = Math.max(target,
-                            Math.min(building.getBuildingMaxLevel(), building.getBuildingLevel() + 1));
+                    int target;
+                    if (isLongTermProjectsUnlocked()) {
+                        target = Math.min(upgradeTarget, building.getBuildingMaxLevel());
+                        if (forceNextLevel) {
+                            target = Math.max(target,
+                                Math.min(building.getBuildingMaxLevel(), building.getBuildingLevel() + 1));
+                        }
+                    } else {
+                        // Without Long-term Projects an upgrade order always means exactly one level.
+                        target = Math.min(building.getBuildingMaxLevel(), building.getBuildingLevel() + 1);
                     }
                     if (building.getBuildingLevel() >= target || pendingUpgrade(dimension, marker.pos()) != null) {
                         return false;
                     }
                     new BuildRequestMessage(building, BuildRequestMessage.Mode.BUILD, builderPos).sendToServer();
                     RECENT_ASSIGNMENTS.put(key, now);
-                    if (target > building.getBuildingLevel() + 1) {
+                    if (isLongTermProjectsUnlocked() && target > building.getBuildingLevel() + 1) {
                         PENDING_UPGRADES.add(new PendingUpgrade(
                             UpgradeKind.HUT, marker.colonyId(), dimension, marker.pos().immutable(),
                             target, builderPos.immutable(), building.getBuildingLevel(), false, now
@@ -3918,9 +4007,14 @@ public final class BuildPlanner {
                 RotationMirror rotation = rotationMirror(data.rotationMirrorOrdinal());
                 if (mode == Mode.UPGRADE) {
                     int level = Utils.getBlueprintLevel(data.blueprintPath());
-                    int target = Math.min(upgradeTarget, DECORATION_MAX_LEVEL);
-                    if (forceNextLevel) {
-                        target = Math.max(target, Math.min(DECORATION_MAX_LEVEL, level + 1));
+                    int target;
+                    if (isLongTermProjectsUnlocked()) {
+                        target = Math.min(upgradeTarget, DECORATION_MAX_LEVEL);
+                        if (forceNextLevel) {
+                            target = Math.max(target, Math.min(DECORATION_MAX_LEVEL, level + 1));
+                        }
+                    } else {
+                        target = Math.min(DECORATION_MAX_LEVEL, level + 1);
                     }
                     if (level < 0 || target <= level || pendingUpgrade(dimension, marker.pos()) != null) {
                         return false;
@@ -3933,7 +4027,7 @@ public final class BuildPlanner {
                         marker.dimension(), rotation, builderPos
                     ).sendToServer();
                     RECENT_ASSIGNMENTS.put(key, now);
-                    if (target > level + 1) {
+                    if (isLongTermProjectsUnlocked() && target > level + 1) {
                         PENDING_UPGRADES.add(new PendingUpgrade(
                             UpgradeKind.DECORATION, marker.colonyId(), dimension, marker.pos().immutable(),
                             target, builderPos.immutable(), level, false, now
@@ -5061,6 +5155,9 @@ public final class BuildPlanner {
         if (PENDING_UPGRADES.isEmpty()) {
             return;
         }
+        if (!isLongTermProjectsUnlocked()) {
+            return;
+        }
         boolean changed = false;
         Iterator<PendingUpgrade> iterator = PENDING_UPGRADES.iterator();
         while (iterator.hasNext()) {
@@ -5642,6 +5739,10 @@ public final class BuildPlanner {
             }
             return false;
         }
+        if (mode != null && !isModeUnlocked(mode)) {
+            reset();
+            return false;
+        }
         PlannerButtons buttons = buttons(screen);
         layoutButtons(screen, buttons);
         if (!isActive()) {
@@ -5650,9 +5751,7 @@ public final class BuildPlanner {
             }
         } else {
             Button active = modeButton(buttons, mode);
-            for (Button button : List.of(
-                buttons.exit, buttons.upgrade, buttons.repair, buttons.deploy, buttons.hire, buttons.housing
-            )) {
+            for (Button button : plannerBarButtons(buttons)) {
                 button.render(graphics, mouseX, mouseY, partialTick);
             }
             drawActiveFrame(graphics, active);

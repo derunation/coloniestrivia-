@@ -1,0 +1,27 @@
+{
+  "branch": "coloniestrivia:administration",
+  "parentResearch": "coloniestrivia:administration/art_of_war",
+  "name": "coloniestrivia.research.administration.formation_training.name",
+  "subtitle": "coloniestrivia.research.administration.formation_training.subtitle",
+  "researchLevel": 5,
+  "sortOrder": 11,
+  "costs": [
+    {
+      "item": "minecolonies:banner_rally_guards",
+      "count": 2
+    }
+  ],
+  "requirements": [
+    {
+      "type": "minecolonies:single-building",
+      "building": "minecolonies:barracks",
+      "level": 5
+    }
+  ],
+  "effects": [
+    {
+      "id": "coloniestrivia:effects/formation_training",
+      "level": 1
+    }
+  ]
+}

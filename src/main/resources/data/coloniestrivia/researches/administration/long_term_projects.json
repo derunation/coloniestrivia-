@@ -1,0 +1,27 @@
+{
+  "branch": "coloniestrivia:administration",
+  "parentResearch": "coloniestrivia:administration/city_planning",
+  "name": "coloniestrivia.research.administration.long_term_projects.name",
+  "subtitle": "coloniestrivia.research.administration.long_term_projects.subtitle",
+  "researchLevel": 4,
+  "sortOrder": 10,
+  "costs": [
+    {
+      "item": "minecolonies:assistanthammer_iron",
+      "count": 4
+    }
+  ],
+  "requirements": [
+    {
+      "type": "minecolonies:single-building",
+      "building": "minecolonies:builder",
+      "level": 5
+    }
+  ],
+  "effects": [
+    {
+      "id": "coloniestrivia:effects/long_term_projects",
+      "level": 1
+    }
+  ]
+}

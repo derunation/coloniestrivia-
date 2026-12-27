@@ -9,7 +9,9 @@ import dev.diorama.Projection;
 import dev.diorama.drawing.Drawing;
 import dev.diorama.drawing.DrawingOverlay;
 import dev.diorama.render.MapViewport;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
@@ -33,6 +35,20 @@ public final class ResearchAccess {
         ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/hermes");
     public static final ResourceLocation CITY_PLANNING =
         ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/city_planning");
+    public static final ResourceLocation REPAIR_ORDERS =
+        ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/repair_orders");
+    public static final ResourceLocation ART_OF_WAR =
+        ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/art_of_war");
+    public static final ResourceLocation JOB_PLACEMENT =
+        ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/job_placement");
+    public static final ResourceLocation HOUSING_WELFARE =
+        ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/housing_welfare");
+    public static final ResourceLocation LONG_TERM_PROJECTS =
+        ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/long_term_projects");
+    public static final ResourceLocation FORMATION_TRAINING =
+        ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/formation_training");
+    public static final ResourceLocation BATTLEFIELD_COMMAND =
+        ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/battlefield_command");
 
     public static final String NOTICE_NEED_MESSENGER = "coloniestrivia.research.access.need_messenger";
     public static final String NOTICE_NEED_HERALD = "coloniestrivia.research.access.need_herald";
@@ -42,6 +58,10 @@ public final class ResearchAccess {
     private static final int HERALD_RANGE = 200;
     private static final long NOTICE_MS = 2000L;
     private static final DrawingOverlay DRAWING_OVERLAY = new DrawingOverlay();
+    private static final Map<ResourceLocation, GateCache> GATE_CACHE = new HashMap<>();
+
+    private record GateCache(long checkedAt, boolean unlocked) {
+    }
 
     private static long noticeUntilMs;
     private static String noticeKey;
@@ -65,6 +85,12 @@ public final class ResearchAccess {
         if (minecraft.player == null || minecraft.level == null) {
             return false;
         }
+        long now = System.currentTimeMillis();
+        GateCache cached = GATE_CACHE.get(researchId);
+        if (cached != null && now - cached.checkedAt >= 0L && now - cached.checkedAt < 250L) {
+            return cached.unlocked;
+        }
+        boolean unlocked = false;
         for (IColonyView colony : IColonyManager.getInstance().getColonyViews(minecraft.level)) {
             if (colony == null || colony.getPermissions() == null) {
                 continue;
@@ -74,10 +100,12 @@ public final class ResearchAccess {
                 continue;
             }
             if (isResearchComplete(colony, researchId)) {
-                return true;
+                unlocked = true;
+                break;
             }
         }
-        return false;
+        GATE_CACHE.put(researchId, new GateCache(now, unlocked));
+        return unlocked;
     }
 
     /**

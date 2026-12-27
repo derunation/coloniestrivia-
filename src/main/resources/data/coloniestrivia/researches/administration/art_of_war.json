@@ -1,0 +1,27 @@
+{
+  "branch": "coloniestrivia:administration",
+  "parentResearch": "coloniestrivia:administration/city_planning",
+  "name": "coloniestrivia.research.administration.art_of_war.name",
+  "subtitle": "coloniestrivia.research.administration.art_of_war.subtitle",
+  "researchLevel": 4,
+  "sortOrder": 7,
+  "costs": [
+    {
+      "item": "minecolonies:colony_banner",
+      "count": 16
+    }
+  ],
+  "requirements": [
+    {
+      "type": "minecolonies:single-building",
+      "building": "minecolonies:barracks",
+      "level": 3
+    }
+  ],
+  "effects": [
+    {
+      "id": "coloniestrivia:effects/art_of_war",
+      "level": 1
+    }
+  ]
+}
