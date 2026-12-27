@@ -1,0 +1,27 @@
+{
+  "branch": "coloniestrivia:administration",
+  "parentResearch": "coloniestrivia:administration/sandtable",
+  "name": "coloniestrivia.research.administration.messenger.name",
+  "subtitle": "coloniestrivia.research.administration.messenger.subtitle",
+  "researchLevel": 2,
+  "sortOrder": 2,
+  "costs": [
+    {
+      "item": "minecraft:leather_boots",
+      "count": 1
+    }
+  ],
+  "requirements": [
+    {
+      "type": "minecolonies:single-building",
+      "building": "minecolonies:deliveryman",
+      "level": 3
+    }
+  ],
+  "effects": [
+    {
+      "id": "coloniestrivia:effects/messenger",
+      "level": 1
+    }
+  ]
+}

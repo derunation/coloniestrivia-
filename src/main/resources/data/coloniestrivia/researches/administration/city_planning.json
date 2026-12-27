@@ -1,0 +1,27 @@
+{
+  "branch": "coloniestrivia:administration",
+  "parentResearch": "coloniestrivia:administration/sandtable",
+  "name": "coloniestrivia.research.administration.city_planning.name",
+  "subtitle": "coloniestrivia.research.administration.city_planning.subtitle",
+  "researchLevel": 2,
+  "sortOrder": 5,
+  "costs": [
+    {
+      "item": "minecraft:writable_book",
+      "count": 4
+    }
+  ],
+  "requirements": [
+    {
+      "type": "minecolonies:single-building",
+      "building": "minecolonies:builder",
+      "level": 3
+    }
+  ],
+  "effects": [
+    {
+      "id": "coloniestrivia:effects/city_planning",
+      "level": 1
+    }
+  ]
+}

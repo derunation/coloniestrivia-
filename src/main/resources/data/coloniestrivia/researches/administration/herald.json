@@ -1,0 +1,27 @@
+{
+  "branch": "coloniestrivia:administration",
+  "parentResearch": "coloniestrivia:administration/messenger",
+  "name": "coloniestrivia.research.administration.herald.name",
+  "subtitle": "coloniestrivia.research.administration.herald.subtitle",
+  "researchLevel": 3,
+  "sortOrder": 3,
+  "costs": [
+    {
+      "item": "minecraft:iron_boots",
+      "count": 1
+    }
+  ],
+  "requirements": [
+    {
+      "type": "minecolonies:single-building",
+      "building": "minecolonies:deliveryman",
+      "level": 5
+    }
+  ],
+  "effects": [
+    {
+      "id": "coloniestrivia:effects/herald",
+      "level": 1
+    }
+  ]
+}

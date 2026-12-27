@@ -6,6 +6,7 @@ import com.derunation.coloniestrivia.client.HutPicker;
 import com.derunation.coloniestrivia.client.MapIconFilters;
 import com.derunation.coloniestrivia.client.MapIcons;
 import com.derunation.coloniestrivia.client.MapFilterButtons;
+import com.derunation.coloniestrivia.client.ResearchAccess;
 import com.derunation.coloniestrivia.client.tooltip.MapTooltips;
 import dev.diorama.MapScreen;
 import dev.diorama.craft.Crafts;
@@ -96,6 +97,7 @@ public abstract class MapScreenMixin {
             }
         }
         MapFilterButtons.render(self, graphics, mouseX, mouseY, partialTick);
+        ResearchAccess.renderRangeSquare(graphics, self);
         graphics.flush();
     }
 
@@ -141,6 +143,9 @@ public abstract class MapScreenMixin {
         MapViewport.View view, List<Radar.Blip> blips, double mouseX, double mouseY
     ) {
         MapScreen self = (MapScreen) (Object) this;
+        if (ResearchAccess.isNoticeActive()) {
+            return null;
+        }
         if (!BuildPlanner.isSandTableUnlocked()) {
             return Radar.under(view, blips, mouseX, mouseY);
         }
@@ -348,6 +353,13 @@ public abstract class MapScreenMixin {
     @Inject(method = "spotTooltip", at = @At("HEAD"), cancellable = true, remap = false)
     private void coloniestrivia$iconTooltip(int mouseX, int mouseY, CallbackInfoReturnable<List<FormattedCharSequence>> cir) {
         if (!BuildPlanner.isSandTableUnlocked()) {
+            return;
+        }
+        if (ResearchAccess.isNoticeActive()) {
+            List<FormattedCharSequence> notice = ResearchAccess.noticeTooltip();
+            if (notice != null) {
+                cir.setReturnValue(notice);
+            }
             return;
         }
         List<FormattedCharSequence> lines = MapTooltips.tooltipAt((MapScreen) (Object) this, mouseX, mouseY);

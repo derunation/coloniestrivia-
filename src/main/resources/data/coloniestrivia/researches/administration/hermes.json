@@ -1,0 +1,27 @@
+{
+  "branch": "coloniestrivia:administration",
+  "parentResearch": "coloniestrivia:administration/herald",
+  "name": "coloniestrivia.research.administration.hermes.name",
+  "subtitle": "coloniestrivia.research.administration.hermes.subtitle",
+  "researchLevel": 4,
+  "sortOrder": 4,
+  "costs": [
+    {
+      "item": "minecraft:diamond_boots",
+      "count": 1
+    }
+  ],
+  "requirements": [
+    {
+      "type": "minecolonies:single-building",
+      "building": "minecolonies:townhall",
+      "level": 5
+    }
+  ],
+  "effects": [
+    {
+      "id": "coloniestrivia:effects/hermes",
+      "level": 1
+    }
+  ]
+}

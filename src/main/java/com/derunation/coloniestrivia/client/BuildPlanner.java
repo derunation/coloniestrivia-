@@ -163,10 +163,11 @@ public final class BuildPlanner {
     private static final int KEY_X = 88;
     private static final int MOD_SHIFT = 1;
     private static final int MOD_CONTROL = 2;
-    private static final ResourceLocation SANDTABLE_RESEARCH_ID =
-        ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/sandtable");
+    private static final ResourceLocation SANDTABLE_RESEARCH_ID = ResearchAccess.SANDTABLE;
     private static long researchGateCheckedAt;
     private static boolean researchGateUnlocked;
+    private static long planningGateCheckedAt;
+    private static boolean planningGateUnlocked;
     private static final int DECORATION_MAX_LEVEL = 5;
     private static final int BACKGROUND = 0xF0181825;
     private static final int BORDER = 0xFFB2B2D0;
@@ -454,10 +455,13 @@ public final class BuildPlanner {
     }
 
     private static boolean overButtons(MapScreen screen, double mouseX, double mouseY) {
+        if (!isSandTableUnlocked()) {
+            return false;
+        }
         PlannerButtons buttons = buttons(screen);
         layoutButtons(screen, buttons);
         if (!isActive()) {
-            if (isDioramaDrawingMode(screen)) {
+            if (isDioramaDrawingMode(screen) || !isPlanningUnlocked()) {
                 return false;
             }
             return buttons.planning.isMouseOver(mouseX, mouseY);
@@ -505,7 +509,7 @@ public final class BuildPlanner {
     }
 
     public static boolean isActive() {
-        return mode != null && owner != null && isSandTableUnlocked();
+        return mode != null && owner != null && isSandTableUnlocked() && isPlanningUnlocked();
     }
 
     public static Mode hiddenScopeMode() {
@@ -530,23 +534,26 @@ public final class BuildPlanner {
             && now - researchGateCheckedAt < 200L) {
             return researchGateUnlocked;
         }
-        boolean unlocked = false;
-        for (IColonyView colony : IColonyManager.getInstance().getColonyViews(minecraft.level)) {
-            if (colony == null || colony.getPermissions() == null) {
-                continue;
-            }
-            if (!colony.getPermissions().isColonyMember(minecraft.player)
-                || !colony.getPermissions().hasPermission(minecraft.player, Action.ACCESS_HUTS)) {
-                continue;
-            }
-            var tree = colony.getResearchManager().getResearchTree();
-            if (tree != null && tree.isComplete(SANDTABLE_RESEARCH_ID)) {
-                unlocked = true;
-                break;
-            }
-        }
+        boolean unlocked = ResearchAccess.isUnlockedInAnyManagedColony(SANDTABLE_RESEARCH_ID);
         researchGateCheckedAt = now;
         researchGateUnlocked = unlocked;
+        return unlocked;
+    }
+
+    /** "Urban Planning" research unlocks the planner and its sub-modes (all sub-modes for now). */
+    public static boolean isPlanningUnlocked() {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player == null || minecraft.level == null) {
+            return false;
+        }
+        long now = System.currentTimeMillis();
+        if (planningGateCheckedAt != 0L && now - planningGateCheckedAt >= 0L
+            && now - planningGateCheckedAt < 200L) {
+            return planningGateUnlocked;
+        }
+        boolean unlocked = ResearchAccess.isUnlockedInAnyManagedColony(ResearchAccess.CITY_PLANNING);
+        planningGateCheckedAt = now;
+        planningGateUnlocked = unlocked;
         return unlocked;
     }
 
@@ -869,7 +876,7 @@ public final class BuildPlanner {
     }
 
     private static void enterPlanning(MapScreen screen) {
-        if (!isSandTableUnlocked()) {
+        if (!isSandTableUnlocked() || !isPlanningUnlocked()) {
             return;
         }
         mode = lastPlanningMode == null ? Mode.UPGRADE : lastPlanningMode;
@@ -999,10 +1006,16 @@ public final class BuildPlanner {
             return;
         }
         MarkerKey key = keyOf(marker);
-        if (selected.remove(key) == null) {
+        if (!selected.containsKey(key)) {
+            if (!ResearchAccess.canUseMarker(marker)) {
+                return;
+            }
             selected.put(key, marker);
-        } else if (key.equals(focused)) {
-            focused = null;
+        } else {
+            selected.remove(key);
+            if (key.equals(focused)) {
+                focused = null;
+            }
         }
         clampScroll();
         resetUpgradeTarget();
@@ -3263,7 +3276,8 @@ public final class BuildPlanner {
         layoutButtons(screen, buttons);
         if (button == 0) {
             if (!isActive()) {
-                if (!isDioramaDrawingMode(screen) && buttons.planning.isMouseOver(mouseX, mouseY)) {
+                if (!isDioramaDrawingMode(screen) && isPlanningUnlocked()
+                    && buttons.planning.isMouseOver(mouseX, mouseY)) {
                     enterPlanning(screen);
                     capturedPress = true;
                     return true;
@@ -3637,6 +3651,9 @@ public final class BuildPlanner {
             } else {
                 boolean changed = false;
                 for (MapIcon marker : entityMarkers) {
+                    if (!ResearchAccess.canUseMarker(marker)) {
+                        continue;
+                    }
                     if (selected.putIfAbsent(keyOf(marker), marker) == null) {
                         changed = true;
                     }
@@ -3670,6 +3687,9 @@ public final class BuildPlanner {
         }
         boolean changed = false;
         for (MapIcon marker : MapIcons.plannerBuildingsInRect(screen, x0, y0, x1, y1)) {
+            if (!ResearchAccess.canUseMarker(marker)) {
+                continue;
+            }
             if (selected.putIfAbsent(keyOf(marker), marker) == null) {
                 changed = true;
             }
@@ -5415,6 +5435,9 @@ public final class BuildPlanner {
         if (minecraft.player == null || minecraft.level == null) {
             return;
         }
+        if (!ResearchAccess.canUseMarker(marker)) {
+            return;
+        }
         IBuildingView building = marker.kind() == MapIcon.Kind.HUT ? IconLookup.building(marker) : null;
         if (building != null) {
             if (building.getColony() == null) {
@@ -5613,6 +5636,12 @@ public final class BuildPlanner {
             }
             return false;
         }
+        if (!isPlanningUnlocked()) {
+            if (mode != null || owner != null) {
+                reset();
+            }
+            return false;
+        }
         PlannerButtons buttons = buttons(screen);
         layoutButtons(screen, buttons);
         if (!isActive()) {
@@ -5707,6 +5736,10 @@ public final class BuildPlanner {
                 // Fully opaque so Diorama's native bottom help cannot show through underneath.
                 graphics.fill(0, screen.height - 14, screen.width, screen.height, 0xFF000000);
                 graphics.drawString(font, help, 6, screen.height - 11, -3616550, false);
+                Component researchNotice = ResearchAccess.noticeComponent();
+                if (researchNotice != null) {
+                    screen.setTooltipForNextRenderPass(researchNotice);
+                }
                 renderFormationDialog(screen, graphics, mouseX, mouseY);
             }
         }

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.14 — 2026-12-28
+
+### 中文
+
+- 德鲁伊仇恨修复（Mixin `DruidCombatAIMixin`，兼容 MineColonies 1.1.1448）：`DruidCombatAI.isAttackableTarget` 不再把同殖民地公民/德鲁伊当作目标（即使对方 `ThreatTable` 有当前目标）；非敌对、非有效殖民地攻击者的玩家一律返回 false，不再因为“最近 600 tick 被任何生物伤害过”或 buff 药水的瞬发 HEAL 标记消失而被德鲁伊锁定。敌对权限或真正攻击殖民地的玩家仍按原生 `AbstractEntityAIGuard.isAttackableTarget` 判定。
+- 研究 Tooltip 格式统一为原生三行：研究名称（橙）、研究描述（灰色斜体）、效果描述（白色）。移除效果节点的 `subtitle`（不再产生第四行灰字/短横线）；“沙盘”描述末尾加句号，效果描述改为“在地图上查看殖民地信息”。新节点全部采用相同格式。
+- 新增研究节点（行政分支）：
+  - 信使 Messenger：描述“向公民宣布你的决定。”，效果“利用地图进行远程管理”，深度 2，父节点沙盘，3 级快递员小屋（`minecolonies:deliveryman`）前置，1 `minecraft:leather_boots`。
+  - 传令兵 Herald：描述“速度更快，声音更大。”，效果“扩展远程管理的范围”，深度 3，父节点信使，5 级快递员小屋前置，1 `minecraft:iron_boots`。
+  - 赫尔墨斯 Hermes：描述“你能想到的最好的传信者。”，效果“远程管理不再受距离限制”，深度 4，父节点传令兵，5 级市政厅前置，1 `minecraft:diamond_boots`。
+  - 市政规划 Urban Planning：描述“总不能乱建一通吧？”，效果“解锁规划模式，用于批量建造”，深度 2，父节点沙盘，3 级建筑工小屋（`minecolonies:builder`）前置，4 `minecraft:writable_book`。
+- 分层解锁：沙盘研究只控制本模组在地图上的查看内容显示；未研究信使/传令兵/赫尔墨斯时，点击地图图标打开 GUI、规划模式点击选择或框选小屋会按目标殖民地研究等级检查。未研究信使：Tooltip“需要研究‘信使’”2 秒；信使范围 100 格，超距 Tooltip“太远，需要研究‘传令兵’”并用 Diorama AREA 绘图围绕玩家绘制 100 格红色方形 2 秒；传令兵范围 200 格，超距 Tooltip“太远，需要研究‘赫尔墨斯’”并绘制 200 格红色方形 2 秒；赫尔墨斯取消距离限制（仍只对殖民地范围内的小屋生效）。规划模式入口及所有子模式由“市政规划”解锁（本次迭代所有子模式均已开放）；仅完成沙盘时可查看地图图标/信息与过滤按钮，但规划入口隐藏，直到完成市政规划。
+
+### English
+
+- Druid aggro fix (`DruidCombatAIMixin`, targeting MineColonies 1.1.1448): DruidCombatAI no longer treats same-colony citizens/druids as attackable just because their threat table has a target; non-hostile players who are not valid colony attackers always return false (no more recent-hurt-by-any-mob clause or dependence on lingering HEAL/support effects). Hostile-rank players and actual colony attackers still use native `AbstractEntityAIGuard.isAttackableTarget`.
+- Research tooltips now match native three-line format: name (orange), description (gray italic), effect description (white). Removed effect `subtitle` entries so no fourth dash-prefixed line is shown; Sand Table description ends with a period and effect is “View colony information on the map”. All new nodes use the same format.
+- Added Administration research nodes: Messenger (depth 2, Sand Table parent, level 3 deliveryman hut, 1 leather boots), Herald (depth 3, Messenger parent, level 5 deliveryman hut, 1 iron boots), Hermes (depth 4, Herald parent, level 5 town hall, 1 diamond boots), Urban Planning (depth 2, Sand Table parent, level 3 builder hut, 4 writable books), with Chinese/English names, descriptions and effect lines.
+- Tiered unlocks: Sand Table only shows the mod's map information; clicking a hut GUI or selecting/box-selecting huts in planner is checked against the target colony's Messenger/Herald/Hermes level. No Messenger: tooltip “Requires the Messenger research” for 2s. Messenger range 100, distant click shows “Too far. Requires the Herald research” and draws a red 100-block Diorama AREA square around the player for 2s; Herald range 200 with red 200-block square and Hermes tooltip; Hermes removes the distance cap within colony targets. The planner entry and all sub-modes are unlocked by Urban Planning (all sub-modes intentionally enabled in this iteration); with only Sand Table completed, map info/filter buttons are visible but the planner entry stays hidden until Urban Planning.
+
 ## 0.3.13 — 2026-12-26
 
 ### 中文

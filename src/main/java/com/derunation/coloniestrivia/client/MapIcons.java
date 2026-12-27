@@ -495,6 +495,9 @@ public final class MapIcons {
         if (marker == null) {
             return false;
         }
+        if (!ResearchAccess.canUseMarker(marker)) {
+            return true;
+        }
         // Every map marker uses the same two-step mechanism: first open the picker, then open
         // the building/decoration/field GUI from the selected entry.
         HutPicker.open(screen, mouseX, mouseY, marker);
@@ -503,6 +506,9 @@ public final class MapIcons {
 
     /** Open the actual building/decoration/field GUI for a marker chosen from the picker or the map. */
     public static boolean select(MapIcon marker) {
+        if (!ResearchAccess.canUseMarker(marker)) {
+            return false;
+        }
         RemoteBuildingData.requestChunkLoad(marker);
         return open(marker);
     }
@@ -543,6 +549,9 @@ public final class MapIcons {
     }
 
     private static boolean open(MapIcon marker) {
+        if (!ResearchAccess.canUseMarker(marker)) {
+            return false;
+        }
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.level == null) {
             return false;
@@ -591,6 +600,9 @@ public final class MapIcons {
 
     /** Public fallback used by the remote plantation-field response handler. */
     public static boolean openOwnerBuilding(MapIcon marker) {
+        if (marker == null || !ResearchAccess.canUseMarker(marker)) {
+            return false;
+        }
         if (marker.ownerBuildingPos() == null) {
             return false;
         }
@@ -604,6 +616,9 @@ public final class MapIcons {
      * the owning building if that GUI cannot be constructed either.
      */
     public static boolean openFarmFieldFallback(MapIcon marker) {
+        if (marker == null || !ResearchAccess.canUseMarker(marker)) {
+            return false;
+        }
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player != null && minecraft.level != null
             && minecraft.level.dimension().equals(marker.dimension())
