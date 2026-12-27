@@ -8,7 +8,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
-/** Client asks the server to start a paced stockpile scan for one of its colonies. */
+/** Client asks the server for the newest stored daily stock report of one of its colonies. */
 public final class RemoteStockRequestMessage extends AbstractServerPlayMessage {
     public static final PlayMessageType<RemoteStockRequestMessage> TYPE =
         PlayMessageType.forServer(ColoniesTrivia.MODID, "remote_stock_request", RemoteStockRequestMessage::new);
@@ -37,7 +37,7 @@ public final class RemoteStockRequestMessage extends AbstractServerPlayMessage {
     @Override
     protected void onExecute(IPayloadContext context, ServerPlayer player) {
         if (player != null) {
-            StockScanService.start(player, this.requestId, this.colonyId);
+            StockScanService.sendLatestReport(player, this.requestId, this.colonyId);
         }
     }
 }

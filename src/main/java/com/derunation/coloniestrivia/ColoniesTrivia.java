@@ -26,7 +26,6 @@ import com.derunation.coloniestrivia.network.RemoteFormationRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteFormationStateMessage;
 import com.derunation.coloniestrivia.network.RemoteSlotsRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteSlotsResponseMessage;
-import com.derunation.coloniestrivia.network.RemoteStockCancelMessage;
 import com.derunation.coloniestrivia.network.RemoteStockRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteStockResponseMessage;
 import com.derunation.coloniestrivia.stock.StockScanService;
@@ -62,7 +61,7 @@ public final class ColoniesTrivia {
         if (FMLEnvironment.dist.isClient()) {
             ClientBootstrap.init(container);
         }
-        LOGGER.info("Colonies Trivia 0.4.2 loaded: common server logic and client map UI are initialized by side.");
+        LOGGER.info("Colonies Trivia 0.4.3 loaded: common server logic and client map UI are initialized by side.");
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
@@ -92,6 +91,5 @@ public final class ColoniesTrivia {
         RemoteFormationStateMessage.TYPE.register(registrar);
         RemoteStockRequestMessage.TYPE.register(registrar);
         RemoteStockResponseMessage.TYPE.register(registrar);
-        RemoteStockCancelMessage.TYPE.register(registrar);
     }
 }

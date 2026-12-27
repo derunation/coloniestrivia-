@@ -11,9 +11,9 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /**
- * Incremental stockpile progress/result. Each item stack/count pair carries the latest server-side
- * total for that item, so the client can replace a value instead of summing deltas. Several
- * messages may belong to one scan; only the last one has done() == true.
+ * Stored daily stock report payload. A stored report with many item types is split into several
+ * messages; only the last one has done() == true. day() is the in-game day of the report, or -1
+ * when the colony has no stored report yet.
  */
 public final class RemoteStockResponseMessage extends AbstractClientPlayMessage {
     public static final PlayMessageType<RemoteStockResponseMessage> TYPE =
@@ -26,13 +26,14 @@ public final class RemoteStockResponseMessage extends AbstractClientPlayMessage 
     private final int totalBuildings;
     private final int scannedBuildings;
     private final int skippedContainers;
+    private final long day;
     private final boolean done;
     private final List<ItemStack> stacks;
     private final long[] counts;
 
     public RemoteStockResponseMessage(
         int requestId, boolean ok, String error, int totalBuildings, int scannedBuildings,
-        int skippedContainers, boolean done, List<ItemStack> stacks, long[] counts
+        int skippedContainers, long day, boolean done, List<ItemStack> stacks, long[] counts
     ) {
         super(TYPE);
         this.requestId = requestId;
@@ -41,6 +42,7 @@ public final class RemoteStockResponseMessage extends AbstractClientPlayMessage 
         this.totalBuildings = Math.max(0, totalBuildings);
         this.scannedBuildings = Math.max(0, scannedBuildings);
         this.skippedContainers = Math.max(0, skippedContainers);
+        this.day = day;
         this.done = done;
         this.stacks = List.copyOf(stacks);
         this.counts = counts.clone();
@@ -54,6 +56,7 @@ public final class RemoteStockResponseMessage extends AbstractClientPlayMessage 
         this.totalBuildings = Math.max(0, buf.readVarInt());
         this.scannedBuildings = Math.max(0, buf.readVarInt());
         this.skippedContainers = Math.max(0, buf.readVarInt());
+        this.day = buf.readLong();
         this.done = buf.readBoolean();
         int size = Math.max(0, Math.min(buf.readVarInt(), MAX_ITEMS_PER_MESSAGE));
         List<ItemStack> decodedStacks = new ArrayList<>(size);
@@ -74,9 +77,11 @@ public final class RemoteStockResponseMessage extends AbstractClientPlayMessage 
         buf.writeVarInt(this.totalBuildings);
         buf.writeVarInt(this.scannedBuildings);
         buf.writeVarInt(this.skippedContainers);
+        buf.writeLong(this.day);
         buf.writeBoolean(this.done);
-        buf.writeVarInt(this.stacks.size());
-        for (int i = 0; i < this.stacks.size(); i++) {
+        int size = Math.min(this.stacks.size(), this.counts.length);
+        buf.writeVarInt(size);
+        for (int i = 0; i < size; i++) {
             ItemStack.STREAM_CODEC.encode(buf, this.stacks.get(i));
             buf.writeLong(Math.max(0L, this.counts[i]));
         }
@@ -109,6 +114,10 @@ public final class RemoteStockResponseMessage extends AbstractClientPlayMessage 
 
     public int skippedContainers() {
         return this.skippedContainers;
+    }
+
+    public long day() {
+        return this.day;
     }
 
     public boolean done() {

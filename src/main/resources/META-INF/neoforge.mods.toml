@@ -5,7 +5,7 @@ issueTrackerURL = "https://github.com/derunation/coloniestrivia-/issues"
 
 [[mods]]
 modId = "coloniestrivia"
-version = "0.4.2"
+version = "0.4.3"
 displayName = "Colonies Trivia"
 authors = "Derunation"
 logoFile = "icon.png"
@@ -41,5 +41,12 @@ side = "BOTH"
 modId = "diorama"
 type = "required"
 versionRange = "[0.15.0,)"
+ordering = "AFTER"
+side = "CLIENT"
+
+[[dependencies.coloniestrivia]]
+modId = "jecharacters"
+type = "optional"
+versionRange = "[5.1.0,)"
 ordering = "AFTER"
 side = "CLIENT"

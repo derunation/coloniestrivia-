@@ -73,6 +73,12 @@ public abstract class MapScreenMixin {
     private void coloniestrivia$renderIcons(GuiGraphics graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
         MapScreen self = (MapScreen) (Object) this;
         if (!BuildPlanner.isSandTableUnlocked()) {
+            if (StockView.isActive()) {
+                StockView.renderMapMask(self, graphics);
+                graphics.flush();
+                coloniestrivia$resetGuiDepth();
+            }
+            graphics.flush();
             return;
         }
         HutPicker.updateHover(self, mouseX, mouseY);
@@ -110,16 +116,14 @@ public abstract class MapScreenMixin {
     private void coloniestrivia$renderHutPicker(
         GuiGraphics graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci
     ) {
-        if (!BuildPlanner.isSandTableUnlocked()) {
-            return;
-        }
-        boolean drawn = BuildPlanner.render(
+        boolean sandTable = BuildPlanner.isSandTableUnlocked();
+        boolean drawn = sandTable && BuildPlanner.render(
             (MapScreen) (Object) this, graphics, mouseX, mouseY, partialTick
         );
         if (StockView.render((MapScreen) (Object) this, graphics, mouseX, mouseY, partialTick)) {
             drawn = true;
         }
-        if (HutPicker.render((MapScreen) (Object) this, graphics, mouseX, mouseY)) {
+        if (sandTable && HutPicker.render((MapScreen) (Object) this, graphics, mouseX, mouseY)) {
             drawn = true;
         }
         if (drawn) {
@@ -276,11 +280,11 @@ public abstract class MapScreenMixin {
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true, remap = false)
     private void coloniestrivia$clickFilterButtons(double x, double y, int button, CallbackInfoReturnable<Boolean> cir) {
         MapScreen self = (MapScreen) (Object) this;
-        if (!BuildPlanner.isSandTableUnlocked()) {
-            return;
-        }
         if (StockView.mouseClicked(self, x, y, button)) {
             cir.setReturnValue(true);
+            return;
+        }
+        if (!BuildPlanner.isSandTableUnlocked()) {
             return;
         }
         if (BuildPlanner.mouseClicked(self, x, y, button)) {
@@ -300,6 +304,10 @@ public abstract class MapScreenMixin {
     private void coloniestrivia$dragHutPickerScrollbar(
         double x, double y, int button, double dragX, double dragY, CallbackInfoReturnable<Boolean> cir
     ) {
+        if (StockView.mouseDragged((MapScreen) (Object) this, x, y, button)) {
+            cir.setReturnValue(true);
+            return;
+        }
         if (!BuildPlanner.isSandTableUnlocked()) {
             return;
         }
@@ -316,6 +324,10 @@ public abstract class MapScreenMixin {
     private void coloniestrivia$releaseHutPickerScrollbar(
         double x, double y, int button, CallbackInfoReturnable<Boolean> cir
     ) {
+        if (StockView.mouseReleased((MapScreen) (Object) this, x, y, button)) {
+            cir.setReturnValue(true);
+            return;
+        }
         if (!BuildPlanner.isSandTableUnlocked()) {
             return;
         }
@@ -332,14 +344,14 @@ public abstract class MapScreenMixin {
     private void coloniestrivia$scrollHutPicker(
         double x, double y, double scrollX, double scrollY, CallbackInfoReturnable<Boolean> cir
     ) {
+        if (StockView.mouseScrolled((MapScreen) (Object) this, x, y, scrollY)) {
+            cir.setReturnValue(true);
+            return;
+        }
         if (!BuildPlanner.isSandTableUnlocked()) {
             return;
         }
         if (BuildPlanner.mouseScrolled((MapScreen) (Object) this, x, y, scrollY)) {
-            cir.setReturnValue(true);
-            return;
-        }
-        if (StockView.mouseScrolled((MapScreen) (Object) this, x, y, scrollY)) {
             cir.setReturnValue(true);
             return;
         }
@@ -352,14 +364,14 @@ public abstract class MapScreenMixin {
     private void coloniestrivia$closeHutPicker(
         int key, int scanCode, int modifiers, CallbackInfoReturnable<Boolean> cir
     ) {
+        if (StockView.handleKeyPressed(key, scanCode, modifiers)) {
+            cir.setReturnValue(true);
+            return;
+        }
         if (!BuildPlanner.isSandTableUnlocked()) {
             return;
         }
         if (BuildPlanner.handleKeyPressed(key, scanCode, modifiers)) {
-            cir.setReturnValue(true);
-            return;
-        }
-        if (StockView.handleKeyPressed(key)) {
             cir.setReturnValue(true);
             return;
         }
@@ -376,9 +388,6 @@ public abstract class MapScreenMixin {
      */
     @Inject(method = "spotTooltip", at = @At("HEAD"), cancellable = true, remap = false)
     private void coloniestrivia$iconTooltip(int mouseX, int mouseY, CallbackInfoReturnable<List<FormattedCharSequence>> cir) {
-        if (!BuildPlanner.isSandTableUnlocked()) {
-            return;
-        }
         if (ResearchAccess.isNoticeActive()) {
             List<FormattedCharSequence> notice = ResearchAccess.noticeTooltip();
             if (notice != null) {
@@ -388,6 +397,9 @@ public abstract class MapScreenMixin {
         }
         if (StockView.isActive()) {
             cir.setReturnValue(List.of());
+            return;
+        }
+        if (!BuildPlanner.isSandTableUnlocked()) {
             return;
         }
         List<FormattedCharSequence> lines = MapTooltips.tooltipAt((MapScreen) (Object) this, mouseX, mouseY);

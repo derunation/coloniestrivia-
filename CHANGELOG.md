@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.4.3 — 2026-12-28
+
+### 中文
+
+- “物资调度”与“沙盘”解耦：库存按钮、库存页面与地图蒙版不再依赖“沙盘”；未完成沙盘时只是看不到本模组的小屋图标，左上角仍有“库存”按钮并可打开库存日报。启用门控后，仅由“物资调度”研究控制库存功能总开关（所有入口统一经 `StockView.isUnlocked()`）；服务端仍校验殖民地成员与 `ACCESS_HUTS` 权限。当前仍为测试方便保持 `ENFORCE_RESEARCH_GATE = false`，不要求完成任何研究。
+- 库存改为每日后台扫描并持久化：在服务器主世界 `dayTime % 24000 == 0`（原版日出）时，为所有维度中的殖民地排队一次后台扫描。保留既有扫描机制：仓库优先、每服务器 tick 最多处理 2 个建筑、只汇总货架（`TileEntityRack`）库存、不强制加载区块、未加载容器跳过并计数。扫描结束后把当天快照写入存档根目录的 `coloniestrivia-stock-history.json`，每个殖民地保留最近 10 天。
+- 打开库存页面不再触发扫描，只读取该殖民地最近一份已保存日报；库存页打开期间不会等待或重复扫描。移除了 0.4.2 的按需扫描入口与 `RemoteStockCancelMessage` 取消消息；`RemoteStockRequestMessage` 现在只请求日报数据，响应增加日报天数。
+- 库存页面标题改为“<殖民地名>·库存日报”；状态行显示日报天数、扫描建筑数、物品种类数，以及未加载容器跳过数量；尚无日报时提示将在每天日出时自动生成。
+- 库存页面新增搜索栏：先做不区分大小写的名称子串匹配（也匹配物品 ID），再用反射软调用 Just Enough Characters 5.x 的 `Match.contains` 进行拼音/首字母搜索；未安装 JEC 或接口不兼容时自动退回普通子串搜索。`neoforge.mods.toml` 增加了可选客户端依赖 `jecharacters`。
+- 库存列表改为 5 列网格，每个格子只显示物品图标和数量，不再内联显示名字；鼠标悬停仍显示完整物品名与数量。
+- 库存网格滚动条现在支持点击跳转与按住拖动。已复查本模组原有的规划器目标列表、建筑工/编队列表以及建筑选择器（HutPicker）的滚动条，它们原本就已支持点击拖动。
+
+### English
+
+- Logistics Dispatch is decoupled from Sand Table: the stock button, stock page and map mask no longer require the Sand Table research. Without Sand Table only this mod's hut icons are hidden; the top-left Stock button and the daily report remain available. When enabled, Logistics Dispatch is the sole gate for the stock feature (every entry point goes through `StockView.isUnlocked()`); the server still checks colony membership and `ACCESS_HUTS`. `ENFORCE_RESEARCH_GATE` intentionally remains `false` for testing, so no research is required yet.
+- Stock is now scanned daily in the background and persisted: at overworld `dayTime % 24000 == 0` (vanilla sunrise), every colony in every dimension is queued for one background scan. The existing scan mechanism is kept: warehouses first, at most two buildings per server tick, rack (`TileEntityRack`) stock only, no forced chunk loading, and unloaded containers are skipped and counted. Completed snapshots are saved to `coloniestrivia-stock-history.json` in the world root, keeping the newest ten days per colony.
+- Opening the stock page no longer scans; it only reads the newest stored report for the target colony. No scan starts, waits or repeats while the page is open. The 0.4.2 on-demand scan trigger and `RemoteStockCancelMessage` were removed; `RemoteStockRequestMessage` now only requests report data, and the response carries the report day.
+- The stock title is now "<colony>·库存日报" in Chinese; the status line shows the report day, scanned buildings, item types and skipped unloaded containers. With no stored report yet, a hint explains that one is generated at sunrise each day.
+- A search bar was added to the stock page: it first does a case-insensitive name substring match (and item ID match), then softly calls Just Enough Characters 5.x `Match.contains` through reflection for pinyin and initial search. Without JEC (or if its API changes) it falls back to plain substring search. `neoforge.mods.toml` now declares an optional client dependency on `jecharacters`.
+- The stock list is now a five-column grid showing only item icon and count, with no inline names; hovering a cell still shows the full item name and count.
+- The stock grid scrollbar supports click-to-jump and drag. The existing planner target, builder/formation and HutPicker scrollbars were reviewed and already supported click-drag.
+
 ## 0.4.2 — 2026-12-28
 
 ### 中文

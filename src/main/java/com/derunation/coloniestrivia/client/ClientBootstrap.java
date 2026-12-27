@@ -33,9 +33,11 @@ public final class ClientBootstrap {
             BuildPlanner.tick();
         });
         NeoForge.EVENT_BUS.addListener(ScreenEvent.CharacterTyped.Pre.class, event -> {
-            if (event.getScreen() instanceof dev.diorama.MapScreen
-                && BuildPlanner.handleCharTyped(event.getCodePoint(), event.getModifiers())) {
-                event.setCanceled(true);
+            if (event.getScreen() instanceof dev.diorama.MapScreen) {
+                if (BuildPlanner.handleCharTyped(event.getCodePoint(), event.getModifiers())
+                    || StockView.handleCharTyped(event.getCodePoint(), event.getModifiers())) {
+                    event.setCanceled(true);
+                }
             }
         });
         ClientMessageRouter.setHandler(ClientBootstrap::handleClientMessage);

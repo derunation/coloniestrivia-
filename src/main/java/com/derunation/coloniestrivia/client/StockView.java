@@ -1,7 +1,6 @@
 package com.derunation.coloniestrivia.client;
 
 import com.derunation.coloniestrivia.mixin.MapScreenAccessor;
-import com.derunation.coloniestrivia.network.RemoteStockCancelMessage;
 import com.derunation.coloniestrivia.network.RemoteStockRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteStockResponseMessage;
 import com.minecolonies.api.colony.IColonyManager;
@@ -11,6 +10,7 @@ import com.minecolonies.api.crafting.ItemStorage;
 import dev.diorama.MapScreen;
 import dev.diorama.render.MapViewport;
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -20,18 +20,25 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * Map-wide stockpile overview. The "Stock" button is a peer of "Plan" on the map's top-left
- * toolbar; entering the view darkens the map with the same mask as the planner and shows a large
- * scrollable list of item icon, name and colony-wide rack total on the left.
+ * Map stockpile daily report ("<colony>·库存日报").
  *
- * <p>The Logistics Dispatch research gate is wired through {@link #isUnlocked()}, which every
- * stock entry point calls. Enforcement is intentionally left off while the feature is being tested;
- * flip {@code ENFORCE_RESEARCH_GATE} to require the research.</p>
+ * <p>This view is independent of the Sand Table map UI. When the Logistics Dispatch research gate
+ * is enabled it is the only gate for the stock feature; while the gate is disabled the page is
+ * available for testing without either research. The server generates one report every in-game
+ * day at day time 0 and keeps ten days per colony. Opening this page only reads the newest stored
+ * report; it never starts a scan.</p>
+ *
+ * <p>The list is a five-column grid of item icons and counts (no inline names; names and counts
+ * appear in the hover tooltip). The search bar first does a normal case-insensitive substring
+ * match and then delegates to Just Enough Characters' {@code Match.contains} for pinyin/initial
+ * search when that mod is installed.</p>
  */
 public final class StockView {
     private static final int BUTTON_Y = 20;
@@ -41,35 +48,39 @@ public final class StockView {
     private static final int PANEL_Y = 42;
     private static final int PANEL_BOTTOM_MARGIN = 18;
     private static final int PANEL_MAX_WIDTH = 300;
-    private static final int HEADER_HEIGHT = 40;
-    private static final int ROW_HEIGHT = 20;
+    private static final int HEADER_HEIGHT = 48;
+    private static final int ROW_HEIGHT = 30;
+    private static final int COLUMNS = 5;
     private static final int ICON_SIZE = 16;
-    private static final int SCROLLBAR_WIDTH = 3;
+    private static final int SCROLLBAR_WIDTH = 4;
     private static final int PANEL_BACKGROUND = 0xE6101420;
     private static final int PANEL_BORDER = 0xFF303B54;
     private static final int ROW_HOVER = 0x804B6EA8;
     private static final int ACTIVE_FRAME = 0xFF39A7FF;
     private static final int COUNT_COLOR = 0xFFFFFFFF;
-    private static final int NAME_COLOR = 0xFFE8ECF4;
     private static final int STATUS_COLOR = 0xFFB8C4D8;
     private static final int ERROR_COLOR = 0xFFFF6B6B;
+    private static final int WARNING_COLOR = 0xFFFFB84D;
     private static final boolean ENFORCE_RESEARCH_GATE = false;
     private static final WeakHashMap<MapScreen, Buttons> BUTTONS = new WeakHashMap<>();
     private static final LinkedHashMap<ItemStorage, StockEntry> ENTRIES = new LinkedHashMap<>();
+    private static final List<StockEntry> FILTERED = new ArrayList<>();
 
     private static boolean active;
     private static MapScreen owner;
+    private static EditBox searchBox;
     private static int requestId;
     private static int colonyId = -1;
     private static String colonyName = "";
     private static String errorKey = "";
-    private static boolean scanning;
+    private static boolean loading;
     private static boolean done;
-    private static boolean receivedAny;
+    private static long reportDay = -1L;
     private static int totalBuildings;
     private static int scannedBuildings;
     private static int skippedContainers;
     private static int scrollOffset;
+    private static boolean draggingScrollbar;
 
     private StockView() {
     }
@@ -96,8 +107,9 @@ public final class StockView {
     }
 
     /**
-     * Logistics Dispatch gate. Not enforced yet, so the feature can be tested without completing
-     * the research; the server still validates colony membership and hut access.
+     * The Logistics Dispatch research gate. It is wired through this method at every stock entry
+     * point and is the feature's only gate when enabled (no Sand Table requirement). For now
+     * enforcement is intentionally off so the page can be tested without completing the research.
      */
     public static boolean isUnlocked() {
         return !ENFORCE_RESEARCH_GATE
@@ -113,7 +125,7 @@ public final class StockView {
     }
 
     private static int panelHeight(MapScreen screen) {
-        return Math.max(80, screen.height - PANEL_Y - PANEL_BOTTOM_MARGIN);
+        return Math.max(96, screen.height - PANEL_Y - PANEL_BOTTOM_MARGIN);
     }
 
     private static int rowsTop() {
@@ -128,9 +140,55 @@ public final class StockView {
         return Math.max(1, (listBottom(screen) - rowsTop()) / ROW_HEIGHT);
     }
 
+    private static int totalRows() {
+        return (FILTERED.size() + COLUMNS - 1) / COLUMNS;
+    }
+
+    private static int maxScroll(MapScreen screen) {
+        return Math.max(0, totalRows() - visibleRows(screen));
+    }
+
+    private static int scrollbarX(MapScreen screen) {
+        return PANEL_X + panelWidth(screen) - SCROLLBAR_WIDTH - 3;
+    }
+
+    private static int thumbHeight(MapScreen screen) {
+        int total = totalRows();
+        if (total <= 0) {
+            return 12;
+        }
+        int trackHeight = listBottom(screen) - rowsTop();
+        return Math.max(12, trackHeight * Math.min(visibleRows(screen), total) / total);
+    }
+
+    private static boolean scrollbarContains(MapScreen screen, double mouseX, double mouseY) {
+        return maxScroll(screen) > 0 && mouseX >= scrollbarX(screen) - 2
+            && mouseX < scrollbarX(screen) + SCROLLBAR_WIDTH + 2
+            && mouseY >= rowsTop() && mouseY < listBottom(screen);
+    }
+
+    private static void scrollFromMouse(MapScreen screen, double mouseY) {
+        int max = maxScroll(screen);
+        if (max <= 0) {
+            scrollOffset = 0;
+            return;
+        }
+        int trackTop = rowsTop();
+        int trackHeight = listBottom(screen) - trackTop;
+        int thumb = thumbHeight(screen);
+        double travel = Math.max(1.0D, trackHeight - thumb);
+        double t = (mouseY - trackTop - thumb / 2.0D) / travel;
+        scrollOffset = (int) Math.round(Math.max(0.0D, Math.min(1.0D, t)) * max);
+    }
+
     private static boolean insidePanel(MapScreen screen, double mouseX, double mouseY) {
         return mouseX >= PANEL_X && mouseX < PANEL_X + panelWidth(screen)
             && mouseY >= PANEL_Y && mouseY < PANEL_Y + panelHeight(screen);
+    }
+
+    private static boolean insideSearchBox(MapScreen screen, double mouseX, double mouseY) {
+        return mouseX >= PANEL_X + 6 && mouseX < PANEL_X + panelWidth(screen) - 6
+            && mouseY >= PANEL_Y + 17 && mouseY < PANEL_Y + 17 + 14;
     }
 
     private static boolean isDioramaDrawing(MapScreen screen) {
@@ -181,16 +239,22 @@ public final class StockView {
         graphics.fill(x + w - 1, y, x + w, y + h, ACTIVE_FRAME);
     }
 
-    /** Called at MapScreen render TAIL after the planner UI. */
+    private static EditBox searchBox() {
+        if (searchBox == null) {
+            searchBox = new EditBox(Minecraft.getInstance().font, 0, 0, 100, 14,
+                Component.translatable("coloniestrivia.stock.search"));
+            searchBox.setBordered(true);
+            searchBox.setMaxLength(64);
+            searchBox.setHint(Component.translatable("coloniestrivia.stock.search.hint"));
+            searchBox.setResponder(value -> rebuildFiltered());
+        }
+        return searchBox;
+    }
+
+    /** Called at MapScreen render TAIL after the planner UI. Works without the Sand Table gate. */
     public static boolean render(
         MapScreen screen, GuiGraphics graphics, int mouseX, int mouseY, float partialTick
     ) {
-        if (!BuildPlanner.isSandTableUnlocked()) {
-            if (active) {
-                reset();
-            }
-            return false;
-        }
         if (active && BuildPlanner.isActive()) {
             exit();
         }
@@ -211,7 +275,7 @@ public final class StockView {
             exit();
             return false;
         }
-        renderPanel(screen, graphics, mouseX, mouseY);
+        renderPanel(screen, graphics, mouseX, mouseY, partialTick);
         buttons.exit.render(graphics, mouseX, mouseY, partialTick);
         buttons.stock.render(graphics, mouseX, mouseY, partialTick);
         drawActiveFrame(graphics, buttons.stock);
@@ -239,19 +303,36 @@ public final class StockView {
         if (!errorKey.isEmpty()) {
             return Component.translatable(errorKey);
         }
-        if (scanning) {
-            if (!receivedAny) {
-                return Component.translatable("coloniestrivia.stock.scanning.starting");
-            }
-            return Component.translatable("coloniestrivia.stock.scanning", scannedBuildings, totalBuildings);
+        if (!done) {
+            return Component.translatable("coloniestrivia.stock.loading");
         }
-        if (done) {
-            return Component.translatable("coloniestrivia.stock.done", scannedBuildings, ENTRIES.size());
+        if (reportDay < 0) {
+            return Component.translatable("coloniestrivia.stock.no_report");
         }
-        return Component.empty();
+        Component status = Component.translatable(
+            "coloniestrivia.stock.report_status", Long.toString(reportDay), scannedBuildings, ENTRIES.size()
+        );
+        if (skippedContainers > 0) {
+            status = status.copy().append(Component.translatable(
+                "coloniestrivia.stock.skipped", skippedContainers
+            ));
+        }
+        return status;
     }
 
-    private static void renderPanel(MapScreen screen, GuiGraphics graphics, int mouseX, int mouseY) {
+    private static int statusColor() {
+        if (!errorKey.isEmpty()) {
+            return ERROR_COLOR;
+        }
+        if (done && reportDay < 0) {
+            return WARNING_COLOR;
+        }
+        return STATUS_COLOR;
+    }
+
+    private static void renderPanel(
+        MapScreen screen, GuiGraphics graphics, int mouseX, int mouseY, float partialTick
+    ) {
         Font font = Minecraft.getInstance().font;
         int x = PANEL_X;
         int y = PANEL_Y;
@@ -264,74 +345,86 @@ public final class StockView {
         graphics.fill(x, y, x + 1, bottom, PANEL_BORDER);
         graphics.fill(x + w - 1, y, x + w, bottom, PANEL_BORDER);
 
-        var title = Component.translatable("coloniestrivia.stock.title");
-        if (!colonyName.isEmpty()) {
-            title = title.copy().append(Component.literal(" · " + colonyName));
-        }
-        graphics.drawString(font, font.plainSubstrByWidth(title.getString(), w - 12),
+        String reportTitle = Component.translatable("coloniestrivia.stock.report_title").getString();
+        String separator = Component.translatable("coloniestrivia.stock.title_separator").getString();
+        String title = colonyName.isEmpty() ? reportTitle : colonyName + separator + reportTitle;
+        graphics.drawString(font, font.plainSubstrByWidth(title, w - 12),
             x + 6, y + 5, 0xFFFFFFFF, false);
+
+        EditBox box = searchBox();
+        box.setPosition(x + 6, y + 17);
+        box.setWidth(w - 12);
+        box.setFocused(true);
+        box.render(graphics, mouseX, mouseY, partialTick);
+
         Component status = statusComponent();
         graphics.drawString(font, font.plainSubstrByWidth(status.getString(), w - 12),
-            x + 6, y + 17, errorKey.isEmpty() ? STATUS_COLOR : ERROR_COLOR, false);
-        if (skippedContainers > 0 && errorKey.isEmpty()) {
-            Component skipped = Component.translatable("coloniestrivia.stock.skipped", skippedContainers);
-            graphics.drawString(font, font.plainSubstrByWidth(skipped.getString(), w - 12),
-                x + 6, y + 28, STATUS_COLOR, false);
-        }
+            x + 6, y + 35, statusColor(), false);
 
-        List<StockEntry> entries = new ArrayList<>(ENTRIES.values());
-        int rowsTop = rowsTop();
-        int listBottom = listBottom(screen);
+        int gridTop = rowsTop();
+        int gridBottom = listBottom(screen);
         int visible = visibleRows(screen);
-        scrollOffset = Math.max(0, Math.min(scrollOffset, Math.max(0, entries.size() - visible)));
+        scrollOffset = Math.max(0, Math.min(scrollOffset, maxScroll(screen)));
+        int innerLeft = x + 3;
+        int innerWidth = w - 6 - SCROLLBAR_WIDTH - 4;
+        int cellWidth = Math.max(1, innerWidth / COLUMNS);
         int hovered = -1;
-        if (mouseX >= x && mouseX < x + w - SCROLLBAR_WIDTH - 2
-            && mouseY >= rowsTop && mouseY < listBottom) {
-            int row = (mouseY - rowsTop) / ROW_HEIGHT;
-            int index = scrollOffset + row;
-            if (index >= 0 && index < entries.size()) {
-                hovered = index;
+        if (mouseX >= innerLeft && mouseX < innerLeft + cellWidth * COLUMNS
+            && mouseY >= gridTop && mouseY < gridBottom) {
+            int col = (mouseX - innerLeft) / cellWidth;
+            int row = (mouseY - gridTop) / ROW_HEIGHT;
+            if (col >= 0 && col < COLUMNS && row >= 0 && row < visible) {
+                int index = (scrollOffset + row) * COLUMNS + col;
+                if (index >= 0 && index < FILTERED.size()) {
+                    hovered = index;
+                }
             }
         }
         for (int row = 0; row < visible; row++) {
-            int index = scrollOffset + row;
-            if (index >= entries.size()) {
+            int first = (scrollOffset + row) * COLUMNS;
+            if (first >= FILTERED.size()) {
                 break;
             }
-            int rowY = rowsTop + row * ROW_HEIGHT;
-            if (index == hovered) {
-                graphics.fill(x + 1, rowY, x + w - SCROLLBAR_WIDTH - 2, rowY + ROW_HEIGHT, ROW_HOVER);
+            int rowY = gridTop + row * ROW_HEIGHT;
+            for (int col = 0; col < COLUMNS; col++) {
+                int index = first + col;
+                if (index >= FILTERED.size()) {
+                    break;
+                }
+                int cellX = innerLeft + col * cellWidth;
+                if (index == hovered) {
+                    graphics.fill(cellX + 1, rowY, cellX + cellWidth - 1, rowY + ROW_HEIGHT, ROW_HOVER);
+                }
+                StockEntry entry = FILTERED.get(index);
+                int iconX = cellX + (cellWidth - ICON_SIZE) / 2;
+                graphics.renderItem(entry.stack(), iconX, rowY + 2);
+                String countText = String.format(Locale.ROOT, "%,d", entry.count());
+                int countX = cellX + (cellWidth - font.width(countText)) / 2;
+                graphics.drawString(font, countText, countX, rowY + 19, COUNT_COLOR, false);
             }
-            StockEntry entry = entries.get(index);
-            graphics.renderItem(entry.stack(), x + 6, rowY + 2);
-            String countText = String.format(Locale.ROOT, "%,d", entry.count());
-            int countWidth = font.width(countText);
-            int countX = x + w - SCROLLBAR_WIDTH - 6 - countWidth;
-            int nameX = x + 6 + ICON_SIZE + 6;
-            int maxNameWidth = Math.max(16, countX - 6 - nameX);
-            String name = entry.stack().getHoverName().getString();
-            graphics.drawString(font, font.plainSubstrByWidth(name, maxNameWidth),
-                nameX, rowY + 6, NAME_COLOR, false);
-            graphics.drawString(font, countText, countX, rowY + 6, COUNT_COLOR, false);
         }
-        if (entries.isEmpty() && !scanning && errorKey.isEmpty()) {
-            Component empty = Component.translatable("coloniestrivia.stock.empty");
-            graphics.drawString(font, font.plainSubstrByWidth(empty.getString(), w - 20),
-                x + 10, rowsTop + 8, STATUS_COLOR, false);
-        }
-        if (entries.size() > visible) {
-            int trackX = x + w - SCROLLBAR_WIDTH - 3;
-            int trackHeight = listBottom - rowsTop;
-            graphics.fill(trackX, rowsTop, trackX + SCROLLBAR_WIDTH, listBottom, 0xFF303044);
-            int thumbHeight = Math.max(12, trackHeight * visible / entries.size());
-            int scrollRange = entries.size() - visible;
-            int thumbY = rowsTop + (int) Math.round(
-                (trackHeight - thumbHeight) * (scrollRange <= 0 ? 0.0D : scrollOffset / (double) scrollRange)
+        if (FILTERED.isEmpty() && done && errorKey.isEmpty() && reportDay >= 0) {
+            Component hint = Component.translatable(
+                ENTRIES.isEmpty() ? "coloniestrivia.stock.empty" : "coloniestrivia.stock.no_match"
             );
-            graphics.fill(trackX, thumbY, trackX + SCROLLBAR_WIDTH, thumbY + thumbHeight, 0xFF8FA8D8);
+            String hintText = font.plainSubstrByWidth(hint.getString(), w - 20);
+            graphics.drawString(font, hintText, x + (w - font.width(hintText)) / 2,
+                gridTop + 10, STATUS_COLOR, false);
         }
-        if (hovered >= 0) {
-            StockEntry entry = entries.get(hovered);
+        int maxScroll = maxScroll(screen);
+        if (maxScroll > 0) {
+            int trackX = scrollbarX(screen);
+            int trackHeight = gridBottom - gridTop;
+            graphics.fill(trackX, gridTop, trackX + SCROLLBAR_WIDTH, gridBottom, 0xFF303044);
+            int thumb = thumbHeight(screen);
+            int thumbY = gridTop + (int) Math.round(
+                (trackHeight - thumb) * (scrollOffset / (double) maxScroll)
+            );
+            graphics.fill(trackX, thumbY, trackX + SCROLLBAR_WIDTH, thumbY + thumb,
+                draggingScrollbar ? 0xFFFFFFFF : 0xFF8FA8D8);
+        }
+        if (hovered >= 0 && !ResearchAccess.isNoticeActive()) {
+            StockEntry entry = FILTERED.get(hovered);
             screen.setTooltipForNextRenderPass(Component.literal(
                 entry.stack().getHoverName().getString() + " × "
                     + String.format(Locale.ROOT, "%,d", entry.count())
@@ -339,18 +432,23 @@ public final class StockView {
         }
     }
 
-    /** Called before the planner's own click handling. */
+    /** Called before the planner's own click handling. Works without the Sand Table gate. */
     public static boolean mouseClicked(MapScreen screen, double mouseX, double mouseY, int button) {
-        if (!BuildPlanner.isSandTableUnlocked()) {
-            if (active) {
-                reset();
-            }
-            return false;
-        }
         if (active) {
             if (owner != null && owner != screen) {
                 reset();
                 return false;
+            }
+            if (insideSearchBox(screen, mouseX, mouseY)) {
+                EditBox box = searchBox();
+                box.mouseClicked(mouseX, mouseY, button);
+                box.setFocused(true);
+                return true;
+            }
+            if (button == 0 && scrollbarContains(screen, mouseX, mouseY)) {
+                draggingScrollbar = true;
+                scrollFromMouse(screen, mouseY);
+                return true;
             }
             Buttons buttons = buttons(screen);
             layoutButtons(screen, buttons);
@@ -376,6 +474,30 @@ public final class StockView {
         return false;
     }
 
+    public static boolean mouseDragged(
+        MapScreen screen, double mouseX, double mouseY, int button
+    ) {
+        if (!active || button != 0 || !draggingScrollbar) {
+            return false;
+        }
+        if (owner != null && owner != screen) {
+            draggingScrollbar = false;
+            return false;
+        }
+        scrollFromMouse(screen, mouseY);
+        return true;
+    }
+
+    public static boolean mouseReleased(
+        MapScreen screen, double mouseX, double mouseY, int button
+    ) {
+        if (!active || button != 0 || !draggingScrollbar) {
+            return false;
+        }
+        draggingScrollbar = false;
+        return true;
+    }
+
     public static boolean mouseScrolled(
         MapScreen screen, double mouseX, double mouseY, double scrollY
     ) {
@@ -386,40 +508,56 @@ public final class StockView {
             return false;
         }
         if (scrollY != 0.0D) {
-            int visible = visibleRows(screen);
-            int max = Math.max(0, ENTRIES.size() - visible);
-            scrollOffset = Math.max(0, Math.min(max, scrollOffset + (scrollY > 0.0D ? -1 : 1)));
+            int max = maxScroll(screen);
+            scrollOffset = Math.max(0, Math.min(max,
+                scrollOffset + (scrollY > 0.0D ? -1 : 1)));
         }
         return true;
     }
 
-    public static boolean handleKeyPressed(int key) {
-        if (key == 256 && active) {
+    public static boolean handleKeyPressed(int key, int scanCode, int modifiers) {
+        if (!active) {
+            return false;
+        }
+        if (key == 256) {
             exit();
             return true;
         }
-        return false;
+        searchBox().keyPressed(key, scanCode, modifiers);
+        return true;
+    }
+
+    public static boolean handleCharTyped(char character, int modifiers) {
+        if (!active) {
+            return false;
+        }
+        searchBox().charTyped(character, modifiers);
+        return true;
     }
 
     private static void enter(MapScreen screen) {
-        if (!BuildPlanner.isSandTableUnlocked() || !isUnlocked() || BuildPlanner.isActive()) {
+        if (!isUnlocked() || BuildPlanner.isActive()) {
             return;
         }
         HutPicker.close();
         clearState();
         active = true;
         owner = screen;
+        EditBox box = searchBox();
+        box.setValue("");
+        box.setFocused(true);
+        requestId++;
         IColonyView colony = findTargetColony();
         if (colony == null) {
             errorKey = "coloniestrivia.stock.no_colony";
             done = true;
-            scanning = false;
+            loading = false;
             return;
         }
         colonyId = colony.getID();
         colonyName = colony.getName();
-        requestId++;
-        scanning = true;
+        loading = true;
+        done = false;
         new RemoteStockRequestMessage(requestId, colonyId).sendToServer();
     }
 
@@ -453,11 +591,10 @@ public final class StockView {
         if (message == null || !active || message.requestId() != requestId) {
             return;
         }
-        receivedAny = true;
         if (!message.ok()) {
             errorKey = message.error().isEmpty()
                 ? "coloniestrivia.stock.error.not_found" : message.error();
-            scanning = false;
+            loading = false;
             done = true;
             return;
         }
@@ -465,7 +602,8 @@ public final class StockView {
         totalBuildings = message.totalBuildings();
         scannedBuildings = message.scannedBuildings();
         skippedContainers = message.skippedContainers();
-        scanning = !message.done();
+        reportDay = message.day();
+        loading = !message.done();
         done = message.done();
         List<ItemStack> stacks = message.stacks();
         long[] counts = message.counts();
@@ -478,35 +616,98 @@ public final class StockView {
             ItemStack display = stack.copyWithCount(1);
             ENTRIES.put(new ItemStorage(display), new StockEntry(display, Math.max(0L, counts[i])));
         }
+        rebuildFiltered();
+    }
+
+    private static void rebuildFiltered() {
+        FILTERED.clear();
+        String query = searchBox == null ? "" : searchBox.getValue().trim().toLowerCase(Locale.ROOT);
+        for (StockEntry entry : ENTRIES.values()) {
+            if (matchesQuery(entry, query)) {
+                FILTERED.add(entry);
+            }
+        }
+        scrollOffset = 0;
+    }
+
+    private static boolean matchesQuery(StockEntry entry, String query) {
+        if (query.isEmpty()) {
+            return true;
+        }
+        String name = entry.stack().getHoverName().getString();
+        if (name.toLowerCase(Locale.ROOT).contains(query)) {
+            return true;
+        }
+        var itemId = BuiltInRegistries.ITEM.getKey(entry.stack().getItem());
+        if (itemId != null && itemId.toString().contains(query)) {
+            return true;
+        }
+        return JecSearch.contains(name, query);
+    }
+
+    /**
+     * Soft integration with Just Enough Characters 5.x. Match.contains(name, query) runs JEC's
+     * normalized phonetic matcher (full pinyin, initials and configured fuzzy rules). If JEC is
+     * not installed or its API changes, plain substring search above remains available.
+     */
+    private static final class JecSearch {
+        private static boolean resolved;
+        private static Method contains;
+
+        private static boolean contains(String text, String query) {
+            if (!resolved) {
+                resolved = true;
+                try {
+                    Class<?> match = Class.forName("me.towdium.jecharacters.utils.Match");
+                    contains = match.getMethod("contains", String.class, CharSequence.class);
+                } catch (Throwable ignored) {
+                    contains = null;
+                }
+            }
+            if (contains == null) {
+                return false;
+            }
+            try {
+                Object result = contains.invoke(null, text, query);
+                return result instanceof Boolean matched && matched;
+            } catch (Throwable ignored) {
+                contains = null;
+                return false;
+            }
+        }
     }
 
     public static void exit() {
-        if (active && requestId > 0) {
-            new RemoteStockCancelMessage(requestId).sendToServer();
-        }
         active = false;
         owner = null;
+        draggingScrollbar = false;
+        if (searchBox != null) {
+            searchBox.setFocused(false);
+        }
         clearState();
     }
 
     public static void reset() {
-        if (active && requestId > 0) {
-            new RemoteStockCancelMessage(requestId).sendToServer();
-        }
         active = false;
         owner = null;
+        draggingScrollbar = false;
+        if (searchBox != null) {
+            searchBox.setFocused(false);
+        }
         clearState();
     }
 
     private static void clearState() {
         ENTRIES.clear();
+        FILTERED.clear();
         scrollOffset = 0;
+        draggingScrollbar = false;
         colonyId = -1;
         colonyName = "";
         errorKey = "";
-        scanning = false;
+        loading = false;
         done = false;
-        receivedAny = false;
+        reportDay = -1L;
         totalBuildings = 0;
         scannedBuildings = 0;
         skippedContainers = 0;
