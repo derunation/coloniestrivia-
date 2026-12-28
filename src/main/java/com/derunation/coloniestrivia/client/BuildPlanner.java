@@ -702,6 +702,12 @@ public final class BuildPlanner {
             && ResearchAccess.isUnlockedInAnyManagedColony(ResearchAccess.BATTLEFIELD_COMMAND);
     }
 
+    /** Conscription unlocks the Recruit sub-mode under Defense. */
+    public static boolean isRecruitUnlocked() {
+        return isDefenseUnlocked()
+            && ResearchAccess.isUnlockedInAnyManagedColony(ResearchAccess.CONSCRIPTION);
+    }
+
     /** Information Filtering unlocks the hut PRIMARY/FULL/OFF switch and the planner icon filter. */
     public static boolean isInformationFilteringUnlocked() {
         return isSandTableUnlocked()
@@ -716,7 +722,7 @@ public final class BuildPlanner {
             case UPGRADE -> isPlanningUnlocked();
             case REPAIR -> isRepairOrdersUnlocked();
             case DEPLOY -> isDeployCommandUnlocked();
-            case RECRUIT -> isDefenseUnlocked();
+            case RECRUIT -> isRecruitUnlocked();
             case HIRE -> isHireCommandUnlocked();
             case HOUSING -> isHousingCommandUnlocked();
         };

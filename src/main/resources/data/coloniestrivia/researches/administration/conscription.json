@@ -1,0 +1,27 @@
+{
+  "branch": "coloniestrivia:administration",
+  "parentResearch": "coloniestrivia:administration/art_of_war",
+  "name": "coloniestrivia.research.administration.conscription.name",
+  "subtitle": "coloniestrivia.research.administration.conscription.subtitle",
+  "researchLevel": 4,
+  "sortOrder": 16,
+  "costs": [
+    {
+      "item": "minecraft:shield",
+      "count": 8
+    }
+  ],
+  "requirements": [
+    {
+      "type": "minecolonies:single-building",
+      "building": "minecolonies:barracks",
+      "level": 5
+    }
+  ],
+  "effects": [
+    {
+      "id": "coloniestrivia:effects/conscription",
+      "level": 1
+    }
+  ]
+}

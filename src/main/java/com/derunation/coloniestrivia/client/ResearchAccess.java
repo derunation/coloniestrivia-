@@ -38,6 +38,8 @@ public final class ResearchAccess {
         ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/repair_orders");
     public static final ResourceLocation ART_OF_WAR =
         ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/art_of_war");
+    public static final ResourceLocation CONSCRIPTION =
+        ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/conscription");
     public static final ResourceLocation JOB_PLACEMENT =
         ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/job_placement");
     public static final ResourceLocation HOUSING_WELFARE =
