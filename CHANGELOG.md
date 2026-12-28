@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.4.8 — 2026-12-29
+
+### 中文
+
+- 移除 0.4.7 的绿色静态方块补画（删除 FarCitizens 叠加层），改用真正的客户端实体让 Diorama 原生雷达渲染远距离公民。
+- 核实 MineColonies 1.1.1448 的实体注册：公民、访客以及野蛮人/海盗/木乃伊/亚马逊等全部入侵者都统一使用 `setTrackingRange(256)`，即 256 区块（4096 格）的客户端追踪范围；代码中入侵者并没有比公民更大的追踪范围。原版 `ChunkMap.TrackedEntity.updatePlayer` 又用 `min(实体追踪范围, 玩家渲染距离 × 16)` 封顶并检查目标区块是否在玩家追踪视图内，所以渲染距离 12 区块时所有 256 区块范围的实体都会在 12 区块处被客户端停止接收。MineColonies 的强制加载区块票据（中心区块票据等级 33-2=31，ENTITY_TICKING）让殖民地照常运算，因此出现了“殖民地继续工作但远距离公民从地图消失”的现象。
+- 新增 common Mixin `CitizenTrackingMixin`（作用于 `net.minecraft.server.level.ChunkMap$TrackedEntity`）：仅对 `AbstractEntityCitizen`（公民与访客）绕过原版的玩家渲染距离封顶（固定返回 256 区块上限，保留 MineColonies 的 4096 格追踪范围）和 `isChunkTracked` 区块追踪检查。其他实体（包括入侵者、玩家、动物）仍走原版逻辑。服务端照常通过实体追踪包发送这些公民的位置、旋转和实体数据，客户端 `ClientLevel.addEntity` 会把它们加入实体存储（即使对应区块未在客户端加载），因此 Diorama 的 `Radar.collect(level.entitiesForRendering())` 会像附近公民一样把它们纳入原生雷达，使用原生图标/样式、悬停和 Tooltip，位置更新频率沿用 MineColonies 的实体更新间隔（公民 `setUpdateInterval(2)`），接近实时。
+- 新增客户端 Mixin `CitizenFarInterpolationMixin`（作用于 `Entity.lerpTo`）：客户端未加载区块中的远距离公民不会进入 `ClientLevel.tickingEntities`，因此不会正常执行 tick 来刷新 `xo/yo/zo/…O` 旧坐标；在 Diorama 用 partialTick 插值 `xo→当前坐标` 时会从旧位置偏移。现在对这些客户端未加载区块的公民，在移动包调用 `lerpTo` 前把旧坐标快照为当前位置，使原生雷达标记按每个移动包的实时位置平滑移动，避免静态或滞后显示。
+- 说明：此方案仍受 MineColonies 的 4096 格实体追踪范围限制，不能无限远；客户端未加载区块内的远距离实体不会正常 tick，因此其完整公民外观/皮肤可能需要等实体进入客户端已加载区块后才会初始化（远距离先用实体默认外观显示）；同时所有位于玩家 4096 格内的殖民地公民与访客都会通过原版实体追踪持续同步，超大殖民地会增加一定网络流量。需重启游戏后实测。
+
+### English
+
+- Removed the static green-block overlay from 0.4.7 (deleted the FarCitizens overlay) and switched to real client entities so Diorama's native radar renders distant citizens.
+- Verified MineColonies 1.1.1448 entity registration: citizens, visitors and all raiders (barbarians, pirates, mummies, amazons and their variants) use the same `setTrackingRange(256)`, meaning 256 chunks / 4096 blocks. Raiders have no larger tracking range in code. Vanilla `ChunkMap.TrackedEntity.updatePlayer` then caps every entity by `min(entity tracking range, player render distance * 16)` and requires the entity's chunk to be tracked by the player, so at render distance 12 chunks every 256-chunk entity stops being sent to the client at 12 chunks. MineColonies' forced chunk tickets (centre chunk ticket level 33-2=31, ENTITY_TICKING) keep colonies ticking, explaining why the colony works while far citizens vanish from the map.
+- Added common mixin `CitizenTrackingMixin` (on `net.minecraft.server.level.ChunkMap$TrackedEntity`): only for `AbstractEntityCitizen` (citizens and visitors), skip vanilla's render-distance cap (report the 256-chunk limit, keeping MineColonies' 4096-block tracking range) and the `isChunkTracked` check. Other entities (raiders, players, animals) keep vanilla behaviour. The server still sends position/rotation/entity-data tracking packets for these citizens, and client `ClientLevel.addEntity` keeps them in entity storage even when the corresponding client chunk is not loaded. Diorama's `Radar.collect(level.entitiesForRendering())` therefore includes them with its native icons/style, hover and tooltips, with positions updated at MineColonies' entity update interval (`setUpdateInterval(2)` for citizens), effectively near real-time.
+- Added client mixin `CitizenFarInterpolationMixin` (on `Entity.lerpTo`): distant citizens in client-unloaded chunks are not in `ClientLevel.tickingEntities`, so their normal tick never refreshes previous-position fields (`xo/yo/zo/...O`). Diorama interpolates `xo → current position` with partialTick and would show them offset from stale positions. Before a movement packet's `lerpTo` updates position, the previous position fields are now snapshotted to the current position for those far, client-unloaded citizens, so the native radar marker follows each movement packet smoothly.
+- Limits: this still respects MineColonies' 4096-block entity tracking range and is not unlimited; far client entities in unloaded chunks are not client-ticked, so full citizen appearance/skin may initialize only once they enter client-loaded chunks (far ones initially use default entity appearance); and all colony citizens/visitors within 4096 blocks now continuously sync via vanilla entity tracking, which adds some network traffic in very large colonies. In-game testing after restart is required.
+
 ## 0.4.7 — 2026-12-28
 
 ### 中文
