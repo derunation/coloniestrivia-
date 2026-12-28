@@ -1,5 +1,6 @@
 package com.derunation.coloniestrivia.client.tooltip;
 
+import com.derunation.coloniestrivia.client.BuildPlanner;
 import com.derunation.coloniestrivia.client.MapIcon;
 import com.minecolonies.api.colony.buildings.views.IBuildingView;
 import java.util.List;
@@ -16,6 +17,10 @@ public final class HutTitleTooltip implements IconTooltipProvider {
         }
         IBuildingView building = IconLookup.building(icon);
         if (building == null || building.getBuildingType() == null) {
+            return;
+        }
+        if (BuildPlanner.isRecruitMode()) {
+            lines.add(Component.translatable(building.getBuildingDisplayName()));
             return;
         }
         lines.add(Component.translatable(

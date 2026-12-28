@@ -4,10 +4,8 @@ import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import com.minecolonies.core.entity.ai.workers.guard.AbstractEntityAIGuard;
 import com.minecolonies.core.entity.ai.workers.guard.DruidCombatAI;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -21,14 +19,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(value = DruidCombatAI.class, remap = false)
 public abstract class DruidCombatAIMixin {
-    @Shadow(remap = false)
-    protected Mob user;
-
     @Inject(method = "isAttackableTarget", at = @At("HEAD"), cancellable = true, remap = false)
     private void coloniestrivia$rejectFriendlyDrugTargets(
         LivingEntity entity, CallbackInfoReturnable<Boolean> cir
     ) {
-        if (!(this.user instanceof AbstractEntityCitizen citizen) || entity == null || entity == citizen) {
+        // The user field is declared on the TargetAI superclass. A @Shadow on this subclass
+        // target cannot locate inherited fields, so read it through an accessor on TargetAI.
+        if (!(((TargetAIAccessor) this).coloniestrivia$getUser()
+                instanceof AbstractEntityCitizen citizen)
+            || entity == null || entity == citizen) {
             return;
         }
         if (entity instanceof Player player) {

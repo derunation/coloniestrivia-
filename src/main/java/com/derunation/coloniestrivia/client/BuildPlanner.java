@@ -461,7 +461,11 @@ public final class BuildPlanner {
         return mode == Mode.HIRE || mode == Mode.RECRUIT;
     }
 
-    private static int mainStartX(MapScreen screen) {
+    public static boolean isRecruitMode() {
+        return mode == Mode.RECRUIT;
+    }
+
+    public static int mainStartX(MapScreen screen) {
         MapScreenAccessor accessor = (MapScreenAccessor) (Object) screen;
         int[] tabX = accessor.coloniestrivia$tabX();
         int[] tabWidth = accessor.coloniestrivia$tabWidth();
@@ -474,13 +478,30 @@ public final class BuildPlanner {
         return tabWidth.length > 0 && tabWidth[0] > 0 ? tabWidth[0] : 34;
     }
 
-    private static int mainButtonWidth(MapScreen screen) {
+    /**
+     * Every button in the top-left toolbar (Planning/Defense, the sub-mode bars and Stock) uses
+     * this single width. Previously the main bar, sub-mode bars and Stock each had their own width
+     * calculation, so the buttons shifted when a sub-mode was opened or a different group was
+     * shown. The width is independent of the current mode and of which buttons are unlocked.
+     */
+    public static int topToolbarButtonWidth(MapScreen screen) {
         Font font = Minecraft.getInstance().font;
-        int label = Math.max(
-            font.width(Component.translatable("coloniestrivia.map.plan")),
-            font.width(Component.translatable("coloniestrivia.map.defense"))
-        );
-        return Math.max(mainBaseWidth(screen), label + 8);
+        int label = 0;
+        String[] keys = {
+            "coloniestrivia.map.plan", "coloniestrivia.map.defense", "coloniestrivia.map.stock",
+            "coloniestrivia.planner.exit", "coloniestrivia.planner.upgrade",
+            "coloniestrivia.planner.repair", "coloniestrivia.planner.deploy",
+            "coloniestrivia.planner.recruit", "coloniestrivia.planner.hire",
+            "coloniestrivia.planner.housing"
+        };
+        for (String key : keys) {
+            label = Math.max(label, font.width(Component.translatable(key)));
+        }
+        return Math.max(Math.max(mainBaseWidth(screen), 32), label + 10);
+    }
+
+    private static int mainButtonWidth(MapScreen screen) {
+        return topToolbarButtonWidth(screen);
     }
 
     /**
@@ -517,13 +538,8 @@ public final class BuildPlanner {
     }
 
     private static void layoutBarButtons(MapScreen screen, PlannerButtons buttons) {
-        Font font = Minecraft.getInstance().font;
         List<Button> barButtons = barButtons(buttons, isDefenseSubmode(mode));
-        int maxLabel = 0;
-        for (Button button : barButtons) {
-            maxLabel = Math.max(maxLabel, font.width(button.getMessage()));
-        }
-        int modeWidth = Math.max(32, maxLabel + 10);
+        int modeWidth = topToolbarButtonWidth(screen);
         int x = mainStartX(screen);
         for (Button button : barButtons) {
             button.setPosition(x, 20);
@@ -875,6 +891,10 @@ public final class BuildPlanner {
         int otherCapacity = 0;
         boolean hasAssignmentModule = false;
         for (IAssignmentModuleView module : building.getModuleViews(IAssignmentModuleView.class)) {
+            if (module.getJobEntry() != null
+                && !includesJobInHiringMode(building, module.getJobEntry().getKey())) {
+                continue;
+            }
             int max = module.getMaxInhabitants();
             List<Integer> assigned = module.getAssignedCitizens();
             if (max <= 0 && assigned.isEmpty()) {
@@ -889,6 +909,23 @@ public final class BuildPlanner {
             }
         }
         return hasAssignmentModule && otherCapacity + combinedCapacity > workerIds.size();
+    }
+
+    /**
+     * Stable is treated as having exactly one job per hiring mode: Stablemaster in Hire and
+     * Cavalry in Recruit. Stables are the only military building kept in Hire mode, so this hides
+     * their Cavalry module there; Recruit mirrors it and hides Stablemaster.
+     */
+    public static boolean includesJobInHiringMode(IBuildingView building, ResourceLocation jobKey) {
+        if (jobKey == null) {
+            return false;
+        }
+        if (!isHiringMode() || building == null || !isStable(building)) {
+            return true;
+        }
+        ResourceLocation expected = mode == Mode.RECRUIT
+            ? ModJobs.CAVALRY_ID : ModJobs.STABLEMASTER_ID;
+        return expected.equals(jobKey);
     }
 
     private static boolean hasWorkOrderAt(IColonyView colony, BlockPos pos) {
@@ -2977,6 +3014,9 @@ public final class BuildPlanner {
         for (IAssignmentModuleView module : building.getModuleViews(IAssignmentModuleView.class)) {
             if (module instanceof WorkerBuildingModuleView worker && module.getMaxInhabitants() > 0
                 && !module.isFull() && module.getJobEntry() != null) {
+                if (!includesJobInHiringMode(building, module.getJobEntry().getKey())) {
+                    continue;
+                }
                 if (citizen.isChild()) {
                     if (!(module instanceof PupilBuildingModuleView)) {
                         continue;
@@ -4469,6 +4509,9 @@ public final class BuildPlanner {
         List<HiringOption> options = new ArrayList<>();
         for (IAssignmentModuleView module : building.getModuleViews(IAssignmentModuleView.class)) {
             if (module.getMaxInhabitants() <= 0 || module.isFull() || module.getJobEntry() == null) {
+                continue;
+            }
+            if (!includesJobInHiringMode(building, module.getJobEntry().getKey())) {
                 continue;
             }
             if (ModJobs.PUPIL_ID.equals(module.getJobEntry().getKey())) {

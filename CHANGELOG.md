@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.4.6 — 2026-12-28
+
+### 中文
+
+- 修复进入规划/防卫子模式后顶部按钮无法对齐的问题：规划/防卫主按钮、退出与各子模式按钮、库存/退出按钮现在共用“全局顶部工具栏按钮宽度”（取全部左侧工具栏标签的最大宽度并保留固定内边距），统一从 Diorama 的第一个标签位置起排、统一 2 像素间距；按钮宽度不再随当前模式、解锁状态或按钮所属分组变化。库存按钮排在规划/防卫之后的坐标也使用同一宽度。
+- 雇佣模式下马厩只保留“马厩主管”岗位：Tooltip 不再显示骑兵；可雇佣判定、拖拽目标技能预览和岗位选择都排除骑兵。作为对应规则，征召模式下马厩只保留“骑兵”岗位，排除马厩主管。马厩之外建筑的雇佣岗位列表不变。
+- 雇佣与征召模式的岗位 Tooltip 在职业名与数量之间增加空格，并整行缩进 1 个字符（中文示例 ` 马厩主管 1/1`，英文同样格式）。原先中文无空格、无缩进，英文有职业名/数量空格但无缩进。
+- 征召模式的建筑 Tooltip 统一为：第一行仅为建筑名（不再带“几级”）；随后 ` 卫兵 X/Y`；再按建筑岗位模块顺序列出 ` 数量 职业`，只显示已分配数量大于 0 的卫兵职业（示例中的 A/B/C 是数量占位，实际如 ` 2 骑士`、` 1 弓箭手`）。X 为去重后的已分配卫兵数，Y 为卫兵岗位容量；马厩只统计骑兵岗位；共享雇佣上限的 Combined 模块只计一次容量。无卫兵岗位的军事建筑仍显示 ` 卫兵 0/0` 且不列职业行。
+- 新增“行政 → 住房福利”子研究“就近安置”：描述“钱多事少离家近，总得占一个。”，效果“在有多处同一职业的工作机会时，公民会选择更近的一处”，深度 5，费用 8 个 `structurize:caliper`，前置建筑为 5 级学校。服务端在建筑的自动雇佣 tick 前后对比岗位模块的已分配公民，仅处理该 tick 内新出现的自动雇佣；若同殖民地另一座被设为自动雇佣（MineColonies 的自动雇佣判定：AUTO 始终自动，DEFAULT 仅在殖民地开启自动雇佣设置时自动）、同一职业、有空位且距公民住所严格更近的建筑存在，则把该公民转移到最近的那座建筑。距离以 MineColonies 的公民住所位置为基准（有住宅用住宅；无住宅则按 MineColonies 规则使用酒馆/市政厅位置）；不转移距离相等或更远的情况。仅处理真正拥有该职业的岗位模块（IAssignsJob）；学校儿童（pupil）托管、仓库快递员/矿场采石工模块和住房模块不在范围内。转移失败时会尝试放回原岗位。
+- 修复日志中 `DruidCombatAIMixin` 应用失败的问题：原 Mixin 在 `DruidCombatAI` 上 `@Shadow` 继承自父类 `TargetAI` 的 `user` 字段，导致该 Mixin 在类加载时抛 `InvalidMixinException`，每次构造德鲁伊战斗 AI 都报错。现将读取方式改为在 `TargetAI` 上新增 `TargetAIAccessor`，德鲁伊友军过滤逻辑可正常应用。
+- 关于公民在两地点间反复抽搐移动：本轮仅检查了现有日志和 Pathing Edition、Epic Colonies 的实现。日志没有寻路失败/卡住的直接记录，尚不能确定责任模组，因此暂不修改寻路/移动逻辑，留待后续用更针对性的复现与日志定位。可以确定的只有上述本模组德鲁伊 Mixin 失败日志，已单独修复。
+
+### English
+
+- Fixed top toolbar alignment after entering Planning/Defense sub-modes: the Planning/Defense main buttons, Exit and every sub-mode button, and the Stock/Exit buttons now share one global top-toolbar button width (the widest left-toolbar label plus fixed padding), one start X from Diorama's first tab and one 2 px gap. The width no longer depends on the current mode, unlock state or button group. The Stock button's X coordinate after Planning/Defense uses the same width.
+- In Hire mode the stable now exposes only the Stablemaster job: its tooltip hides Cavalry, and hire-open checks, drag skill previews and the job chooser all exclude Cavalry. Symmetrically, Recruit mode keeps only Cavalry at the stable and hides Stablemaster. Other buildings' Hire job lists are unchanged.
+- Hire/Recruit job tooltips now put a space between job name and counts and indent the whole line by one character (Chinese example ` 马厩主管 1/1`, English uses the same format). Previously the Chinese text had neither space nor indent; English had the name/count space but no indent.
+- Recruit building tooltips are now standardized: the first line is only the building name (no level); then ` 卫兵 X/Y`; then ` count job` lines in the building's hiring-module order, showing only guard professions with an assigned count above zero (A/B/C in the example are count placeholders; real examples are ` 2 骑士` and ` 1 弓箭手`). X is the de-duplicated number of assigned guards and Y is guard capacity; the stable counts only Cavalry, and a shared Combined hiring cap is counted once. Military buildings with no guard profession still show ` 卫兵 0/0` with no profession lines.
+- Added "Nearby Placement" under Administration → Housing Welfare: description "Good pay, light work, close to home—pick at least one.", effect "When the same job is available at several workplaces, citizens choose the closer one", depth 5, cost 8 `structurize:caliper`, requirement level-5 School. On the server, each building's automatic-hiring tick is bracketed to find citizens newly assigned during that tick; if another workplace in the colony is auto-hiring (MineColonies semantics: AUTO always, DEFAULT only when the colony auto-hire setting is enabled), offers the same job, has a free slot and is strictly closer to the citizen's home, the citizen is moved to the nearest such workplace. Distance is measured from MineColonies' citizen home position (their residence, or the tavern/town hall fallback when homeless); equal or farther targets are not chosen. Only modules that own their job (IAssignsJob) participate; school pupil assignment, warehouse courier/quarry modules and living modules are excluded. A failed move attempts to restore the original job.
+- Fixed the log error where `DruidCombatAIMixin` failed to apply: it @Shadow-ed the `user` field inherited from TargetAI on DruidCombatAI, so the mixin threw InvalidMixinException at class load and every druid combat AI construction failed. The field is now read through a new TargetAIAccessor on TargetAI, allowing the druid friendly-target filtering to apply.
+- Regarding citizens twitching back and forth between two places: this round only reviewed the existing logs and the Pathing Edition / Epic Colonies implementations. The logs contain no direct path-failure or stuck records, so the responsible mod cannot be determined; pathing/movement logic is left unchanged for now pending a more targeted reproduction and log capture. The only confirmed related defect found was this mod's own failing druid mixin logged above, which is fixed separately.
+
 ## 0.4.5 — 2026-12-28
 
 ### 中文

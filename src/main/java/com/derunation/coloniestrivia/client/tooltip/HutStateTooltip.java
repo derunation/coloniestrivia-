@@ -46,6 +46,10 @@ public final class HutStateTooltip implements IconTooltipProvider {
         if (building == null || building.getColony() == null) {
             return;
         }
+        if (BuildPlanner.isRecruitMode()) {
+            appendRecruitLines(building, lines);
+            return;
+        }
         if (BuildPlanner.isHiringMode()) {
             appendJobLines(building, lines);
             return;
@@ -115,6 +119,9 @@ public final class HutStateTooltip implements IconTooltipProvider {
             if (job == null) {
                 continue;
             }
+            if (!BuildPlanner.includesJobInHiringMode(building, job.getKey())) {
+                continue;
+            }
             int max = module.getMaxInhabitants();
             List<Integer> assigned = module.getAssignedCitizens();
             if (max <= 0 && assigned.isEmpty()) {
@@ -134,6 +141,53 @@ public final class HutStateTooltip implements IconTooltipProvider {
                 Component.translatable(entry.getValue().getTranslationKey()),
                 assigned,
                 max
+            ));
+        }
+    }
+
+    /**
+     * Recruit tooltip: one guard total line and one line per guard profession that has at least
+     * one assigned guard, in the order the building exposes its hiring modules. Stablemaster is
+     * not a guard profession, so stables only contribute Cavalry here.
+     */
+    private static void appendRecruitLines(IBuildingView building, List<Component> lines) {
+        Map<ResourceLocation, JobEntry> jobs = new LinkedHashMap<>();
+        Map<ResourceLocation, List<Integer>> assignedByJob = new LinkedHashMap<>();
+        Set<Integer> guardIds = new LinkedHashSet<>();
+        int combinedCapacity = 0;
+        int otherCapacity = 0;
+        for (IAssignmentModuleView module : building.getModuleViews(IAssignmentModuleView.class)) {
+            JobEntry job = module.getJobEntry();
+            if (job == null || !BuildPlanner.isGuardJobKey(job.getKey())) {
+                continue;
+            }
+            ResourceLocation key = job.getKey();
+            int max = module.getMaxInhabitants();
+            List<Integer> assigned = module.getAssignedCitizens();
+            jobs.putIfAbsent(key, job);
+            assignedByJob.computeIfAbsent(key, ignored -> new ArrayList<>()).addAll(assigned);
+            guardIds.addAll(assigned);
+            if (module instanceof CombinedHiringLimitModuleView) {
+                // Combined guard views repeat the same shared hiring cap.
+                combinedCapacity = Math.max(combinedCapacity, max);
+            } else {
+                otherCapacity += max;
+            }
+        }
+        lines.add(Component.translatable(
+            "coloniestrivia.tooltip.recruit.guards", guardIds.size(), otherCapacity + combinedCapacity
+        ));
+        for (Map.Entry<ResourceLocation, JobEntry> entry : jobs.entrySet()) {
+            int assigned = new LinkedHashSet<>(
+                assignedByJob.getOrDefault(entry.getKey(), List.of())
+            ).size();
+            if (assigned <= 0) {
+                continue;
+            }
+            lines.add(Component.translatable(
+                "coloniestrivia.tooltip.recruit.role",
+                assigned,
+                Component.translatable(entry.getValue().getTranslationKey())
             ));
         }
     }

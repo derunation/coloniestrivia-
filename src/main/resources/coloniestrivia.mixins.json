@@ -4,13 +4,16 @@
   "package": "com.derunation.coloniestrivia.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "AbstractBuildingNearbyPlacementMixin",
     "AbstractBuildingServerMessageMixin",
     "DruidCombatAIMixin",
     "FarmFieldPlotResizeMessageMixin",
     "GuardCommandMixin",
     "GuardPatrolAccessor",
     "GuardWorkerAccessor",
-    "OpenInventoryMessageMixin"
+    "OpenInventoryMessageMixin",
+    "TargetAIAccessor",
+    "WorkerBuildingModuleAccessor"
   ],
   "client": [
     "BOWindowOpenMixin",

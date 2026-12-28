@@ -202,12 +202,9 @@ public final class StockView {
     }
 
     private static int[] buttonMetrics(MapScreen screen) {
-        MapScreenAccessor accessor = (MapScreenAccessor) (Object) screen;
-        int[] tabX = accessor.coloniestrivia$tabX();
-        int[] tabWidth = accessor.coloniestrivia$tabWidth();
-        int startX = tabWidth.length > 0 && tabWidth[0] > 0 ? tabX[0] : 2;
-        int width = tabWidth.length > 0 && tabWidth[0] > 0 ? tabWidth[0] : 34;
-        return new int[]{startX, width};
+        return new int[]{
+            BuildPlanner.mainStartX(screen), BuildPlanner.topToolbarButtonWidth(screen)
+        };
     }
 
     private static void layoutButtons(MapScreen screen, Buttons buttons) {

@@ -1,0 +1,27 @@
+{
+  "branch": "coloniestrivia:administration",
+  "parentResearch": "coloniestrivia:administration/housing_welfare",
+  "name": "coloniestrivia.research.administration.nearby_placement.name",
+  "subtitle": "coloniestrivia.research.administration.nearby_placement.subtitle",
+  "researchLevel": 5,
+  "sortOrder": 15,
+  "costs": [
+    {
+      "item": "structurize:caliper",
+      "count": 8
+    }
+  ],
+  "requirements": [
+    {
+      "type": "minecolonies:single-building",
+      "building": "minecolonies:school",
+      "level": 5
+    }
+  ],
+  "effects": [
+    {
+      "id": "coloniestrivia:effects/nearby_placement",
+      "level": 1
+    }
+  ]
+}
