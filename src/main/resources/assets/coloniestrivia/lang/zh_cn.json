@@ -209,7 +209,7 @@
   "coloniestrivia.logistics.picker.title": "选择%s装备",
   "coloniestrivia.logistics.back": "返回",
   "coloniestrivia.logistics.search": "搜索名称或 ID…",
-  "coloniestrivia.logistics.hint": "点击槽位选择装备；指定装备按各建筑的实际等级上限生效。",
+  "coloniestrivia.logistics.hint": "点击槽位选择装备；指定装备仅按 ID 匹配，超出各建筑等级上限时该部位回退原版自动规则。",
   "coloniestrivia.logistics.help": "后勤：在左侧按建筑类型和职业配置装备；不选建筑，Esc 返回防卫栏。",
   "coloniestrivia.logistics.no_items": "没有匹配的物品",
   "coloniestrivia.logistics.prev": "上一页",

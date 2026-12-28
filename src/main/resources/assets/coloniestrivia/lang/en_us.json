@@ -209,7 +209,7 @@
   "coloniestrivia.logistics.picker.title": "Choose %s equipment",
   "coloniestrivia.logistics.back": "Back",
   "coloniestrivia.logistics.search": "Search name or ID...",
-  "coloniestrivia.logistics.hint": "Click a slot to choose an item; exact items obey each building's level upper bound.",
+  "coloniestrivia.logistics.hint": "Click a slot to choose an item; exact items match by ID and fall back to Auto where a building's level upper bound is exceeded.",
   "coloniestrivia.logistics.help": "Logistics: configure equipment by building type and job on the left; no hut selection, Esc returns to Defense.",
   "coloniestrivia.logistics.no_items": "No matching items",
   "coloniestrivia.logistics.prev": "Previous",

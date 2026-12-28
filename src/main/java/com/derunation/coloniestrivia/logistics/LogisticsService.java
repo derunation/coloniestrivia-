@@ -563,7 +563,7 @@ public final class LogisticsService {
             inventorySlot = findItemSlot(worker, item);
         }
         if (inventorySlot < 0) {
-            requestExact(worker, building, item);
+            requestExact(worker, building, item, false);
             return;
         }
         if (!inventory.getArmorInSlot(slot).isEmpty()) {
@@ -591,7 +591,7 @@ public final class LogisticsService {
             CitizenItemUtils.setHeldItem(worker, InteractionHand.MAIN_HAND, inventorySlot);
             return;
         }
-        requestExact(worker, building, item);
+        requestExact(worker, building, item, true);
     }
 
     private static void applyOffhand(
@@ -610,7 +610,7 @@ public final class LogisticsService {
             CitizenItemUtils.setHeldItem(worker, InteractionHand.OFF_HAND, inventorySlot);
             return;
         }
-        requestExact(worker, building, item);
+        requestExact(worker, building, item, false);
     }
 
     private static int findItemSlot(AbstractEntityCitizen worker, Item item) {
@@ -634,7 +634,7 @@ public final class LogisticsService {
     }
 
     private static void requestExact(
-        AbstractEntityCitizen worker, AbstractBuildingGuards building, Item item
+        AbstractEntityCitizen worker, AbstractBuildingGuards building, Item item, boolean sync
     ) {
         ICitizenData citizen = worker.getCitizenData();
         if (citizen == null) {
@@ -649,7 +649,14 @@ public final class LogisticsService {
                 request -> request.getRequest().getStack().getItem() == item);
         if (open.isEmpty() && completed.isEmpty()) {
             Stack request = new Stack(new ItemStack(item), false, false, ItemStackUtils.EMPTY, 1, 1);
-            citizen.createRequestAsync(request);
+            // Weapons use the same synchronous channel as vanilla tool requests so the guard
+            // picks them up; armor/shields stay asynchronous and are equipped from the hut stock
+            // on the next equipment pass.
+            if (sync) {
+                citizen.createRequest(request);
+            } else {
+                citizen.createRequestAsync(request);
+            }
         }
     }
 
