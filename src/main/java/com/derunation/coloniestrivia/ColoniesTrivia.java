@@ -3,6 +3,7 @@ package com.derunation.coloniestrivia;
 import com.derunation.coloniestrivia.client.ClientBootstrap;
 import com.derunation.coloniestrivia.formation.FormationService;
 import com.derunation.coloniestrivia.guard.GuardCommandService;
+import com.derunation.coloniestrivia.logistics.LogisticsService;
 import com.derunation.coloniestrivia.network.RemoteBuildingRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteBuildingResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteChunkTicketMessage;
@@ -17,6 +18,8 @@ import com.derunation.coloniestrivia.network.RemoteGuardOrderMessage;
 import com.derunation.coloniestrivia.network.RemoteGuardPatrolMessage;
 import com.derunation.coloniestrivia.network.RemoteGuardDefenseLineMessage;
 import com.derunation.coloniestrivia.network.RemoteGuardFollowMessage;
+import com.derunation.coloniestrivia.network.RemoteLogisticsRequestMessage;
+import com.derunation.coloniestrivia.network.RemoteLogisticsStateMessage;
 import com.derunation.coloniestrivia.network.RemoteDeployStateRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteDeployStateResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteRepairStatusRequestMessage;
@@ -36,6 +39,7 @@ import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.slf4j.Logger;
@@ -55,13 +59,16 @@ public final class ColoniesTrivia {
             GuardCommandService.clearAll();
             FormationService.reset();
             StockScanService.clearAll();
+            LogisticsService.clear();
         });
+        NeoForge.EVENT_BUS.addListener(ServerStartedEvent.class, event ->
+            LogisticsService.load(event.getServer()));
         NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event ->
             StockScanService.tick(event.getServer()));
         if (FMLEnvironment.dist.isClient()) {
             ClientBootstrap.init(container);
         }
-        LOGGER.info("Colonies Trivia 0.4.9 loaded: common server logic and client map UI are initialized by side.");
+        LOGGER.info("Colonies Trivia 0.5.0 loaded: common server logic and client map UI are initialized by side.");
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
@@ -91,5 +98,7 @@ public final class ColoniesTrivia {
         RemoteFormationStateMessage.TYPE.register(registrar);
         RemoteStockRequestMessage.TYPE.register(registrar);
         RemoteStockResponseMessage.TYPE.register(registrar);
+        RemoteLogisticsRequestMessage.TYPE.register(registrar);
+        RemoteLogisticsStateMessage.TYPE.register(registrar);
     }
 }

@@ -1,0 +1,8 @@
+{
+	"replace":false,
+	"regexes": [
+		".*_xiphos",
+		".*_spatha",
+		".*_celtic_sword"
+	]
+}

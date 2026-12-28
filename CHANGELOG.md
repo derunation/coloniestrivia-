@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.5.0 — 2026-12-29
+
+### 中文
+
+- 防卫模式新增“后勤”子模式，暂时与“战争艺术”一起解锁。后勤模式不选中建筑、不显示右侧建筑列表，只按“建筑类型 + 职业”配置默认装备；配置按殖民地保存，地图左侧面板直接编辑，选择后立即同步到服务端。
+- 支持四类设施及实际岗位：卫兵塔（骑士/弓箭手/神射手/首领侍卫）、军营塔（骑士/弓箭手/德鲁伊/神射手/首领侍卫）、门房（骑士/弓箭手）、马厩（骑兵）。槽位包含头盔、胸甲、护腿、靴子、主手与副手；德鲁伊没有常规武器槽，首领侍卫与远程职业不显示副手盾牌槽。
+- 每个槽位支持“自动（原版）”“指定物品”“留空（不请求）”。指定装备只按物品 ID 匹配（忽略耐久与组件），使用精确物品请求通道；未指定部位继续原版请求。取消指定或改为留空时，会取消旧的后勤物品请求及原版同类 Tools 请求，避免重复囤积。
+- 指定装备保留原版等级上限、取消下限：5 级卫兵塔可以指定 1 级护甲；护甲上限按建筑等效等级（门房等级 1/2/3 分别等效 1/3/5），武器上限按建筑 `getMaxEquipmentLevel()`；首领侍卫没有副手，盾牌仍要求“盾牌使用”研究。物品列表与校验按职业限制。
+- Epic Fight / Epic Knights 兼容：后勤武器列表按职业与单双手过滤，骑士只列单手武器，首领侍卫只列 Epic Knights 标记为双手的武器，弓箭手/神射手/骑兵仍分别只列弓/弩/长枪；并新增精确武器战斗识别 Mixin，首领侍卫用双手非斧类武器也能正常攻击。界面显示 Epic Knights 武器的“单手/双手”标记。
+- 修复模组护甲等级缓存不刷新：`Compatibility.getItemLevel` 对 `ArmorItem` 改为实时读取当前物品属性，解决 Property Modifier / Antique Legacy 配置修改后物品属性达到 5 级而 MineColonies 仍按启动缓存旧等级识别的问题。
+- 修复首领侍卫与盾牌的原版不一致：从首领侍卫的装备档位列表移除副手盾牌，不再请求或装备盾牌。
+- 修复 Epic Knights / Antique Legacy 数据包无法改武器类别：Epic Fight 会优先读取 `data/<namespace>/capabilities/weapons/<item>.json` 直接能力文件，`item_keyword` 正则只对没有直接文件的物品生效。已在数据包 `Epic_Knights_Antique_Weapon_Tweak` 中为受影响的 10 把 Antique Legacy 武器生成直接覆盖文件：`iron_xiphos`、`iron_spatha`、`iron_early_spatha`、`iron_celtic_sword` → `epicfight:longsword`；`iron_rhomphaia` → `epicfight:greatsword`；`iron_doru`/`iron_retiarius`/`iron_sarissa` → `epicfight:spear`；`iron_eagle_standard`/`iron_weathered_eagle_standard` → `epicfight:axe`。原 `item_keyword` 文件保留。需重新进世界/重启游戏使数据包与装备属性重新加载。
+
+### English
+
+- Added a Logistics sub-mode under Defense, temporarily unlocked with The Art of War. It does not select huts or show the right-hand hut list; equipment defaults are configured by building type + job and saved per colony, edited in the map's left panel with immediate server sync.
+- Covered Guard Tower (Knight/Archer/Marksman/Huscarl), Barracks Tower (Knight/Archer/Druid/Marksman/Huscarl), Gatehouse (Knight/Archer) and Stable (Cavalry). Slots are helmet, chestplate, leggings, boots, main hand and off hand; Druids have no regular weapon slot, and Huscarls/ranged jobs do not show an offhand shield slot.
+- Each slot supports Auto (vanilla), Exact item and Empty (do not request). Exact items match only the item ID (ignoring damage/components) and use a precise item request channel; untouched slots keep vanilla requests. Changing or clearing a rule cancels the old logistics item request and vanilla Tool requests for that slot.
+- Exact items keep vanilla upper level limits but no longer have vanilla lower limits (a level-5 Guard Tower can use level-1 armor). Armor limits follow building level equivalent (Gatehouse 1/2/3 → 1/3/5); weapon limits use `getMaxEquipmentLevel()`. Huscarls never get an offhand shield; shields still require Shield Usage research.
+- Epic Fight / Epic Knights compatibility: the item list filters by job and handedness — Knights list only one-handed weapons and Huscarls only Epic Knights weapons marked two-handed; Archer/Marksman/Cavalry still list bow/crossbow/spear. A combat mixin lets Huscarls attack with configured two-handed non-axe weapons, and the UI shows One-handed/Two-handed tags.
+- Fixed stale modded armor tiers: `Compatibility.getItemLevel` now computes `ArmorItem` levels live from current item attributes, so configs that raise armor/toughness to level 5 are recognized even when the startup cache disagrees.
+- Fixed the vanilla Huscarl/shield inconsistency by removing the offhand shield entry from Huscarl gear tiers.
+- Fixed Epic Fight weapon-category data packs being ignored: Epic Fight prefers direct `data/<namespace>/capabilities/weapons/<item>.json` files, while `item_keyword` regexes only apply to items without a direct file. Added direct overrides to the `Epic_Knights_Antique_Weapon_Tweak` data pack for all 10 affected Antique Legacy weapons (`iron_xiphos`/`iron_spatha`/`iron_early_spatha`/`iron_celtic_sword` → `epicfight:longsword`; `iron_rhomphaia` → greatsword; `iron_doru`/`iron_retiarius`/`iron_sarissa` → spear; `iron_eagle_standard`/`iron_weathered_eagle_standard` → axe). Existing keyword files are kept. Re-enter the world/restart to reload the data pack and item attributes.
+
 ## 0.4.9 — 2026-12-29
 
 ### 中文
