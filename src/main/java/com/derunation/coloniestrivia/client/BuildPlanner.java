@@ -115,6 +115,7 @@ public final class BuildPlanner {
         UPGRADE,
         REPAIR,
         DEPLOY,
+        RECRUIT,
         HIRE,
         HOUSING
     }
@@ -203,6 +204,7 @@ public final class BuildPlanner {
 
     private static Mode mode;
     private static Mode lastPlanningMode = Mode.UPGRADE;
+    private static boolean deployGuardSelection;
     private static MapScreen owner;
     private static final Map<MarkerKey, MapIcon> selected = new LinkedHashMap<>();
     private static MarkerKey focused;
@@ -399,6 +401,8 @@ public final class BuildPlanner {
         private final Button deploy;
         private final Button hire;
         private final Button housing;
+        private final Button defense;
+        private final Button recruit;
 
         private PlannerButtons(MapScreen screen) {
             this.screen = new WeakReference<>(screen);
@@ -416,6 +420,10 @@ public final class BuildPlanner {
             }).size(32, 16).build();
             this.housing = Button.builder(Component.translatable("coloniestrivia.planner.housing"), button -> {
             }).size(32, 16).build();
+            this.defense = Button.builder(Component.translatable("coloniestrivia.map.defense"), button -> {
+            }).size(32, 16).build();
+            this.recruit = Button.builder(Component.translatable("coloniestrivia.planner.recruit"), button -> {
+            }).size(32, 16).build();
         }
     }
 
@@ -430,12 +438,13 @@ public final class BuildPlanner {
         return BUTTONS.computeIfAbsent(screen, PlannerButtons::new);
     }
 
-    private static List<Button> plannerBarButtons(PlannerButtons buttons) {
+    private static List<Button> barButtons(PlannerButtons buttons, boolean defenseGroup) {
         List<Button> result = new ArrayList<>();
         result.add(buttons.exit);
-        for (Mode candidate : new Mode[]{
-            Mode.UPGRADE, Mode.REPAIR, Mode.DEPLOY, Mode.HIRE, Mode.HOUSING
-        }) {
+        Mode[] modes = defenseGroup
+            ? new Mode[]{Mode.DEPLOY, Mode.RECRUIT}
+            : new Mode[]{Mode.UPGRADE, Mode.REPAIR, Mode.HIRE, Mode.HOUSING};
+        for (Mode candidate : modes) {
             if (isModeUnlocked(candidate)) {
                 result.add(modeButton(buttons, candidate));
             }
@@ -443,28 +452,92 @@ public final class BuildPlanner {
         return result;
     }
 
-    private static void layoutButtons(MapScreen screen, PlannerButtons buttons) {
+    private static boolean isDefenseSubmode(Mode candidate) {
+        return candidate == Mode.DEPLOY || candidate == Mode.RECRUIT;
+    }
+
+    /** Hire and Recruit share the citizen-list and hiring UI; only the map building filter differs. */
+    public static boolean isHiringMode() {
+        return mode == Mode.HIRE || mode == Mode.RECRUIT;
+    }
+
+    private static int mainStartX(MapScreen screen) {
         MapScreenAccessor accessor = (MapScreenAccessor) (Object) screen;
         int[] tabX = accessor.coloniestrivia$tabX();
         int[] tabWidth = accessor.coloniestrivia$tabWidth();
-        int startX = tabWidth.length > 0 && tabWidth[0] > 0 ? tabX[0] : 2;
-        int planWidth = tabWidth.length > 0 && tabWidth[0] > 0 ? tabWidth[0] : 34;
-        buttons.planning.setPosition(startX, 20);
-        buttons.planning.setWidth(planWidth);
-        buttons.planning.setHeight(16);
+        return tabWidth.length > 0 && tabWidth[0] > 0 ? tabX[0] : 2;
+    }
+
+    private static int mainBaseWidth(MapScreen screen) {
+        MapScreenAccessor accessor = (MapScreenAccessor) (Object) screen;
+        int[] tabWidth = accessor.coloniestrivia$tabWidth();
+        return tabWidth.length > 0 && tabWidth[0] > 0 ? tabWidth[0] : 34;
+    }
+
+    private static int mainButtonWidth(MapScreen screen) {
         Font font = Minecraft.getInstance().font;
-        List<Button> barButtons = plannerBarButtons(buttons);
+        int label = Math.max(
+            font.width(Component.translatable("coloniestrivia.map.plan")),
+            font.width(Component.translatable("coloniestrivia.map.defense"))
+        );
+        return Math.max(mainBaseWidth(screen), label + 8);
+    }
+
+    /**
+     * X coordinate just after the Planning/Defense main-mode buttons when they are shown. The
+     * Stock view uses this so the main toolbar reads Plan, Defense, Stock from left to right.
+     */
+    public static int mainToolbarRightEdge(MapScreen screen) {
+        int x = mainStartX(screen);
+        if (!isSandTableUnlocked() || isDioramaDrawingMode(screen) || StockView.isActive()) {
+            return x;
+        }
+        int width = mainButtonWidth(screen);
+        if (isPlanningUnlocked()) {
+            x += width + 2;
+        }
+        if (isDefenseUnlocked()) {
+            x += width + 2;
+        }
+        return x;
+    }
+
+    private static void layoutMainButtons(MapScreen screen, PlannerButtons buttons) {
+        int width = mainButtonWidth(screen);
+        int x = mainStartX(screen);
+        buttons.planning.setPosition(x, 20);
+        buttons.planning.setWidth(width);
+        buttons.planning.setHeight(16);
+        if (isPlanningUnlocked()) {
+            x += width + 2;
+        }
+        buttons.defense.setPosition(x, 20);
+        buttons.defense.setWidth(width);
+        buttons.defense.setHeight(16);
+    }
+
+    private static void layoutBarButtons(MapScreen screen, PlannerButtons buttons) {
+        Font font = Minecraft.getInstance().font;
+        List<Button> barButtons = barButtons(buttons, isDefenseSubmode(mode));
         int maxLabel = 0;
         for (Button button : barButtons) {
             maxLabel = Math.max(maxLabel, font.width(button.getMessage()));
         }
         int modeWidth = Math.max(32, maxLabel + 10);
-        int x = startX;
+        int x = mainStartX(screen);
         for (Button button : barButtons) {
             button.setPosition(x, 20);
             button.setWidth(modeWidth);
             button.setHeight(16);
             x += modeWidth + 2;
+        }
+    }
+
+    private static void layoutButtons(MapScreen screen, PlannerButtons buttons) {
+        if (isActive()) {
+            layoutBarButtons(screen, buttons);
+        } else {
+            layoutMainButtons(screen, buttons);
         }
     }
 
@@ -475,12 +548,13 @@ public final class BuildPlanner {
         PlannerButtons buttons = buttons(screen);
         layoutButtons(screen, buttons);
         if (!isActive()) {
-            if (isDioramaDrawingMode(screen) || !isPlanningUnlocked()) {
+            if (isDioramaDrawingMode(screen) || StockView.isActive()) {
                 return false;
             }
-            return buttons.planning.isMouseOver(mouseX, mouseY);
+            return (isPlanningUnlocked() && buttons.planning.isMouseOver(mouseX, mouseY))
+                || (isDefenseUnlocked() && buttons.defense.isMouseOver(mouseX, mouseY));
         }
-        for (Button button : plannerBarButtons(buttons)) {
+        for (Button button : barButtons(buttons, isDefenseSubmode(mode))) {
             if (button.isMouseOver(mouseX, mouseY)) {
                 return true;
             }
@@ -523,8 +597,7 @@ public final class BuildPlanner {
     }
 
     public static boolean isActive() {
-        return mode != null && owner != null && isSandTableUnlocked() && isPlanningUnlocked()
-            && isModeUnlocked(mode);
+        return mode != null && owner != null && isSandTableUnlocked() && isModeUnlocked(mode);
     }
 
     public static Mode hiddenScopeMode() {
@@ -577,9 +650,14 @@ public final class BuildPlanner {
             && ResearchAccess.isUnlockedInAnyManagedColony(ResearchAccess.REPAIR_ORDERS);
     }
 
-    public static boolean isDeployCommandUnlocked() {
-        return isPlanningUnlocked()
+    /** The Art of War research (now under Messenger) unlocks Defense and its Deploy submode. */
+    public static boolean isDefenseUnlocked() {
+        return isSandTableUnlocked()
             && ResearchAccess.isUnlockedInAnyManagedColony(ResearchAccess.ART_OF_WAR);
+    }
+
+    public static boolean isDeployCommandUnlocked() {
+        return isDefenseUnlocked();
     }
 
     public static boolean isHireCommandUnlocked() {
@@ -598,12 +676,12 @@ public final class BuildPlanner {
     }
 
     public static boolean isFormationTrainingUnlocked() {
-        return isPlanningUnlocked()
+        return isDefenseUnlocked()
             && ResearchAccess.isUnlockedInAnyManagedColony(ResearchAccess.FORMATION_TRAINING);
     }
 
     public static boolean isBattlefieldCommandUnlocked() {
-        return isPlanningUnlocked()
+        return isDefenseUnlocked()
             && ResearchAccess.isUnlockedInAnyManagedColony(ResearchAccess.BATTLEFIELD_COMMAND);
     }
 
@@ -621,6 +699,7 @@ public final class BuildPlanner {
             case UPGRADE -> isPlanningUnlocked();
             case REPAIR -> isRepairOrdersUnlocked();
             case DEPLOY -> isDeployCommandUnlocked();
+            case RECRUIT -> isDefenseUnlocked();
             case HIRE -> isHireCommandUnlocked();
             case HOUSING -> isHousingCommandUnlocked();
         };
@@ -658,11 +737,35 @@ public final class BuildPlanner {
         return key != null && GUARD_JOBS.contains(key);
     }
 
-    private static boolean isHiddenEntitySelectionActive() {
-        return mode == Mode.DEPLOY && isBattlefieldCommandUnlocked()
-            && owner != null && owner.view() != null
-            && MapIconFilters.effectiveIconMode(owner.view().layer()) == MapIconFilters.IconMode.HIDDEN
-            && MapIconFilters.showCitizens(owner.view().layer());
+    /** Deploy: right-drag selects guards (and their guard buildings) instead of building icons. */
+    public static boolean isDeployGuardSelection() {
+        return mode == Mode.DEPLOY && deployGuardSelection && isBattlefieldCommandUnlocked();
+    }
+
+    public static Component deploySelectionLabel() {
+        return Component.translatable(isDeployGuardSelection()
+            ? "coloniestrivia.deploy.selection.guards"
+            : "coloniestrivia.deploy.selection.building");
+    }
+
+    public static void toggleDeploySelection() {
+        if (!isDeployMode()) {
+            return;
+        }
+        if (!isBattlefieldCommandUnlocked()) {
+            ResearchAccess.showBattlefieldCommandNotice();
+            return;
+        }
+        deployGuardSelection = !deployGuardSelection;
+        if (formationDetailId < 0) {
+            boolean previousSuppress = suppressFormationSelectionSync;
+            suppressFormationSelectionSync = true;
+            try {
+                clearSelectedBuildingsByUser();
+            } finally {
+                suppressFormationSelectionSync = previousSuppress;
+            }
+        }
     }
 
     /**
@@ -680,7 +783,10 @@ public final class BuildPlanner {
         IBuildingView building = marker.kind() == MapIcon.Kind.HUT ? IconLookup.building(marker) : null;
         return switch (mode) {
             case DEPLOY -> marker.kind() == MapIcon.Kind.HUT && isGuardStaffed(building);
-            case HIRE -> marker.kind() == MapIcon.Kind.HUT && isHiringOpen(building);
+            case HIRE -> marker.kind() == MapIcon.Kind.HUT && isHiringOpen(building)
+                && (!isMilitaryBuilding(building) || isStable(building));
+            case RECRUIT -> marker.kind() == MapIcon.Kind.HUT && isHiringOpen(building)
+                && isMilitaryBuilding(building);
             case HOUSING -> marker.kind() == MapIcon.Kind.HUT && building instanceof LivingBuildingView;
             case UPGRADE -> switch (marker.kind()) {
                 case HUT -> canUpgrade(building);
@@ -704,7 +810,7 @@ public final class BuildPlanner {
         if (!isMarkerVisible(marker)) {
             return false;
         }
-        if (mode != Mode.HIRE) {
+        if (!isHiringMode()) {
             return true;
         }
         if (hiringRedirect != null) {
@@ -738,6 +844,21 @@ public final class BuildPlanner {
             }
         }
         return false;
+    }
+
+    private static boolean isStable(IBuildingView building) {
+        return building != null && building.getBuildingType() == ModBuildings.stable.get();
+    }
+
+    private static boolean isMilitaryBuilding(IBuildingView building) {
+        if (building == null) {
+            return false;
+        }
+        var type = building.getBuildingType();
+        return type == ModBuildings.archery.get() || type == ModBuildings.barracks.get()
+            || type == ModBuildings.barracksTower.get() || type == ModBuildings.combatAcademy.get()
+            || type == ModBuildings.guardTower.get() || type == ModBuildings.gateHouse.get()
+            || type == ModBuildings.stable.get();
     }
 
     /**
@@ -949,11 +1070,26 @@ public final class BuildPlanner {
         if (!isSandTableUnlocked() || !isPlanningUnlocked()) {
             return;
         }
-        Mode desired = lastPlanningMode == null ? Mode.UPGRADE : lastPlanningMode;
-        mode = isModeUnlocked(desired) ? desired : Mode.UPGRADE;
-        if (!isModeUnlocked(mode)) {
+        Mode desired = lastPlanningMode == null || isDefenseSubmode(lastPlanningMode)
+            ? Mode.UPGRADE : lastPlanningMode;
+        if (!isModeUnlocked(desired)) {
+            desired = Mode.UPGRADE;
+        }
+        if (!isModeUnlocked(desired)) {
             return;
         }
+        beginMode(screen, desired);
+    }
+
+    private static void enterDefense(MapScreen screen) {
+        if (!isSandTableUnlocked() || !isDefenseUnlocked() || !isModeUnlocked(Mode.DEPLOY)) {
+            return;
+        }
+        beginMode(screen, Mode.DEPLOY);
+    }
+
+    private static void beginMode(MapScreen screen, Mode newMode) {
+        mode = newMode;
         owner = screen;
         clearSelection();
         draggingScrollbar = false;
@@ -963,6 +1099,7 @@ public final class BuildPlanner {
         hoveredBuilder = -1;
         upgradeTarget = 1;
         deployOrderMode = DeployOrderMode.MOVE;
+        deployGuardSelection = false;
         builderMenuCollapsed = false;
         capturedPress = false;
         HutPicker.close();
@@ -987,6 +1124,7 @@ public final class BuildPlanner {
         draggingSelection = false;
         draggingUpgradeSlider = false;
         capturedPress = false;
+        deployGuardSelection = false;
         if (newMode == Mode.UPGRADE || newMode == Mode.REPAIR) {
             MapIcons.requestDecorationsRefresh();
         }
@@ -1003,10 +1141,13 @@ public final class BuildPlanner {
 
     private static void exit() {
         if (mode != null) {
-            lastPlanningMode = mode;
+            if (!isDefenseSubmode(mode)) {
+                lastPlanningMode = mode;
+            }
         }
         mode = null;
         owner = null;
+        deployGuardSelection = false;
         clearSelection();
         draggingScrollbar = false;
         draggingSelection = false;
@@ -1202,7 +1343,7 @@ public final class BuildPlanner {
             for (ICitizenDataView citizen : colony.getCitizens().values()) {
                 IJobView job = citizen.getJobView();
                 ResourceLocation jobKey = job == null || job.getEntry() == null ? null : job.getEntry().getKey();
-                if (mode == Mode.HIRE) {
+                if (isHiringMode()) {
                     if (citizen.isChild()) {
                         if (ModJobs.PUPIL_ID.equals(jobKey)) {
                             continue;
@@ -1269,7 +1410,7 @@ public final class BuildPlanner {
                 }
             }
         }
-        if (mode == Mode.UPGRADE || mode == Mode.REPAIR || mode == Mode.HIRE || mode == Mode.HOUSING) {
+        if (mode == Mode.UPGRADE || mode == Mode.REPAIR || isHiringMode() || mode == Mode.HOUSING) {
             result.sort(Comparator.comparingInt(BuilderChoice::sortRank)
                 .thenComparing(choice -> choice.name().getString(), String.CASE_INSENSITIVE_ORDER)
                 .thenComparingInt(BuilderChoice::colonyId)
@@ -1323,10 +1464,6 @@ public final class BuildPlanner {
     }
 
     private static List<BuilderChoice> deployGuardChoices() {
-        if (!MapIconFilters.showCitizens(owner == null || owner.view() == null
-            ? Integer.MIN_VALUE : owner.view().layer())) {
-            return List.of();
-        }
         Map<String, BuilderChoice> result = new LinkedHashMap<>();
         for (MapIcon marker : selected.values()) {
             if (marker.kind() != MapIcon.Kind.HUT) {
@@ -1382,16 +1519,12 @@ public final class BuildPlanner {
     }
 
     private static boolean leftMenuVisible() {
-        if (!isActive() || owner == null || owner.view() == null) {
-            return false;
-        }
-        return mode != Mode.DEPLOY || formationMenuActive() || !isFormationTrainingUnlocked()
-            || MapIconFilters.showCitizens(owner.view().layer());
+        return isActive() && owner != null && owner.view() != null;
     }
 
     private static Component leftMenuTitle() {
         return switch (mode) {
-            case HIRE -> Component.translatable("coloniestrivia.planner.left.unemployed");
+            case HIRE, RECRUIT -> Component.translatable("coloniestrivia.planner.left.unemployed");
             case HOUSING -> Component.translatable("coloniestrivia.planner.left.homeless");
             case DEPLOY -> Component.translatable("coloniestrivia.planner.left.guards");
             default -> Component.translatable("coloniestrivia.planner.builders");
@@ -1400,7 +1533,7 @@ public final class BuildPlanner {
 
     private static Component leftMenuEmpty() {
         return switch (mode) {
-            case HIRE -> Component.translatable("coloniestrivia.planner.left.unemployed.empty");
+            case HIRE, RECRUIT -> Component.translatable("coloniestrivia.planner.left.unemployed.empty");
             case HOUSING -> Component.translatable("coloniestrivia.planner.left.homeless.empty");
             case DEPLOY -> Component.translatable("coloniestrivia.planner.left.guards.empty");
             default -> Component.translatable("coloniestrivia.planner.builders.empty");
@@ -2774,7 +2907,7 @@ public final class BuildPlanner {
     ) {
         Font font = Minecraft.getInstance().font;
         List<DragLine> lines = new ArrayList<>();
-        if (mode == Mode.HIRE) {
+        if (isHiringMode()) {
             lines.addAll(hiringDragAttributeLines(screen, pressedLeftEntry, mouseX, mouseY));
         }
         if (lines.isEmpty() && (mode == Mode.UPGRADE || mode == Mode.REPAIR)) {
@@ -2858,10 +2991,24 @@ public final class BuildPlanner {
             return List.of();
         }
         WorkerBuildingModuleView chosen = modules.get(0);
-        for (WorkerBuildingModuleView module : modules) {
-            if (module.canAssign(citizen)) {
-                chosen = module;
-                break;
+        boolean preferredChosen = false;
+        if (isStable(building)) {
+            ResourceLocation preferredJob = mode == Mode.RECRUIT
+                ? ModJobs.CAVALRY_ID : ModJobs.STABLEMASTER_ID;
+            for (WorkerBuildingModuleView module : modules) {
+                if (module.getJobEntry() != null && preferredJob.equals(module.getJobEntry().getKey())) {
+                    chosen = module;
+                    preferredChosen = true;
+                    break;
+                }
+            }
+        }
+        if (!preferredChosen) {
+            for (WorkerBuildingModuleView module : modules) {
+                if (module.canAssign(citizen)) {
+                    chosen = module;
+                    break;
+                }
             }
         }
         List<DragLine> lines = new ArrayList<>(2);
@@ -3080,7 +3227,7 @@ public final class BuildPlanner {
     }
 
     private static List<HiringMode> topModes() {
-        if (mode == Mode.HIRE) {
+        if (isHiringMode()) {
             return List.of(HiringMode.DEFAULT, HiringMode.AUTO, HiringMode.MANUAL);
         }
         if (mode == Mode.HOUSING) {
@@ -3360,6 +3507,10 @@ public final class BuildPlanner {
         if (StockView.isActive()) {
             return false;
         }
+        if (mode != null && !isModeUnlocked(mode)) {
+            reset();
+            return false;
+        }
         if (owner != null && owner != screen) {
             reset();
         }
@@ -3374,11 +3525,17 @@ public final class BuildPlanner {
         layoutButtons(screen, buttons);
         if (button == 0) {
             if (!isActive()) {
-                if (!isDioramaDrawingMode(screen) && isPlanningUnlocked()
-                    && buttons.planning.isMouseOver(mouseX, mouseY)) {
-                    enterPlanning(screen);
-                    capturedPress = true;
-                    return true;
+                if (!isDioramaDrawingMode(screen) && !StockView.isActive()) {
+                    if (isPlanningUnlocked() && buttons.planning.isMouseOver(mouseX, mouseY)) {
+                        enterPlanning(screen);
+                        capturedPress = true;
+                        return true;
+                    }
+                    if (isDefenseUnlocked() && buttons.defense.isMouseOver(mouseX, mouseY)) {
+                        enterDefense(screen);
+                        capturedPress = true;
+                        return true;
+                    }
                 }
             } else {
                 if (buttons.exit.isMouseOver(mouseX, mouseY)) {
@@ -3386,15 +3543,13 @@ public final class BuildPlanner {
                     capturedPress = false;
                     return true;
                 }
-                Button[] modeButtons = new Button[]{
-                    buttons.upgrade, buttons.repair, buttons.deploy, buttons.hire, buttons.housing
-                };
-                Mode[] modes = new Mode[]{
-                    Mode.UPGRADE, Mode.REPAIR, Mode.DEPLOY, Mode.HIRE, Mode.HOUSING
-                };
-                for (int i = 0; i < modeButtons.length; i++) {
-                    if (isModeUnlocked(modes[i]) && modeButtons[i].isMouseOver(mouseX, mouseY)) {
-                        setPlanningMode(screen, modes[i]);
+                Mode[] modes = isDefenseSubmode(mode)
+                    ? new Mode[]{Mode.DEPLOY, Mode.RECRUIT}
+                    : new Mode[]{Mode.UPGRADE, Mode.REPAIR, Mode.HIRE, Mode.HOUSING};
+                for (Mode candidate : modes) {
+                    if (isModeUnlocked(candidate)
+                        && modeButton(buttons, candidate).isMouseOver(mouseX, mouseY)) {
+                        setPlanningMode(screen, candidate);
                         capturedPress = true;
                         return true;
                     }
@@ -3550,7 +3705,7 @@ public final class BuildPlanner {
             capturedPress = false;
             return true;
         }
-        if (mode == Mode.HIRE && hiringRedirect != null) {
+        if (isHiringMode() && hiringRedirect != null) {
             if (button == 1) {
                 hiringRedirect = null;
                 capturedPress = false;
@@ -3567,6 +3722,20 @@ public final class BuildPlanner {
             }
         }
         if (button == 0) {
+            if (isDeployGuardSelection()) {
+                MapIcon guardMarker = guardBuildingAtCursor(screen, mouseX, mouseY);
+                if (guardMarker != null) {
+                    if (ResearchAccess.canUseMarker(guardMarker)) {
+                        toggleSelected(guardMarker);
+                        capturedPress = true;
+                    } else {
+                        capturedPress = false;
+                    }
+                    return true;
+                }
+                capturedPress = false;
+                return false;
+            }
             MapIcon icon = MapIcons.iconAt(screen, (int) mouseX, (int) mouseY);
             if (icon != null && isMarkerVisible(icon)) {
                 toggleSelected(icon);
@@ -3729,9 +3898,9 @@ public final class BuildPlanner {
         if (x1 - x0 < 3.0D && y1 - y0 < 3.0D) {
             return; // a plain empty-map click, not a rectangle drag
         }
-        if (isHiddenEntitySelectionActive()) {
-            // Hidden icons + citizens on: a right-drag selects the guard buildings owning the
-            // guard entities inside the box (one building once even with several guard entities).
+        if (mode == Mode.DEPLOY && isDeployGuardSelection()) {
+            // Guard selection: a right-drag selects the guard buildings owning the guard entities
+            // inside the box (one building once even with several guard entities).
             List<MapIcon> entityMarkers = guardBuildingsForEntitiesInRect(screen, x0, y0, x1, y1);
             if (selectionErase) {
                 int before = selected.size();
@@ -3837,23 +4006,31 @@ public final class BuildPlanner {
         return new ArrayList<>(result.values());
     }
 
-    private static boolean isGuardEntityOfSelectedBuilding(AbstractEntityCitizen citizen) {
+    /** The guard building owning the guard entity currently under the cursor (guard-selection mode). */
+    private static MapIcon guardBuildingAtCursor(MapScreen screen, double mouseX, double mouseY) {
+        if (screen.view() == null || screen.blips() == null) {
+            return null;
+        }
+        Radar.Blip blip = Radar.under(screen.view(), screen.blips(), mouseX, mouseY);
+        if (blip == null || !(blip.entity() instanceof AbstractEntityCitizen citizen)) {
+            return null;
+        }
         ICitizenDataView data = citizen.getCitizenDataView();
         if (data == null) {
-            return false;
+            return null;
         }
         IJobView job = data.getJobView();
         if (job == null || job.getEntry() == null || !isGuardJobKey(job.getEntry().getKey())) {
-            return false;
+            return null;
         }
         BlockPos workBuilding = data.getWorkBuilding();
         if (workBuilding == null || workBuilding.equals(BlockPos.ZERO)) {
-            return false;
+            return null;
         }
         MapIcon marker = MapIcons.findMarker(
             citizen.level().dimension(), workBuilding, MapIcon.Kind.HUT
         );
-        return marker != null && isSelected(marker);
+        return marker != null && isMarkerVisible(marker) ? marker : null;
     }
 
     public static boolean mouseScrolled(MapScreen screen, double mouseX, double mouseY, double scrollY) {
@@ -4122,7 +4299,7 @@ public final class BuildPlanner {
             if (assignTarget(target, entry.hutPos().immutable(), minecraft.level.dimension(), now, true)) {
                 savePendingUpgrades();
             }
-        } else if (mode == Mode.HIRE) {
+        } else if (isHiringMode()) {
             assignHireDrop(entry, target, mouseX, mouseY);
         } else if (mode == Mode.HOUSING) {
             assignHousingDrop(entry, target);
@@ -4200,6 +4377,19 @@ public final class BuildPlanner {
         return null;
     }
 
+    private static IAssignmentModuleView openAssignmentModule(IBuildingView building, ResourceLocation jobKey) {
+        if (building == null || jobKey == null) {
+            return null;
+        }
+        for (IAssignmentModuleView module : building.getModuleViews(IAssignmentModuleView.class)) {
+            if (module.getJobEntry() != null && jobKey.equals(module.getJobEntry().getKey())
+                && module.getMaxInhabitants() > 0 && !module.isFull()) {
+                return module;
+            }
+        }
+        return null;
+    }
+
     private static void completeHiringRedirect(MapIcon marker) {
         HiringRedirect redirect = hiringRedirect;
         if (redirect == null || marker == null || marker.kind() != MapIcon.Kind.HUT
@@ -4238,6 +4428,12 @@ public final class BuildPlanner {
         if (building == null || building.getColony() == null || !isHiringOpen(building)) {
             return;
         }
+        if (mode == Mode.HIRE && isMilitaryBuilding(building) && !isStable(building)) {
+            return;
+        }
+        if (mode == Mode.RECRUIT && !isMilitaryBuilding(building)) {
+            return;
+        }
         IColonyView colony = building.getColony();
         if (colony.getID() != entry.colonyId()) {
             return;
@@ -4257,6 +4453,15 @@ public final class BuildPlanner {
             }
             pupil.addCitizen(citizen);
             return;
+        }
+        if (isStable(building)) {
+            ResourceLocation preferredJob = mode == Mode.RECRUIT
+                ? ModJobs.CAVALRY_ID : ModJobs.STABLEMASTER_ID;
+            IAssignmentModuleView preferred = openAssignmentModule(building, preferredJob);
+            if (preferred != null) {
+                preferred.addCitizen(citizen);
+                return;
+            }
         }
         // Job selection menu: all open job modules in a multi-job hut are offered to every
         // adult citizen, not only the modules where MineColonies' canAssign() returns true.
@@ -5479,7 +5684,7 @@ public final class BuildPlanner {
      * setter (which sends the housing-mode packet itself).
      */
     private static void applyBatchMode(HiringMode hiringMode) {
-        if (mode != Mode.HIRE && mode != Mode.HOUSING) {
+        if (!isHiringMode() && mode != Mode.HOUSING) {
             return;
         }
         for (MapIcon marker : currentEntries()) {
@@ -5579,7 +5784,7 @@ public final class BuildPlanner {
                     }
                 }
             }
-            case HIRE -> {
+            case HIRE, RECRUIT -> {
                 if (building != null) {
                     new WindowHireWorker(building.getColony(), building.getID()).openAsLayer();
                 }
@@ -5610,26 +5815,7 @@ public final class BuildPlanner {
             if (blips != null && !blips.isEmpty()) {
                 // Radar was drawn before the dark planner mask; redraw the filtered deployment
                 // blips (guards + raiders) on top so they stay clearly visible.
-                List<Radar.Blip> redraw = blips;
-                if (isHiddenEntitySelectionActive()) {
-                    // Hidden icons + citizens on: all guard entities deliberately stay behind
-                    // the dark mask (they were already drawn by Diorama before this overlay).
-                    // Raiders keep their previous above-mask visibility.
-                    redraw = new ArrayList<>();
-                    for (Radar.Blip blip : blips) {
-                        if (blip.entity() instanceof AbstractEntityMinecoloniesRaider) {
-                            redraw.add(blip);
-                        } else if (blip.entity() instanceof AbstractEntityCitizen citizen
-                            && isGuardEntityOfSelectedBuilding(citizen)) {
-                            // Entity-selection mode: guards working in selected buildings get a
-                            // brighter above-mask redraw; all other guards stay behind the mask.
-                            redraw.add(blip);
-                        }
-                    }
-                }
-                if (!redraw.isEmpty()) {
-                    Radar.draw(graphics, view, redraw, true, false);
-                }
+                Radar.draw(graphics, view, blips, true, false);
             }
         }
         if (draggingSelection) {
@@ -5654,7 +5840,7 @@ public final class BuildPlanner {
             return;
         }
         if (selectedBuilder == null || (mode != Mode.UPGRADE && mode != Mode.REPAIR
-            && mode != Mode.DEPLOY && mode != Mode.HIRE && mode != Mode.HOUSING)) {
+            && mode != Mode.DEPLOY && !isHiringMode() && mode != Mode.HOUSING)) {
             return;
         }
         Minecraft minecraft = Minecraft.getInstance();
@@ -5670,7 +5856,7 @@ public final class BuildPlanner {
         if (hut != null) {
             MapIcons.renderBuilderHut(graphics, screen, hut);
         }
-        boolean orangeHome = mode == Mode.HIRE
+        boolean orangeHome = isHiringMode()
             || (mode == Mode.HOUSING
                 && "coloniestrivia.citizen.long_commute".equals(selectedBuilder.groupLabelKey()));
         if (orangeHome) {
@@ -5748,12 +5934,6 @@ public final class BuildPlanner {
             }
             return false;
         }
-        if (!isPlanningUnlocked()) {
-            if (mode != null || owner != null) {
-                reset();
-            }
-            return false;
-        }
         if (mode != null && !isModeUnlocked(mode)) {
             reset();
             return false;
@@ -5762,11 +5942,16 @@ public final class BuildPlanner {
         layoutButtons(screen, buttons);
         if (!isActive()) {
             if (!isDioramaDrawingMode(screen) && !StockView.isActive()) {
-                buttons.planning.render(graphics, mouseX, mouseY, partialTick);
+                if (isPlanningUnlocked()) {
+                    buttons.planning.render(graphics, mouseX, mouseY, partialTick);
+                }
+                if (isDefenseUnlocked()) {
+                    buttons.defense.render(graphics, mouseX, mouseY, partialTick);
+                }
             }
         } else {
             Button active = modeButton(buttons, mode);
-            for (Button button : plannerBarButtons(buttons)) {
+            for (Button button : barButtons(buttons, isDefenseSubmode(mode))) {
                 button.render(graphics, mouseX, mouseY, partialTick);
             }
             drawActiveFrame(graphics, active);
@@ -5834,7 +6019,7 @@ public final class BuildPlanner {
                             }
                         }
                     }
-                    if (mode == Mode.HIRE && hiringRedirect != null
+                    if (isHiringMode() && hiringRedirect != null
                         && !overPlannerUi(screen, mouseX, mouseY)
                         && !MapFilterButtons.isOver(screen, mouseX, mouseY)
                         && !overButtons(screen, mouseX, mouseY)
@@ -5866,6 +6051,7 @@ public final class BuildPlanner {
             case UPGRADE -> buttons.upgrade;
             case REPAIR -> buttons.repair;
             case DEPLOY -> buttons.deploy;
+            case RECRUIT -> buttons.recruit;
             case HIRE -> buttons.hire;
             case HOUSING -> buttons.housing;
         };

@@ -242,36 +242,33 @@ public abstract class MapScreenMixin {
             }
             return filtered;
         }
-        // Deploy mode normally shows only selected-building guards (if citizens are enabled) and
-        // raiders. In the Hidden icon mode with citizens enabled, every guard citizen is shown
-        // behind the planner mask so right-drag can select buildings through their guards.
-        boolean allGuardCitizens = MapIconFilters.effectiveIconMode(view.layer())
-            == MapIconFilters.IconMode.HIDDEN;
+        // Deploy building mode shows only selected-building guards (if citizens are enabled) and
+        // raiders. Guard selection mode always shows every guard entity so it can be right-dragged
+        // into a building selection, independent of the icon/citizen filters and Information
+        // Filtering.
+        boolean guardSelection = BuildPlanner.isDeployGuardSelection();
         List<Radar.Blip> filtered = new ArrayList<>(blips.size());
         for (Radar.Blip blip : blips) {
             if (blip.entity() instanceof AbstractEntityMinecoloniesRaider) {
                 filtered.add(blip);
                 continue;
             }
-            if (!"minecolonies:citizen".equals(EntityType.getKey(blip.entity().getType()).toString())) {
+            if (!(blip.entity() instanceof AbstractEntityCitizen citizen)) {
                 continue;
             }
-            if (showCitizens && blip.entity() instanceof AbstractEntityCitizen citizen) {
-                ICitizenDataView data = citizen.getCitizenDataView();
-                if (data == null) {
-                    continue;
-                }
-                boolean wanted;
-                if (allGuardCitizens) {
-                    var job = data.getJobView();
-                    wanted = job != null && job.getEntry() != null
-                        && BuildPlanner.isGuardJobKey(job.getEntry().getKey());
-                } else {
-                    wanted = BuildPlanner.isDeployGuardCitizen(data.getColonyId(), data.getId());
-                }
-                if (wanted) {
-                    filtered.add(blip);
-                }
+            ICitizenDataView data = citizen.getCitizenDataView();
+            if (data == null) {
+                continue;
+            }
+            var job = data.getJobView();
+            boolean guard = job != null && job.getEntry() != null
+                && BuildPlanner.isGuardJobKey(job.getEntry().getKey());
+            if (!guard) {
+                continue;
+            }
+            if (guardSelection || (showCitizens
+                && BuildPlanner.isDeployGuardCitizen(data.getColonyId(), data.getId()))) {
+                filtered.add(blip);
             }
         }
         return filtered;

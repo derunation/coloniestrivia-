@@ -3,7 +3,7 @@
   "parentResearch": "coloniestrivia:administration/art_of_war",
   "name": "coloniestrivia.research.administration.battlefield_command.name",
   "subtitle": "coloniestrivia.research.administration.battlefield_command.subtitle",
-  "researchLevel": 5,
+  "researchLevel": 4,
   "sortOrder": 12,
   "costs": [
     {

@@ -17,6 +17,7 @@
     "BuildingEmptySlotCounterMixin",
     "ClientHooksAccessor",
     "ContainerBuildingInventoryMixin",
+    "ContainerCitizenInventoryMixin",
     "DecorationControllerWindowMixin",
     "MapScreenMixin",
     "MapScreenAccessor",

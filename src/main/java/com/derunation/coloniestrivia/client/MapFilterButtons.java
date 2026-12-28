@@ -56,6 +56,10 @@ public final class MapFilterButtons {
             this.decorations = Button.builder(Component.empty(), button -> {
                         MapScreen current = this.screen.get();
                         if (current != null) {
+                            if (BuildPlanner.isDeployMode()) {
+                                BuildPlanner.toggleDeploySelection();
+                                return;
+                            }
                             int layer = layerOf(current);
                             MapIconFilters.toggleDecorations(layer);
                             if (MapIconFilters.showDecorations(layer)) {
@@ -105,18 +109,34 @@ public final class MapFilterButtons {
             : "coloniestrivia.map.decorations.off");
     }
 
+    /** The Deploy selection label can be wider than the ordinary decoration button. */
+    private static int decorationsWidth(MapScreen screen) {
+        if (!BuildPlanner.isDeployMode()) {
+            return BUTTON_WIDTH;
+        }
+        return Math.max(BUTTON_WIDTH,
+            Math.min(120, Minecraft.getInstance().font.width(BuildPlanner.deploySelectionLabel()) + 8));
+    }
+
     private static void layout(MapScreen screen, Buttons buttons) {
         int layer = layerOf(screen);
         buttons.citizens.setMessage(citizensLabel(layer));
         buttons.huts.setMessage(BuildPlanner.isActive() ? iconModeLabel(layer) : hutsLabel(layer));
-        buttons.decorations.setMessage(decorationsLabel(layer));
+        buttons.decorations.setMessage(BuildPlanner.isDeployMode()
+            ? BuildPlanner.deploySelectionLabel() : decorationsLabel(layer));
 
         // Diorama builds its top row right-to-left at width 64 with a 2 px gap:
         // settings = width - 64, waypoints = width - 130, maps = width - 196.
         int right = screen.width;
-        buttons.decorations.setPosition(right - BUTTON_WIDTH, TOP);
-        buttons.huts.setPosition(right - 2 * BUTTON_WIDTH - BUTTON_GAP, TOP);
-        buttons.citizens.setPosition(right - 3 * BUTTON_WIDTH - 2 * BUTTON_GAP, TOP);
+        int lastWidth = decorationsWidth(screen);
+        buttons.citizens.setWidth(BUTTON_WIDTH);
+        buttons.huts.setWidth(BUTTON_WIDTH);
+        buttons.decorations.setWidth(lastWidth);
+        int decorationsX = right - lastWidth;
+        int hutsX = decorationsX - BUTTON_GAP - BUTTON_WIDTH;
+        buttons.decorations.setPosition(decorationsX, TOP);
+        buttons.huts.setPosition(hutsX, TOP);
+        buttons.citizens.setPosition(hutsX - BUTTON_GAP - BUTTON_WIDTH, TOP);
     }
 
     public static void render(MapScreen screen, GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
@@ -126,9 +146,6 @@ public final class MapFilterButtons {
         Buttons buttons = buttons(screen);
         layout(screen, buttons);
         Font font = Minecraft.getInstance().font;
-        buttons.citizens.setWidth(BUTTON_WIDTH);
-        buttons.huts.setWidth(BUTTON_WIDTH);
-        buttons.decorations.setWidth(BUTTON_WIDTH);
         buttons.citizens.render(graphics, mouseX, mouseY, partialTick);
         buttons.huts.render(graphics, mouseX, mouseY, partialTick);
         buttons.decorations.render(graphics, mouseX, mouseY, partialTick);

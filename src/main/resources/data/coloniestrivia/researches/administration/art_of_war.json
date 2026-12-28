@@ -1,9 +1,9 @@
 {
   "branch": "coloniestrivia:administration",
-  "parentResearch": "coloniestrivia:administration/city_planning",
+  "parentResearch": "coloniestrivia:administration/messenger",
   "name": "coloniestrivia.research.administration.art_of_war.name",
   "subtitle": "coloniestrivia.research.administration.art_of_war.subtitle",
-  "researchLevel": 4,
+  "researchLevel": 3,
   "sortOrder": 7,
   "costs": [
     {

@@ -1,10 +1,12 @@
 package com.derunation.coloniestrivia.client.tooltip;
 
+import com.derunation.coloniestrivia.client.BuildPlanner;
 import com.derunation.coloniestrivia.client.MapIcon;
 import com.minecolonies.api.colony.ICitizenDataView;
 import com.minecolonies.api.colony.IColonyView;
 import com.minecolonies.api.colony.buildings.modules.IAssignmentModuleView;
 import com.minecolonies.api.colony.buildings.views.IBuildingView;
+import com.minecolonies.api.colony.jobs.registry.JobEntry;
 import com.minecolonies.api.colony.requestsystem.location.ILocation;
 import com.minecolonies.api.colony.requestsystem.manager.IRequestManager;
 import com.minecolonies.api.colony.requestsystem.request.IRequest;
@@ -16,10 +18,14 @@ import com.minecolonies.core.colony.buildings.views.LivingBuildingView;
 import com.minecolonies.core.colony.requestsystem.locations.StaticLocation;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * Second hut tooltip line: work state plus worker/resident occupancy.
@@ -38,6 +44,10 @@ public final class HutStateTooltip implements IconTooltipProvider {
         }
         IBuildingView building = IconLookup.building(icon);
         if (building == null || building.getColony() == null) {
+            return;
+        }
+        if (BuildPlanner.isHiringMode()) {
+            appendJobLines(building, lines);
             return;
         }
 
@@ -90,6 +100,42 @@ public final class HutStateTooltip implements IconTooltipProvider {
             line.append(parts.get(i));
         }
         lines.add(line);
+    }
+
+    /**
+     * Hire/Recruit tooltips drop the working/idle and total worker/resident summary and instead
+     * list every specific profession on its own line as "job assigned/capacity".
+     */
+    private static void appendJobLines(IBuildingView building, List<Component> lines) {
+        Map<ResourceLocation, JobEntry> jobs = new LinkedHashMap<>();
+        Map<ResourceLocation, Integer> maxByJob = new LinkedHashMap<>();
+        Map<ResourceLocation, List<Integer>> assignedByJob = new LinkedHashMap<>();
+        for (IAssignmentModuleView module : building.getModuleViews(IAssignmentModuleView.class)) {
+            JobEntry job = module.getJobEntry();
+            if (job == null) {
+                continue;
+            }
+            int max = module.getMaxInhabitants();
+            List<Integer> assigned = module.getAssignedCitizens();
+            if (max <= 0 && assigned.isEmpty()) {
+                continue;
+            }
+            ResourceLocation key = job.getKey();
+            jobs.putIfAbsent(key, job);
+            maxByJob.merge(key, Math.max(0, max), Math::max);
+            assignedByJob.computeIfAbsent(key, ignored -> new ArrayList<>()).addAll(assigned);
+        }
+        for (Map.Entry<ResourceLocation, JobEntry> entry : jobs.entrySet()) {
+            ResourceLocation key = entry.getKey();
+            int assigned = new LinkedHashSet<>(assignedByJob.getOrDefault(key, List.of())).size();
+            int max = maxByJob.getOrDefault(key, 0);
+            lines.add(Component.translatable(
+                "coloniestrivia.tooltip.job_slot",
+                Component.translatable(entry.getValue().getTranslationKey()),
+                assigned,
+                max
+            ));
+        }
     }
 
     private static String statusKey(IBuildingView building, Set<Integer> workerIds) {

@@ -57,6 +57,8 @@ public final class ResearchAccess {
     public static final String NOTICE_NEED_MESSENGER = "coloniestrivia.research.access.need_messenger";
     public static final String NOTICE_NEED_HERALD = "coloniestrivia.research.access.need_herald";
     public static final String NOTICE_NEED_HERMES = "coloniestrivia.research.access.need_hermes";
+    public static final String NOTICE_NEED_BATTLEFIELD_COMMAND =
+        "coloniestrivia.research.access.need_battlefield_command";
 
     private static final int MESSENGER_RANGE = 100;
     private static final int HERALD_RANGE = 200;
@@ -169,6 +171,11 @@ public final class ResearchAccess {
             rangeRadius = 0;
             rangeUntilMs = 0L;
         }
+    }
+
+    /** Two-second "requires Battlefield Command" feedback for the Deploy selection-mode button. */
+    public static void showBattlefieldCommandNotice() {
+        showNotice(NOTICE_NEED_BATTLEFIELD_COMMAND, 0);
     }
 
     public static boolean isNoticeActive() {

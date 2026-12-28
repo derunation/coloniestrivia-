@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.4.5 — 2026-12-28
+
+### 中文
+
+- 新增与“规划”同级的主模式“防卫”：主地图工具栏从左到右为“规划、防卫、库存”；打开“防卫”默认进入“部署”子模式，防卫栏还提供“征召”子模式。规划栏现在只保留升级、维修、雇佣、住房，不再包含部署。
+- 研究树调整：“战争艺术”父节点由“市政规划”改为“信使”，深度由 4 改为 3；其子节点“编队训练”“战场指挥”深度由 5 改为 4，父节点仍为“战争艺术”。“战争艺术”效果描述改为“解锁防卫模式，在地图上调遣卫兵”。
+- “部署”子模式右上角的装饰开关改为“选择：建筑/卫兵”切换：默认“选择：建筑”；完成“战场指挥”后解锁“选择：卫兵”。卫兵模式下可左键点击地图上的卫兵实体或右键框选卫兵实体，选中其所属的卫兵建筑并沿用既有建筑级守卫命令；该选择不依赖“信息筛选”研究，也不依赖隐藏建筑图标或公民显示过滤。未完成“战场指挥”时点击按钮显示“需要研究‘战场指挥’”Tooltip 2 秒（通过 ResearchAccess 的两秒提示机制）。移除了原先依赖 HIDDEN 图标状态/公民开关的旧卫兵框选路径；信息筛选仍只控制地图图标的主要/过滤等精简显示模式。
+- “战场指挥”效果描述改为“允许在地图上直接选中卫兵下达命令”。
+- “雇佣”子模式隐藏军事相关建筑：兵营、兵营塔、卫兵塔、门房、靶场、练兵场；马厩作为特殊建筑仍显示。拖拽成年公民到马厩时，雇佣模式默认直接分配“马厩主管”，征召模式默认直接分配“骑兵”（优先岗位已满时回退到原有的岗位选择流程）；拖拽技能预览同步优先显示该默认岗位的技能。
+- “雇佣”和“征召”模式下，小屋悬停 Tooltip 不再显示“工作中/闲置中/有需求”、工人总数、居民总数等汇总文本；改为按岗位分行显示“职业 已分配/上限”，例如“商队领袖1/1”单独一行、“商队成员2/4”单独一行（英文使用“Job assigned/capacity”）。其他模式保持原有 Tooltip。
+- “防卫”下新增“征召”子模式：暂时沿用“雇佣”的左侧可用公民列表、拖拽分配、雇佣弹窗、雇佣模式按钮与右侧面板；地图只显示可雇佣的军事建筑（含马厩），马厩默认职业为骑兵。征召随“战争艺术/防卫模式”解锁，暂无独立研究节点。
+- 修复远程打开公民 GUI 后点击物品栏导致客户端报错退出的问题：日志中的 NPE 发生在 MineColonies `ContainerCitizenInventory` 客户端构造函数的 `Optional.of(level.getEntity(entityId))`（18:58:39、18:59:38、19:01:27 三次相同堆栈）。本模组允许远程打开公民物品栏时，远处公民实体未在客户端加载，`getEntity` 返回 null 导致 `Optional.of(null)` 抛异常。新增客户端 Mixin `ContainerCitizenInventoryMixin` 将该调用重定向为 `Optional.ofNullable`，物品栏可正常打开，仅省略未加载公民的 3D 预览。服务端不受此客户端 NPE 影响；日志中重复出现的 `RemoteBuildingService` 装饰方块实体错误与此崩溃无关。
+
+### English
+
+- Added a top-level "Defense" mode alongside "Planning": the main toolbar now reads Plan, Defense, Stock from left to right. Opening Defense enters the Deploy sub-mode by default, and the Defense bar also offers Recruit. The Planning bar now contains only Upgrade, Repair, Hire and Housing (no Deploy).
+- Research tree: The Art of War's parent is changed from Urban Planning to Messenger and its depth from 4 to 3; Formation Training and Battlefield Command keep The Art of War as parent but move from depth 5 to depth 4. The Art of War effect now reads "Unlocks Defense Mode to command guards on the map".
+- The top-right decoration button in Deploy mode is now a "Select: Buildings / Guards" toggle, defaulting to Buildings; Battlefield Command unlocks Guard selection. Guard mode selects guard entities directly with left-click or right-drag rectangles and resolves them to their owning guard buildings, using the existing building-level guard orders. It does not depend on Information Filtering, hidden building icons or the citizen visibility filter. Clicking the button before Battlefield Command shows "Requires the Battlefield Command research" for 2 seconds through the existing ResearchAccess notice. The old hidden-icon/citizen-toggle guard box-selection path was removed; Information Filtering still governs icon simplification modes.
+- Battlefield Command's effect now reads "Allows selecting guards directly on the map to give orders".
+- Hire mode now hides military buildings (barracks, barracks tower, guard tower, gatehouse, archery, combat academy); the stable remains as a special building. Dragging an adult citizen onto a stable directly assigns Stablemaster in Hire mode and Cavalry in Recruit mode by default (falling back to the normal job chooser when the preferred job is full); the drag skill preview follows the preferred job as well.
+- In Hire and Recruit modes, hut map tooltips no longer show Working/Idle/Needs attention, total workers or residents. Instead every profession is shown on its own line as "Job assigned/capacity" (for example a line "商队领袖1/1" and another line "商队成员2/4"); English uses "Job assigned/capacity". Other modes keep the existing tooltips.
+- Added a "Recruit" sub-mode under Defense. It currently reuses Hire's available-citizen list, drag assignment, hiring popup, hiring-mode buttons and right-hand panel, but the map shows only hireable military buildings (including the stable). The stable's default job is Cavalry. Recruit is unlocked together with Defense (The Art of War); no separate research node exists yet.
+- Fixed the client crash after remotely opening a citizen GUI and clicking the inventory: the logs show a NullPointerException at MineColonies `ContainerCitizenInventory`'s client constructor in `Optional.of(level.getEntity(entityId))` (three identical stacks at 18:58:39, 18:59:38 and 19:01:27). When the remote citizen entity is not loaded on the client, getEntity returns null and Optional.of(null) throws. A new client mixin `ContainerCitizenInventoryMixin` redirects that call to Optional.ofNullable, so the inventory opens normally while only the 3D citizen preview is omitted. The dedicated/integrated server is not affected by this client NPE. The repeated `RemoteBuildingService` decoration block-entity errors elsewhere in the log are unrelated to this crash.
+
 ## 0.4.4 — 2026-12-28
 
 ### 中文

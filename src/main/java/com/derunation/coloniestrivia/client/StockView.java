@@ -201,11 +201,6 @@ public final class StockView {
         return draw != null && draw.active();
     }
 
-    private static boolean planningEntryShown(MapScreen screen) {
-        return BuildPlanner.isSandTableUnlocked() && BuildPlanner.isPlanningUnlocked()
-            && !BuildPlanner.isActive() && !isDioramaDrawing(screen);
-    }
-
     private static int[] buttonMetrics(MapScreen screen) {
         MapScreenAccessor accessor = (MapScreenAccessor) (Object) screen;
         int[] tabX = accessor.coloniestrivia$tabX();
@@ -227,7 +222,7 @@ public final class StockView {
             buttons.exit.setPosition(startX, BUTTON_Y);
             buttons.stock.setPosition(startX + width + BUTTON_GAP, BUTTON_Y);
         } else {
-            int stockX = planningEntryShown(screen) ? startX + width + BUTTON_GAP : startX;
+            int stockX = BuildPlanner.mainToolbarRightEdge(screen);
             buttons.stock.setPosition(stockX, BUTTON_Y);
             buttons.exit.setPosition(-1000, -1000);
         }

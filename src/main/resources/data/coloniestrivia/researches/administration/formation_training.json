@@ -3,7 +3,7 @@
   "parentResearch": "coloniestrivia:administration/art_of_war",
   "name": "coloniestrivia.research.administration.formation_training.name",
   "subtitle": "coloniestrivia.research.administration.formation_training.subtitle",
-  "researchLevel": 5,
+  "researchLevel": 4,
   "sortOrder": 11,
   "costs": [
     {

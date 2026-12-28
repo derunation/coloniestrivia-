@@ -69,14 +69,6 @@ public final class MapIconFilters {
         return BuildPlanner.isInformationFilteringUnlocked();
     }
 
-    /**
-     * Battlefield Command independently unlocks the Deploy-only HIDDEN state. Without Information
-     * Filtering there is no FILTER or PRIMARY state; only FULL and (in Deploy) HIDDEN are exposed.
-     */
-    private static boolean hiddenStateAvailable() {
-        return BuildPlanner.isDeployMode() && BuildPlanner.isBattlefieldCommandUnlocked();
-    }
-
     public static HutMode hutMode(int layer) {
         return filteringUnlocked() ? HUT_MODES[mode(layer)] : HutMode.FULL;
     }
@@ -114,13 +106,7 @@ public final class MapIconFilters {
         if (stored == IconMode.HIDDEN && !BuildPlanner.isDeployMode()) {
             stored = IconMode.FILTER;
         }
-        if (!filteringUnlocked()) {
-            if (stored == IconMode.HIDDEN && hiddenStateAvailable()) {
-                return IconMode.HIDDEN;
-            }
-            return IconMode.FULL;
-        }
-        return stored;
+        return filteringUnlocked() ? stored : IconMode.FULL;
     }
 
     /** Planner-only: true when markers hidden via the row visibility button should be skipped. */
@@ -129,15 +115,10 @@ public final class MapIconFilters {
     }
 
     public static void toggleIconMode(int layer, boolean allowHidden) {
-        int mode = mode(layer);
         if (!filteringUnlocked()) {
-            if (!hiddenStateAvailable()) {
-                return;
-            }
-            ICON_MODES[mode] = ICON_MODES[mode] == IconMode.HIDDEN ? IconMode.FULL : IconMode.HIDDEN;
-            save();
             return;
         }
+        int mode = mode(layer);
         ICON_MODES[mode] = ICON_MODES[mode].next(allowHidden);
         save();
     }
