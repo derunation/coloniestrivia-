@@ -126,6 +126,7 @@
   "coloniestrivia.stock.no_report": "No daily stock report yet; one is generated at sunrise each day",
   "coloniestrivia.stock.no_colony": "No colony available to inspect",
   "coloniestrivia.stock.error.permission": "No permission to view this colony's stock",
+  "coloniestrivia.stock.error.research": "Requires the \"Logistics Dispatch\" research",
   "coloniestrivia.stock.error.not_found": "Colony not found",
   "coloniestrivia.stock.skipped": " · %d unloaded containers skipped",
   "coloniestrivia.research.access.need_messenger": "Requires the \"Messenger\" research",

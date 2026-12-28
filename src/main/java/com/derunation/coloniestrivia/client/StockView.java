@@ -1,5 +1,6 @@
 package com.derunation.coloniestrivia.client;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.derunation.coloniestrivia.mixin.MapScreenAccessor;
 import com.derunation.coloniestrivia.network.RemoteStockRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteStockResponseMessage;
@@ -29,16 +30,16 @@ import net.minecraft.world.item.ItemStack;
 /**
  * Map stockpile daily report ("<colony>·库存日报").
  *
- * <p>This view is independent of the Sand Table map UI. When the Logistics Dispatch research gate
- * is enabled it is the only gate for the stock feature; while the gate is disabled the page is
- * available for testing without either research. The server generates one report every in-game
- * day at day time 0 and keeps ten days per colony. Opening this page only reads the newest stored
- * report; it never starts a scan.</p>
+ * <p>This view is independent of the Sand Table map UI. The Logistics Dispatch research gate is
+ * enforced and is the only research gate for the stock feature. The server generates one report
+ * every in-game day at day time 0 and keeps ten days per colony. Opening this page only reads the
+ * newest stored report; it never starts a scan.</p>
  *
- * <p>The list is a five-column grid of item icons and counts (no inline names; names and counts
- * appear in the hover tooltip). The search bar first does a normal case-insensitive substring
- * match and then delegates to Just Enough Characters' {@code Match.contains} for pinyin/initial
- * search when that mod is installed.</p>
+ * <p>The list is a five-column grid: item icon on the left, abbreviated current quantity on the
+ * upper right and the smaller change from the previous day below it. Hovering shows Minecraft's
+ * native item tooltip. The search bar first does a normal case-insensitive substring match and
+ * then delegates to Just Enough Characters' {@code Match.contains} for pinyin/initial search when
+ * that mod is installed.</p>
  */
 public final class StockView {
     private static final int BUTTON_Y = 20;
@@ -58,10 +59,14 @@ public final class StockView {
     private static final int ROW_HOVER = 0x804B6EA8;
     private static final int ACTIVE_FRAME = 0xFF39A7FF;
     private static final int COUNT_COLOR = 0xFFFFFFFF;
+    private static final int DELTA_UP_COLOR = 0xFFFFFFFF;
+    private static final int DELTA_DOWN_COLOR = 0xFFFF5555;
+    private static final int DELTA_FLAT_COLOR = 0xFF9AA7BD;
+    private static final float DELTA_SCALE = 0.75F;
     private static final int STATUS_COLOR = 0xFFB8C4D8;
     private static final int ERROR_COLOR = 0xFFFF6B6B;
     private static final int WARNING_COLOR = 0xFFFFB84D;
-    private static final boolean ENFORCE_RESEARCH_GATE = false;
+    private static final boolean ENFORCE_RESEARCH_GATE = true;
     private static final WeakHashMap<MapScreen, Buttons> BUTTONS = new WeakHashMap<>();
     private static final LinkedHashMap<ItemStorage, StockEntry> ENTRIES = new LinkedHashMap<>();
     private static final List<StockEntry> FILTERED = new ArrayList<>();
@@ -75,6 +80,7 @@ public final class StockView {
     private static String errorKey = "";
     private static boolean loading;
     private static boolean done;
+    private static boolean hasPrevious;
     private static long reportDay = -1L;
     private static int totalBuildings;
     private static int scannedBuildings;
@@ -85,7 +91,7 @@ public final class StockView {
     private StockView() {
     }
 
-    private record StockEntry(ItemStack stack, long count) {
+    private record StockEntry(ItemStack stack, long count, long delta) {
     }
 
     private static final class Buttons {
@@ -107,9 +113,8 @@ public final class StockView {
     }
 
     /**
-     * The Logistics Dispatch research gate. It is wired through this method at every stock entry
-     * point and is the feature's only gate when enabled (no Sand Table requirement). For now
-     * enforcement is intentionally off so the page can be tested without completing the research.
+     * The Logistics Dispatch research gate, enforced at every stock entry point and the feature's
+     * only research gate (no Sand Table requirement).
      */
     public static boolean isUnlocked() {
         return !ENFORCE_RESEARCH_GATE
@@ -275,10 +280,19 @@ public final class StockView {
             exit();
             return false;
         }
-        renderPanel(screen, graphics, mouseX, mouseY, partialTick);
+        ItemStack hovered = renderPanel(screen, graphics, mouseX, mouseY, partialTick);
         buttons.exit.render(graphics, mouseX, mouseY, partialTick);
         buttons.stock.render(graphics, mouseX, mouseY, partialTick);
         drawActiveFrame(graphics, buttons.stock);
+        graphics.flush();
+        RenderSystem.depthMask(true);
+        RenderSystem.clearDepth(1.0D);
+        RenderSystem.clear(256, Minecraft.ON_OSX); // 256 == GL_DEPTH_BUFFER_BIT
+        if (hovered != null && !ResearchAccess.isNoticeActive()) {
+            // Minecraft's own item tooltip (name, rarity, enchantments, components and tooltip
+            // image), drawn last so it sits above the stock panel and its buttons.
+            graphics.renderTooltip(Minecraft.getInstance().font, hovered, mouseX, mouseY);
+        }
         graphics.flush();
         return true;
     }
@@ -330,7 +344,7 @@ public final class StockView {
         return STATUS_COLOR;
     }
 
-    private static void renderPanel(
+    private static ItemStack renderPanel(
         MapScreen screen, GuiGraphics graphics, int mouseX, int mouseY, float partialTick
     ) {
         Font font = Minecraft.getInstance().font;
@@ -368,6 +382,7 @@ public final class StockView {
         int innerLeft = x + 3;
         int innerWidth = w - 6 - SCROLLBAR_WIDTH - 4;
         int cellWidth = Math.max(1, innerWidth / COLUMNS);
+        boolean chinese = isChineseLanguage();
         int hovered = -1;
         if (mouseX >= innerLeft && mouseX < innerLeft + cellWidth * COLUMNS
             && mouseY >= gridTop && mouseY < gridBottom) {
@@ -396,11 +411,21 @@ public final class StockView {
                     graphics.fill(cellX + 1, rowY, cellX + cellWidth - 1, rowY + ROW_HEIGHT, ROW_HOVER);
                 }
                 StockEntry entry = FILTERED.get(index);
-                int iconX = cellX + (cellWidth - ICON_SIZE) / 2;
-                graphics.renderItem(entry.stack(), iconX, rowY + 2);
-                String countText = String.format(Locale.ROOT, "%,d", entry.count());
-                int countX = cellX + (cellWidth - font.width(countText)) / 2;
-                graphics.drawString(font, countText, countX, rowY + 19, COUNT_COLOR, false);
+                graphics.renderItem(entry.stack(), cellX + 3, rowY + 7);
+                int textX = cellX + 3 + ICON_SIZE + 2;
+                int textWidth = Math.max(8, cellX + cellWidth - 2 - textX);
+                String countText = formatQuantity(entry.count(), chinese);
+                float countScale = Math.min(1.0F,
+                    textWidth / (float) Math.max(1, font.width(countText)));
+                drawScaledText(graphics, font, countText, textX, rowY + 3, COUNT_COLOR, countScale);
+                if (hasPrevious) {
+                    String deltaText = formatDelta(entry.delta(), chinese);
+                    int deltaColor = entry.delta() > 0L ? DELTA_UP_COLOR
+                        : entry.delta() < 0L ? DELTA_DOWN_COLOR : DELTA_FLAT_COLOR;
+                    float deltaScale = Math.min(DELTA_SCALE,
+                        textWidth / (float) Math.max(1, font.width(deltaText)));
+                    drawScaledText(graphics, font, deltaText, textX, rowY + 15, deltaColor, deltaScale);
+                }
             }
         }
         if (FILTERED.isEmpty() && done && errorKey.isEmpty() && reportDay >= 0) {
@@ -424,12 +449,68 @@ public final class StockView {
                 draggingScrollbar ? 0xFFFFFFFF : 0xFF8FA8D8);
         }
         if (hovered >= 0 && !ResearchAccess.isNoticeActive()) {
-            StockEntry entry = FILTERED.get(hovered);
-            screen.setTooltipForNextRenderPass(Component.literal(
-                entry.stack().getHoverName().getString() + " × "
-                    + String.format(Locale.ROOT, "%,d", entry.count())
-            ));
+            return FILTERED.get(hovered).stack();
         }
+        return null;
+    }
+
+    private static boolean isChineseLanguage() {
+        return Minecraft.getInstance().getLanguageManager().getSelected()
+            .toLowerCase(Locale.ROOT).startsWith("zh");
+    }
+
+    /** Current quantity: Chinese uses 万 from 10,000; English uses K/M from 1,000/1,000,000. */
+    private static String formatQuantity(long value, boolean chinese) {
+        if (chinese) {
+            if (value >= 10_000L) {
+                return String.format(Locale.ROOT, "%.2f万", value / 10_000.0D);
+            }
+        } else {
+            if (value >= 1_000_000L) {
+                return String.format(Locale.ROOT, "%.2fM", value / 1_000_000.0D);
+            }
+            if (value >= 1_000L) {
+                return String.format(Locale.ROOT, "%.2fK", value / 1_000.0D);
+            }
+        }
+        return String.format(Locale.ROOT, "%,d", value);
+    }
+
+    /** Signed change from the previous day, abbreviated with one decimal place. */
+    private static String formatDelta(long delta, boolean chinese) {
+        if (delta == 0L) {
+            return "0";
+        }
+        long abs = Math.abs(delta);
+        String sign = delta > 0L ? "+" : "-";
+        if (chinese) {
+            if (abs >= 10_000L) {
+                return sign + String.format(Locale.ROOT, "%.1f万", abs / 10_000.0D);
+            }
+        } else {
+            if (abs >= 1_000_000L) {
+                return sign + String.format(Locale.ROOT, "%.1fM", abs / 1_000_000.0D);
+            }
+            if (abs >= 1_000L) {
+                return sign + String.format(Locale.ROOT, "%.1fK", abs / 1_000.0D);
+            }
+        }
+        return sign + String.format(Locale.ROOT, "%,d", abs);
+    }
+
+    /** Draws the full text; only shrinks when the abbreviated value would not fit the cell. */
+    private static void drawScaledText(
+        GuiGraphics graphics, Font font, String text, int x, int y, int color, float scale
+    ) {
+        if (scale >= 0.999F) {
+            graphics.drawString(font, text, x, y, color, false);
+            return;
+        }
+        graphics.pose().pushPose();
+        graphics.pose().translate((float) x, (float) y, 0.0F);
+        graphics.pose().scale(scale, scale, 1.0F);
+        graphics.drawString(font, text, 0, 0, color, false);
+        graphics.pose().popPose();
     }
 
     /** Called before the planner's own click handling. Works without the Sand Table gate. */
@@ -584,7 +665,9 @@ public final class StockView {
     private static boolean canInspect(IColonyView colony, Player player) {
         return colony != null && colony.getPermissions() != null
             && colony.getPermissions().isColonyMember(player)
-            && colony.getPermissions().hasPermission(player, Action.ACCESS_HUTS);
+            && colony.getPermissions().hasPermission(player, Action.ACCESS_HUTS)
+            && (!ENFORCE_RESEARCH_GATE
+                || ResearchAccess.isResearchComplete(colony, ResearchAccess.LOGISTICS_DISPATCH));
     }
 
     public static void handleResponse(RemoteStockResponseMessage message) {
@@ -603,10 +686,12 @@ public final class StockView {
         scannedBuildings = message.scannedBuildings();
         skippedContainers = message.skippedContainers();
         reportDay = message.day();
+        hasPrevious = message.hasPrevious();
         loading = !message.done();
         done = message.done();
         List<ItemStack> stacks = message.stacks();
         long[] counts = message.counts();
+        long[] deltas = message.deltas();
         int size = Math.min(stacks.size(), counts.length);
         for (int i = 0; i < size; i++) {
             ItemStack stack = stacks.get(i);
@@ -614,7 +699,8 @@ public final class StockView {
                 continue;
             }
             ItemStack display = stack.copyWithCount(1);
-            ENTRIES.put(new ItemStorage(display), new StockEntry(display, Math.max(0L, counts[i])));
+            long delta = i < deltas.length ? deltas[i] : 0L;
+            ENTRIES.put(new ItemStorage(display), new StockEntry(display, Math.max(0L, counts[i]), delta));
         }
         rebuildFiltered();
     }
@@ -707,6 +793,7 @@ public final class StockView {
         errorKey = "";
         loading = false;
         done = false;
+        hasPrevious = false;
         reportDay = -1L;
         totalBuildings = 0;
         scannedBuildings = 0;

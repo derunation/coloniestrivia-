@@ -126,6 +126,7 @@
   "coloniestrivia.stock.no_report": "暂无库存日报，将于每天日出时自动生成",
   "coloniestrivia.stock.no_colony": "没有可查看库存的殖民地",
   "coloniestrivia.stock.error.permission": "没有权限查看该殖民地的库存",
+  "coloniestrivia.stock.error.research": "需要研究“物资调度”",
   "coloniestrivia.stock.error.not_found": "找不到该殖民地",
   "coloniestrivia.stock.skipped": " · 跳过 %d 个未加载容器",
   "coloniestrivia.research.access.need_messenger": "需要研究“信使”",

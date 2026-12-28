@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.4 — 2026-12-28
+
+### 中文
+
+- 库存格子改为“左侧图标、右上当前数量、右下昨日变化”：当前数量中文使用“万”（≥10,000，保留 2 位小数）、英文使用 K/M（≥1,000/1,000,000，保留 2 位小数），阈值以下显示整数；变化量按相同单位保留 1 位小数并带符号（如 `+1.3万`、`-2.6K`），上升为白色、下降为红色、不变为灰色。昨日对比以日报日期的前一天（`day - 1`）的已保存日报为准；若前一天没有日报则不显示变化行。
+- 启用“物资调度”研究门控：`StockView.ENFORCE_RESEARCH_GATE` 改为 `true`；客户端所有入口以及目标殖民地选择都要求“物资调度”研究，服务端日报请求也会校验该研究并返回“需要研究‘物资调度’”。每日后台扫描只为已完成该研究的殖民地排队。服务端仍校验成员身份与 `ACCESS_HUTS` 权限。
+- 库存格子悬停时改为显示 Minecraft 原生物品 Tooltip（`GuiGraphics.renderTooltip(font, stack, mouseX, mouseY)`），包含原生的名称、稀有度、附魔/组件说明与 Tooltip 图像；不再显示自定义的“名称 × 数量”文本。
+- 库存合并逻辑改为忽略 `DataComponents.DAMAGE`（耐久损耗）组件：同一物品、名称及其他全部组件相同但耐久度不同的堆叠会合并数量；附魔、自定义名称或其它组件不同仍分开显示。旧版已保存的历史日报在加载/显示时也会按同一规则重新合并。服务端扫描、历史持久化与日报发送统一使用该合并键。
+
+### English
+
+- Stock grid cells now show the icon on the left, the current quantity at the top right and the change from the previous day below it in a smaller font. Chinese quantities use 万 from 10,000 with two decimals; English quantities use K/M from 1,000/1,000,000 with two decimals; values below those thresholds are exact integers. Changes use the same unit with one decimal and a sign (for example `+1.3万`, `-2.6K`): increases are white, decreases red and no change gray. The baseline is the stored report for the previous calendar day (`day - 1`); if that day has no report, no change line is shown.
+- The Logistics Dispatch research gate is now applied: `StockView.ENFORCE_RESEARCH_GATE` is `true`; every client entry point and target-colony selection requires Logistics Dispatch, and the server also validates it for report requests, returning "Requires the Logistics Dispatch research" otherwise. Daily background scans are queued only for colonies that completed the research. The server still validates membership and `ACCESS_HUTS`.
+- Hovering a stock cell now renders Minecraft's native item tooltip (`GuiGraphics.renderTooltip(font, stack, mouseX, mouseY)`), including the vanilla name, rarity, enchantments/components and tooltip image; the custom "name × count" text tooltip was removed.
+- Stock aggregation now ignores only the `DataComponents.DAMAGE` (durability loss) component: stacks of the same item, name and all other components merge across different durability, while different enchantments, custom names or other components stay separate. Previously saved history reports are re-merged with the same rule when loaded/displayed. Server scanning, history persistence and report sending share this aggregation key.
+
 ## 0.4.3 — 2026-12-28
 
 ### 中文

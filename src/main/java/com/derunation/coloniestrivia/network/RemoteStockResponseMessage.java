@@ -13,7 +13,9 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 /**
  * Stored daily stock report payload. A stored report with many item types is split into several
  * messages; only the last one has done() == true. day() is the in-game day of the report, or -1
- * when the colony has no stored report yet.
+ * when the colony has no stored report yet. deltas() is aligned with stacks()/counts() and is the
+ * change from the previous calendar day's report (hasPrevious() == true), or all zeros when there
+ * is no previous-day report.
  */
 public final class RemoteStockResponseMessage extends AbstractClientPlayMessage {
     public static final PlayMessageType<RemoteStockResponseMessage> TYPE =
@@ -27,13 +29,16 @@ public final class RemoteStockResponseMessage extends AbstractClientPlayMessage 
     private final int scannedBuildings;
     private final int skippedContainers;
     private final long day;
+    private final boolean hasPrevious;
     private final boolean done;
     private final List<ItemStack> stacks;
     private final long[] counts;
+    private final long[] deltas;
 
     public RemoteStockResponseMessage(
         int requestId, boolean ok, String error, int totalBuildings, int scannedBuildings,
-        int skippedContainers, long day, boolean done, List<ItemStack> stacks, long[] counts
+        int skippedContainers, long day, boolean hasPrevious, boolean done,
+        List<ItemStack> stacks, long[] counts, long[] deltas
     ) {
         super(TYPE);
         this.requestId = requestId;
@@ -43,9 +48,11 @@ public final class RemoteStockResponseMessage extends AbstractClientPlayMessage 
         this.scannedBuildings = Math.max(0, scannedBuildings);
         this.skippedContainers = Math.max(0, skippedContainers);
         this.day = day;
+        this.hasPrevious = hasPrevious;
         this.done = done;
         this.stacks = List.copyOf(stacks);
         this.counts = counts.clone();
+        this.deltas = deltas.clone();
     }
 
     protected RemoteStockResponseMessage(RegistryFriendlyByteBuf buf, PlayMessageType<?> type) {
@@ -57,16 +64,20 @@ public final class RemoteStockResponseMessage extends AbstractClientPlayMessage 
         this.scannedBuildings = Math.max(0, buf.readVarInt());
         this.skippedContainers = Math.max(0, buf.readVarInt());
         this.day = buf.readLong();
+        this.hasPrevious = buf.readBoolean();
         this.done = buf.readBoolean();
         int size = Math.max(0, Math.min(buf.readVarInt(), MAX_ITEMS_PER_MESSAGE));
         List<ItemStack> decodedStacks = new ArrayList<>(size);
         long[] decodedCounts = new long[size];
+        long[] decodedDeltas = new long[size];
         for (int i = 0; i < size; i++) {
             decodedStacks.add(ItemStack.STREAM_CODEC.decode(buf));
             decodedCounts[i] = Math.max(0L, buf.readLong());
+            decodedDeltas[i] = buf.readLong();
         }
         this.stacks = List.copyOf(decodedStacks);
         this.counts = decodedCounts;
+        this.deltas = decodedDeltas;
     }
 
     @Override
@@ -78,12 +89,14 @@ public final class RemoteStockResponseMessage extends AbstractClientPlayMessage 
         buf.writeVarInt(this.scannedBuildings);
         buf.writeVarInt(this.skippedContainers);
         buf.writeLong(this.day);
+        buf.writeBoolean(this.hasPrevious);
         buf.writeBoolean(this.done);
-        int size = Math.min(this.stacks.size(), this.counts.length);
+        int size = Math.min(this.stacks.size(), Math.min(this.counts.length, this.deltas.length));
         buf.writeVarInt(size);
         for (int i = 0; i < size; i++) {
             ItemStack.STREAM_CODEC.encode(buf, this.stacks.get(i));
             buf.writeLong(Math.max(0L, this.counts[i]));
+            buf.writeLong(this.deltas[i]);
         }
     }
 
@@ -120,6 +133,10 @@ public final class RemoteStockResponseMessage extends AbstractClientPlayMessage 
         return this.day;
     }
 
+    public boolean hasPrevious() {
+        return this.hasPrevious;
+    }
+
     public boolean done() {
         return this.done;
     }
@@ -130,5 +147,9 @@ public final class RemoteStockResponseMessage extends AbstractClientPlayMessage 
 
     public long[] counts() {
         return this.counts;
+    }
+
+    public long[] deltas() {
+        return this.deltas;
     }
 }
