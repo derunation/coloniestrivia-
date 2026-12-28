@@ -18,7 +18,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.phys.Vec3;
 
 /**
  * Administration research levels, remote-management distance checks and the two-second feedback
@@ -150,9 +149,12 @@ public final class ResearchAccess {
         if (range == Integer.MAX_VALUE) {
             return true; // Hermes removes the distance cap; targets remain colony buildings.
         }
-        Vec3 target = new Vec3(marker.pos().getX() + 0.5D,
-            marker.pos().getY() + 0.5D, marker.pos().getZ() + 0.5D);
-        if (player.position().distanceToSqr(target) > (double) range * range) {
+        // The remote-command area is a square on the XZ plane, matching the AREA shape drawn by
+        // renderRangeSquare. Both horizontal axes must be strictly inside +/-range; height (Y)
+        // does not matter and this is not a Euclidean/straight-line check.
+        double dx = Math.abs(player.getX() - (marker.pos().getX() + 0.5D));
+        double dz = Math.abs(player.getZ() - (marker.pos().getZ() + 0.5D));
+        if (dx >= range || dz >= range) {
             boolean needsHermes = range >= HERALD_RANGE;
             showNotice(needsHermes ? NOTICE_NEED_HERMES : NOTICE_NEED_HERALD, range);
             return false;

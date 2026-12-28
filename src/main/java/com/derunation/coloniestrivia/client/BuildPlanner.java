@@ -486,17 +486,18 @@ public final class BuildPlanner {
      */
     public static int topToolbarButtonWidth(MapScreen screen) {
         Font font = Minecraft.getInstance().font;
-        int label = 0;
-        String[] keys = {
-            "coloniestrivia.map.plan", "coloniestrivia.map.defense", "coloniestrivia.map.stock",
-            "coloniestrivia.planner.exit", "coloniestrivia.planner.upgrade",
-            "coloniestrivia.planner.repair", "coloniestrivia.planner.deploy",
-            "coloniestrivia.planner.recruit", "coloniestrivia.planner.hire",
-            "coloniestrivia.planner.housing"
+        PlannerButtons planner = buttons(screen);
+        int label = Math.max(
+            font.width(planner.planning.getMessage()), font.width(planner.defense.getMessage())
+        );
+        Button[] modeButtons = {
+            planner.exit, planner.upgrade, planner.repair, planner.deploy,
+            planner.recruit, planner.hire, planner.housing
         };
-        for (String key : keys) {
-            label = Math.max(label, font.width(Component.translatable(key)));
+        for (Button button : modeButtons) {
+            label = Math.max(label, font.width(button.getMessage()));
         }
+        label = Math.max(label, font.width(Component.translatable("coloniestrivia.map.stock")));
         return Math.max(Math.max(mainBaseWidth(screen), 32), label + 10);
     }
 

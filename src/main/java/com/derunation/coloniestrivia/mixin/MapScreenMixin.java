@@ -2,6 +2,7 @@ package com.derunation.coloniestrivia.mixin;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.derunation.coloniestrivia.client.BuildPlanner;
+import com.derunation.coloniestrivia.client.FarCitizens;
 import com.derunation.coloniestrivia.client.HutPicker;
 import com.derunation.coloniestrivia.client.MapIconFilters;
 import com.derunation.coloniestrivia.client.MapIcons;
@@ -77,6 +78,8 @@ public abstract class MapScreenMixin {
                 StockView.renderMapMask(self, graphics);
                 graphics.flush();
                 coloniestrivia$resetGuiDepth();
+            } else {
+                FarCitizens.render(graphics, self);
             }
             graphics.flush();
             return;
@@ -93,6 +96,7 @@ public abstract class MapScreenMixin {
             graphics.flush();
             coloniestrivia$resetGuiDepth();
         } else {
+            FarCitizens.render(graphics, self);
             MapIcons.render(graphics, self);
             // GuiGraphics.renderItem draws in 3D with depth testing. Diorama's later 2D map UI is
             // affected by that depth state, so reset the GUI depth buffer before drawing overlays.

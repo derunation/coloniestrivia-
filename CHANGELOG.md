@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.7 — 2026-12-28
+
+### 中文
+
+- 修复 0.4.6 引入的顶部左侧按钮异常过宽问题：统一宽度计算误用了不存在的翻译键 `coloniestrivia.planner.deploy`，导致按原始键名字符串的宽度撑开按钮。现在直接读取规划、防卫、退出、升级、维修、部署、征召、雇佣、住房等实际按钮文本的宽度（库存按钮使用库存文本），并保留 Diorama 标签宽度作为下限，恢复为短按钮宽度。
+- 远程选择/命令范围由圆形直线距离改为 XZ 平面方形判定：玩家与目标小屋中心的水平差满足 `|dx| < 范围 且 |dz| < 范围` 才可使用，Y 高度不参与判定；范围数值不变（信使 100、传令官 200、赫尔墨斯不限，单位格）。该判定位于共享的 ResearchAccess 入口，地图选择、打开小屋以及卫队/编队命令都走同一范围门控，并与已经绘制的方形 AREA 范围提示一致；边界取严格小于。
+- 为地图补充“未加载公民”显示：Diorama 的雷达只收集客户端已加载实体，超出模拟/实体追踪距离的公民没有客户端实体可用，因此会从地图消失。新增客户端叠加层 FarCitizens，遍历当前维度的殖民地视图，对客户端 `level.getEntity(entityId)` 不存在（或已移除）的公民，用殖民地视图中最后已知位置绘制一个 Diorama 被动生物样式的小方块。该显示仅在普通地图模式生效，不在规划/库存的深色遮罩模式下绘制；遵循 Diorama 的地图雷达总开关、允许雷达的服务器规则、被动生物显示开关，以及本模组的“公民：开/关”筛选。它只是最后已知位置标记，不能点击、没有实体/Tooltip，也不会让服务器继续加载区块、实体或模拟；位置随 MineColonies 的殖民地视图公民同步更新，若要公民持续真实移动和即时刷新，仍需提高服务器模拟距离。存档内已消失的未加载公民会以最后同步位置保留在地图上。
+
+### English
+
+- Fixed the oversized top-left mode buttons introduced in 0.4.6: the shared width calculation measured the nonexistent translation key `coloniestrivia.planner.deploy`, so the raw key name stretched the buttons. It now measures the actual button messages for Planning, Defense, Exit, Upgrade, Repair, Deploy, Recruit, Hire and Housing (and the Stock label for the Stock button), keeping Diorama's tab width as a lower bound and restoring short buttons.
+- Remote selection/command range changed from circular straight-line distance to a square on the XZ plane: a target hut is allowed only when `|dx| < range` and `|dz| < range` between player and hut centre; Y does not matter. Range values are unchanged (Messenger 100, Herald 200, Hermes unlimited, in blocks). The check lives in the shared ResearchAccess gate used by map selection, opening huts and guard/formation commands, matching the square AREA range indicator already drawn; the boundary is strict.
+- Added a map overlay for unloaded citizens: Diorama's radar only collects client-loaded entities, so citizens beyond the simulation/entity-tracking distance have no client entity and disappear. The new client overlay FarCitizens walks colony views for the current dimension and, for each citizen whose client `level.getEntity(entityId)` is absent (or removed), draws a small Diorama-style passive blip at the citizen's last known colony-view position. It only renders on the ordinary map, not over the dark planner/stock masks, and respects Diorama's map radar toggle, the server's radar permission rule, the passive-mob toggle and this mod's citizen filter. It is a last-known-position marker only: not clickable, no entity/tooltip, and it does not keep chunks, entities or simulation running on the server. Positions update as MineColonies syncs the colony view; continuous real movement and fresh positions still require a larger server simulation distance. Unloaded citizens already absent from the world remain on the map at their last synced position.
+
 ## 0.4.6 — 2026-12-28
 
 ### 中文
