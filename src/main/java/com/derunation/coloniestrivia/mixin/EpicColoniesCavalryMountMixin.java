@@ -29,10 +29,10 @@ import yesman.epicfight.world.entity.ai.goal.CombatBehaviors;
  *
  * <p>For MineColonies cavalry this replaces the mounted goal with a dynamic version: when the
  * main-hand item is an Epic Fight SPEAR it plays Epic Fight's own {@code SPEAR_MOUNT_ATTACK} and
- * allows the attack up to the cavalry reach used by pathing and the attack collider. Every other
- * armed weapon keeps the previous sword-mount animation and 1.8 block range, so ordinary cavalry
- * behavior is unchanged. The item is checked on every attack instead of only when mounting, so a
- * spear equipped by a logistics rule after mounting is picked up correctly.</p>
+ * starts the attack at a conservative mounted range while retaining the full weapon collider reach.
+ * Every other armed weapon keeps the previous sword-mount animation and 1.8 block range, so
+ * ordinary cavalry behavior is unchanged. The item is checked on every attack instead of only
+ * when mounting, so a spear equipped by a logistics rule after mounting is picked up correctly.</p>
  */
 @Mixin(value = AbstractExpressiveHumanoidPatch.class, remap = false)
 public abstract class EpicColoniesCavalryMountMixin {
@@ -82,7 +82,7 @@ public abstract class EpicColoniesCavalryMountMixin {
         if (!spear && !isArmed(citizen)) {
             return false;
         }
-        double reach = spear ? GuardReach.guardAttackReach(citizen) : 1.8D;
+        double reach = spear ? GuardReach.mountedCavalryAttackReach(citizen) : 1.8D;
         double distanceSqr = citizen.distanceToSqr(target);
         return distanceSqr > 0.0D && distanceSqr < reach * reach;
     }

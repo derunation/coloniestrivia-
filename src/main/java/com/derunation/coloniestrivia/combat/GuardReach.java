@@ -17,6 +17,9 @@ import net.minecraft.world.item.ItemStack;
  * would otherwise be silently ignored.</p>
  */
 public final class GuardReach {
+    /** Vanilla cavalry stop distance; used as a conservative mounted attack-start range. */
+    public static final double MOUNTED_CAVALRY_ATTACK_REACH = 2.4D;
+
     private GuardReach() {
     }
 
@@ -55,15 +58,24 @@ public final class GuardReach {
     }
 
     /**
-     * Effective guard attack reach matching MeleeCombatAI's stop distance (2.0, cavalry 2.4)
-     * plus the weapon bonus. Epic Fight's Collider takes max(model length, entitypatch.getReach),
-     * so returning this from getReach makes the hitbox cover the same distance the guard paths to.
-     * The base range is returned even when the weapon has no bonus so Epic Colonies' attack
-     * conditions can be aligned with the same value.
+     * Effective guard hitbox reach: MeleeCombatAI's ground base (2.0) or cavalry base (2.4) plus
+     * the weapon bonus. Epic Fight's Collider takes max(model length, entitypatch.getReach), so
+     * returning this from getReach makes the hitbox cover the same distance the weapon advertises.
+     * Mounted cavalry attack starts use {@link #mountedCavalryAttackReach} instead.
      */
     public static double guardAttackReach(AbstractEntityCitizen citizen) {
         double bonus = weaponReachBonus(citizen);
         return (isCavalry(citizen) ? 2.4D + bonus * 1.2D : 2.0D + bonus);
+    }
+
+    /**
+     * Attack-start range for mounted cavalry. The long-weapon collider still uses the full
+     * {@link #guardAttackReach} reach, but starting mounted attacks while the horse is still far
+     * away and moving made the mounted animation whiff repeatedly. Starting at the vanilla cavalry
+     * distance lets the horse settle before swinging.
+     */
+    public static double mountedCavalryAttackReach(AbstractEntityCitizen citizen) {
+        return Math.min(guardAttackReach(citizen), MOUNTED_CAVALRY_ATTACK_REACH);
     }
 
     public static boolean isCavalry(AbstractEntityCitizen citizen) {

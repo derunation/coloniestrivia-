@@ -27,6 +27,7 @@
     "MobGoalSelectorAccessor",
     "OpenInventoryMessageMixin",
     "TargetAIAccessor",
+    "WhirlwindAttackAnimationMixin",
     "WorkerBuildingModuleAccessor"
   ],
   "client": [

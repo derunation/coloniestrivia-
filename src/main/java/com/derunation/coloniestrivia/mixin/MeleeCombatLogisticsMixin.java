@@ -55,6 +55,12 @@ public abstract class MeleeCombatLogisticsMixin {
         }
         double bonus = GuardReach.weaponReachBonus(citizen);
         if (bonus > 0.0D) {
+            // Mounted cavalry uses the vanilla stop distance. Extending its pathing stop together
+            // with the long-weapon reach caused the horse to swing while still far away and moving.
+            // Keep the reach bonus on the collider (EpicFightGuardReachMixin) instead.
+            if (GuardReach.isCavalry(citizen)) {
+                return;
+            }
             double base = cir.getReturnValue();
             double result = base + bonus;
             cir.setReturnValue(result);

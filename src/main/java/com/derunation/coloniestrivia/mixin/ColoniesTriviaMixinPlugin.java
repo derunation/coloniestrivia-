@@ -23,7 +23,8 @@ public final class ColoniesTriviaMixinPlugin implements IMixinConfigPlugin {
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
         boolean epicFightTarget = mixinClassName != null
             && (mixinClassName.endsWith(".EpicFightGuardReachMixin")
-                || mixinClassName.endsWith(".EpicFightAttackDistanceMixin"));
+                || mixinClassName.endsWith(".EpicFightAttackDistanceMixin")
+                || mixinClassName.endsWith(".WhirlwindAttackAnimationMixin"));
         boolean epicColoniesTarget = mixinClassName != null
             && mixinClassName.endsWith(".EpicColoniesCavalryMountMixin");
         if (epicFightTarget || epicColoniesTarget) {

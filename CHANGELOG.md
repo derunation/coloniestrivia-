@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.5.8 — 2026-12-30
+
+### 中文
+
+- Roman Antiquity 隐藏过滤现在**只使用其公开 API**：调用 `HiddenItemsApi.isHidden`。如果 Roman Antiquity 未安装、API 不存在或调用失败，则不隐藏任何物品，不再使用本地 JSON 或命名空间回退规则。
+- 修复骑兵使用带 `ENTITY_INTERACTION_RANGE` 加成长矛时的持续空挥：
+  - 骑乘攻击的起手条件与骑兵寻路停止距离改为原版骑兵的 2.4 格（`GuardReach.mountedCavalryAttackReach`），不再把长矛的交互距离加成放大到骑乘起手/停步距离。
+  - 长矛的 Epic Fight 碰撞箱仍保留完整的 `getReach` 加成，所以马匹在 2.4 格附近开始攻击时，命中范围仍然充足，不会因为提前起手而在远处连续空挥。
+  - 先锋/骑兵调用的 `MeleeCombatLogisticsMixin.getAttackDistance` 不再为骑兵叠加武器交互距离加成；其他兵种保持不变。
+- 重做旋风研究在 Epic Fight 攻击链上的效果（骑士与首领侍卫）：
+  - 每名符合条件的市民拥有独立的 600 tick 冷却；冷却结束后，下一次 Epic Fight 攻击动画按**必定触发**处理。
+  - 该次攻击动画的所有阶段最终 `maxStrikes` 翻倍，使本次攻击可命中的目标上限翻倍；攻击动画结束时消耗触发状态。
+  - 触发时在服务器播放 Epic Fight 的 `WHOOSH_SHARP` 武器技能挥砍音效。
+  - 通过可选的 `WhirlwindAttackAnimationMixin` 接入 `AttackAnimation.begin/end/getMaxStrikes`；冷却状态不持久化，实体卸载后重新计算。
+
+### English
+
+- Roman Antiquity filtering now uses **only** its public `HiddenItemsApi.isHidden` API. If Roman Antiquity, its API, or the call is unavailable, nothing is hidden; the local JSON/namespace fallback rules were removed.
+- Fixed cavalry repeatedly swinging without hitting with spears that add `ENTITY_INTERACTION_RANGE`:
+  - Mounted attack-start range and cavalry pathing stop distance are now the vanilla cavalry 2.4 blocks (`GuardReach.mountedCavalryAttackReach`), instead of scaling the long-spear interaction-range bonus into the mounted start/stop distance.
+  - The Epic Fight spear collider keeps the full `getReach` bonus, so attacks started near 2.4 blocks still have ample hit range without starting far away while the horse is moving.
+  - `MeleeCombatLogisticsMixin.getAttackDistance` no longer adds the weapon interaction-range bonus to cavalry; other jobs are unchanged.
+- Reworked Whirlwind on the Epic Fight attack path for Knight and Huscarl:
+  - Each eligible citizen tracks an independent 600-tick cooldown; after it expires, the next Epic Fight attack animation is guaranteed to trigger the bonus.
+  - Every phase of that attack doubles its final `maxStrikes`, doubling the attack's target cap; the effect is consumed when the attack animation ends.
+  - The server plays Epic Fight's `WHOOSH_SHARP` weapon-skill swing sound when it triggers.
+  - Implemented through the optional `WhirlwindAttackAnimationMixin` on `AttackAnimation.begin/end/getMaxStrikes`. Cooldown state is not persisted and is recalculated after an entity unloads.
+
 ## 0.5.7 — 2026-12-30
 
 ### 中文

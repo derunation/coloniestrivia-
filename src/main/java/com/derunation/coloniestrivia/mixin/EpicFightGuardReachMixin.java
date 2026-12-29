@@ -38,8 +38,10 @@ public abstract class EpicFightGuardReachMixin {
         // pathing stops at 2.0/2.4 while the spear collider remains at 1.0.
         if (bonus > 0.0D || epicFightSpear) {
             float base = cir.getReturnValue();
-            // Match the minecolonies pathing stop distance (2.0 / cavalry 2.4 plus the bonus)
-            // instead of only adding the bonus to the capability's small base reach.
+            // Match the guard collider to the weapon reach instead of only adding the bonus to
+            // the capability's small base reach. Mounted cavalry starts attacks at a conservative
+            // distance (see GuardReach.mountedCavalryAttackReach), but the collider keeps the
+            // full reach so the attack still connects.
             float result = (float) Math.max(base, GuardReach.guardAttackReach(citizen));
             cir.setReturnValue(result);
         }
