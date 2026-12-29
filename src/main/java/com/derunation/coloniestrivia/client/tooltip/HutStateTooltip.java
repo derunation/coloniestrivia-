@@ -6,6 +6,8 @@ import com.minecolonies.api.colony.ICitizenDataView;
 import com.minecolonies.api.colony.IColonyView;
 import com.minecolonies.api.colony.buildings.modules.IAssignmentModuleView;
 import com.minecolonies.api.colony.buildings.views.IBuildingView;
+import com.minecolonies.api.colony.buildings.ModBuildings;
+import com.minecolonies.api.colony.jobs.ModJobs;
 import com.minecolonies.api.colony.jobs.registry.JobEntry;
 import com.minecolonies.api.colony.requestsystem.location.ILocation;
 import com.minecolonies.api.colony.requestsystem.manager.IRequestManager;
@@ -151,6 +153,11 @@ public final class HutStateTooltip implements IconTooltipProvider {
      * not a guard profession, so stables only contribute Cavalry here.
      */
     private static void appendRecruitLines(IBuildingView building, List<Component> lines) {
+        if (building.getBuildingType() == ModBuildings.combatAcademy.get()
+            || building.getBuildingType() == ModBuildings.archery.get()) {
+            appendTrainingLines(building, lines);
+            return;
+        }
         Map<ResourceLocation, JobEntry> jobs = new LinkedHashMap<>();
         Map<ResourceLocation, List<Integer>> assignedByJob = new LinkedHashMap<>();
         Set<Integer> guardIds = new LinkedHashSet<>();
@@ -188,6 +195,44 @@ public final class HutStateTooltip implements IconTooltipProvider {
                 "coloniestrivia.tooltip.recruit.role",
                 assigned,
                 Component.translatable(entry.getValue().getTranslationKey())
+            ));
+        }
+    }
+
+    /** Recruit mode: training buildings show their apprentice counts instead of guard slots. */
+    private static void appendTrainingLines(IBuildingView building, List<Component> lines) {
+        Map<ResourceLocation, JobEntry> jobs = new LinkedHashMap<>();
+        Map<ResourceLocation, Integer> maxByJob = new LinkedHashMap<>();
+        Map<ResourceLocation, Set<Integer>> assignedByJob = new LinkedHashMap<>();
+        for (IAssignmentModuleView module : building.getModuleViews(IAssignmentModuleView.class)) {
+            JobEntry job = module.getJobEntry();
+            if (job == null) {
+                continue;
+            }
+            ResourceLocation key = job.getKey();
+            if (!ModJobs.KNIGHT_TRAINING_ID.equals(key)
+                && !ModJobs.ARCHER_TRAINING_ID.equals(key)) {
+                continue;
+            }
+            jobs.putIfAbsent(key, job);
+            maxByJob.merge(key, Math.max(0, module.getMaxInhabitants()), Integer::sum);
+            assignedByJob.computeIfAbsent(key, ignored -> new LinkedHashSet<>())
+                .addAll(module.getAssignedCitizens());
+        }
+        if (jobs.isEmpty()) {
+            lines.add(Component.translatable("coloniestrivia.tooltip.apprentice_empty"));
+            return;
+        }
+        for (Map.Entry<ResourceLocation, JobEntry> entry : jobs.entrySet()) {
+            ResourceLocation key = entry.getKey();
+            String groupKey = ModJobs.KNIGHT_TRAINING_ID.equals(key)
+                ? "coloniestrivia.citizen.knight_trainee"
+                : "coloniestrivia.citizen.archer_trainee";
+            lines.add(Component.translatable(
+                "coloniestrivia.tooltip.apprentice_slot",
+                Component.translatable(groupKey),
+                assignedByJob.getOrDefault(key, Set.of()).size(),
+                maxByJob.getOrDefault(key, 0)
             ));
         }
     }

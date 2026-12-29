@@ -196,6 +196,8 @@
   "coloniestrivia.logistics.slots_title": "各部位默认装备",
   "coloniestrivia.logistics.pick_title": "选择「%s」",
   "coloniestrivia.logistics.default_equipment": "默认装备",
+  "coloniestrivia.logistics.confirm": "确认",
+  "coloniestrivia.logistics.cancel": "取消",
   "coloniestrivia.logistics.mixed": "混合",
   "coloniestrivia.logistics.name_separator": "、",
   "coloniestrivia.logistics.slot.job_weapon": "%s武器",
@@ -246,4 +248,7 @@
   "coloniestrivia.logistics.next": "下一页",
   "coloniestrivia.logistics.one_handed": "单手",
   "coloniestrivia.logistics.two_handed": "双手"
+  ,"coloniestrivia.hiring.group_with_capacity": "%s %s/%s"
+  ,"coloniestrivia.tooltip.apprentice_slot": "%s %s/%s"
+  ,"coloniestrivia.tooltip.apprentice_empty": "学徒 0/0"
 }

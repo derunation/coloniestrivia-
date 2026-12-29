@@ -1,6 +1,7 @@
 package com.derunation.coloniestrivia.mixin;
 
 import com.derunation.coloniestrivia.combat.GuardReach;
+import com.derunation.coloniestrivia.combat.CombatReachProbe;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import net.minecraft.world.entity.LivingEntity;
 import org.spongepowered.asm.mixin.Mixin;
@@ -9,7 +10,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import yesman.epicfight.data.conditions.entity.TargetInDistance;
+import yesman.epicfight.world.capabilities.EpicFightCapabilities;
 import yesman.epicfight.world.capabilities.entitypatch.LivingEntityPatch;
+import yesman.epicfight.world.capabilities.item.CapabilityItem;
 
 /**
  * Epic Colonies builds its guard attack series with Epic Fight's TargetInDistance condition, using
@@ -30,6 +33,7 @@ public abstract class EpicFightAttackDistanceMixin {
     private void coloniestrivia$extendGuardAttackDistance(
         LivingEntityPatch<?> patch, CallbackInfoReturnable<Boolean> cir
     ) {
+        CombatReachProbe.active("EpicFightAttackDistanceMixin");
         if (patch == null) {
             return;
         }
@@ -48,6 +52,14 @@ public abstract class EpicFightAttackDistanceMixin {
         }
         double extendedMax = this.max + bonus;
         double distanceSqr = original.distanceToSqr(target);
+        CapabilityItem capability = EpicFightCapabilities
+            .getItemCapability(citizen.getMainHandItem()).orElse(null);
+        String category = capability == null ? "none"
+            : String.valueOf(capability.getWeaponCategory());
+        String style = capability == null ? "none"
+            : String.valueOf(capability.getStyle(patch));
+        CombatReachProbe.condition(citizen, this.min, this.max, extendedMax, distanceSqr,
+            Math.sqrt(distanceSqr), category, style);
         cir.setReturnValue(this.min * this.min < distanceSqr
             && distanceSqr < extendedMax * extendedMax);
     }

@@ -270,6 +270,13 @@ public final class BuildPlanner {
     private static boolean draggingUpgradeSlider;
     private static final List<PendingUpgrade> PENDING_UPGRADES = new ArrayList<>();
     private static final Map<MarkerKey, Long> RECENT_ASSIGNMENTS = new HashMap<>();
+    private static final Map<String, ResourceLocation> HIRING_GROUP_JOBS = Map.of(
+        "coloniestrivia.citizen.student", ModJobs.STUDENT_ID,
+        "coloniestrivia.citizen.knight_trainee", ModJobs.KNIGHT_TRAINING_ID,
+        "coloniestrivia.citizen.archer_trainee", ModJobs.ARCHER_TRAINING_ID
+    );
+    private static final Map<String, int[]> HIRING_GROUP_COUNTS = new HashMap<>();
+    private static long hiringGroupCountsAt;
     private static final DrawingOverlay DRAWING_OVERLAY = new DrawingOverlay();
     private static final Path PENDING_UPGRADES_DIR =
         FMLPaths.CONFIGDIR.get().resolve("coloniestrivia-pending-upgrades");
@@ -821,8 +828,9 @@ public final class BuildPlanner {
             case DEPLOY -> marker.kind() == MapIcon.Kind.HUT && isGuardStaffed(building);
             case HIRE -> marker.kind() == MapIcon.Kind.HUT && isHiringOpen(building)
                 && (!isMilitaryBuilding(building) || isStable(building));
-            case RECRUIT -> marker.kind() == MapIcon.Kind.HUT && isHiringOpen(building)
-                && isMilitaryBuilding(building);
+            case RECRUIT -> marker.kind() == MapIcon.Kind.HUT && isMilitaryBuilding(building)
+                && (isHiringOpen(building)
+                    || (isTrainingBuilding(building) && building.getBuildingLevel() > 0));
             case HOUSING -> marker.kind() == MapIcon.Kind.HUT && building instanceof LivingBuildingView;
             case LOGISTICS -> false;
             case UPGRADE -> switch (marker.kind()) {
@@ -896,6 +904,40 @@ public final class BuildPlanner {
             || type == ModBuildings.barracksTower.get() || type == ModBuildings.combatAcademy.get()
             || type == ModBuildings.guardTower.get() || type == ModBuildings.gateHouse.get()
             || type == ModBuildings.stable.get();
+    }
+
+    private static boolean isTrainingBuilding(IBuildingView building) {
+        return building != null && building.getBuildingType() != null
+            && (building.getBuildingType() == ModBuildings.combatAcademy.get()
+                || building.getBuildingType() == ModBuildings.archery.get());
+    }
+
+    /**
+     * Assigned apprentice count and module capacity for a training building, or null when the
+     * building is not a Combat Academy / Archery.
+     */
+    private static int[] trainingCounts(IBuildingView building) {
+        if (building == null || building.getBuildingType() == null) {
+            return null;
+        }
+        ResourceLocation jobKey;
+        if (building.getBuildingType() == ModBuildings.combatAcademy.get()) {
+            jobKey = ModJobs.KNIGHT_TRAINING_ID;
+        } else if (building.getBuildingType() == ModBuildings.archery.get()) {
+            jobKey = ModJobs.ARCHER_TRAINING_ID;
+        } else {
+            return null;
+        }
+        Set<Integer> assigned = new LinkedHashSet<>();
+        int capacity = 0;
+        for (IAssignmentModuleView module : building.getModuleViews(IAssignmentModuleView.class)) {
+            if (module.getJobEntry() == null || !jobKey.equals(module.getJobEntry().getKey())) {
+                continue;
+            }
+            assigned.addAll(module.getAssignedCitizens());
+            capacity += Math.max(0, module.getMaxInhabitants());
+        }
+        return new int[]{assigned.size(), capacity};
     }
 
     /**
@@ -1616,11 +1658,88 @@ public final class BuildPlanner {
             BuilderChoice builder = builders.get(i);
             if (!builder.groupLabelKey().equals(currentGroup)) {
                 currentGroup = builder.groupLabelKey();
-                rows.add(new BuilderMenuRow(-1, Component.translatable(currentGroup)));
+                rows.add(new BuilderMenuRow(-1, hiringGroupTitle(currentGroup)));
             }
             rows.add(new BuilderMenuRow(i, null));
         }
         return rows;
+    }
+
+    private static Component hiringGroupTitle(String groupKey) {
+        if (!isHiringMode() || !HIRING_GROUP_JOBS.containsKey(groupKey)) {
+            return Component.translatable(groupKey);
+        }
+        ensureHiringGroupCounts();
+        int[] counts = HIRING_GROUP_COUNTS.getOrDefault(groupKey, new int[2]);
+        return Component.translatable("coloniestrivia.hiring.group_with_capacity",
+            Component.translatable(groupKey), counts[0], counts[1]);
+    }
+
+    /**
+     * Current job holders and total module capacity for library students and the two apprentice
+     * jobs, across the colonies shown in the current map dimension.
+     */
+    private static void ensureHiringGroupCounts() {
+        long now = System.currentTimeMillis();
+        if (hiringGroupCountsAt != 0L && now - hiringGroupCountsAt >= 0L
+            && now - hiringGroupCountsAt < 250L) {
+            return;
+        }
+        hiringGroupCountsAt = now;
+        HIRING_GROUP_COUNTS.clear();
+        for (String groupKey : HIRING_GROUP_JOBS.keySet()) {
+            HIRING_GROUP_COUNTS.put(groupKey, new int[2]);
+        }
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level == null) {
+            return;
+        }
+        for (IColonyView colony : IColonyManager.getInstance().getColonyViews(minecraft.level)) {
+            if (colony == null) {
+                continue;
+            }
+            if (colony.getCitizens() != null) {
+                for (ICitizenDataView citizen : colony.getCitizens().values()) {
+                    if (citizen == null) {
+                        continue;
+                    }
+                    IJobView jobView = citizen.getJobView();
+                    ResourceLocation jobKey = jobView == null || jobView.getEntry() == null
+                        ? null : jobView.getEntry().getKey();
+                    if (jobKey == null) {
+                        continue;
+                    }
+                    for (Map.Entry<String, ResourceLocation> entry : HIRING_GROUP_JOBS.entrySet()) {
+                        if (jobKey.equals(entry.getValue())) {
+                            HIRING_GROUP_COUNTS.get(entry.getKey())[0]++;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (colony.getClientBuildingManager() == null) {
+                continue;
+            }
+            for (IBuildingView building : colony.getClientBuildingManager().getBuildings().values()) {
+                if (building == null) {
+                    continue;
+                }
+                for (IAssignmentModuleView module
+                    : building.getModuleViews(IAssignmentModuleView.class)) {
+                    if (module.getJobEntry() == null) {
+                        continue;
+                    }
+                    ResourceLocation jobKey = module.getJobEntry().getKey();
+                    for (Map.Entry<String, ResourceLocation> entry : HIRING_GROUP_JOBS.entrySet()) {
+                        if (jobKey.equals(entry.getValue())) {
+                            HIRING_GROUP_COUNTS.get(entry.getKey())[1] +=
+                                Math.max(0, module.getMaxInhabitants());
+                            break;
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private static int builderTotalRows(List<BuilderChoice> builders) {
@@ -3179,11 +3298,19 @@ public final class BuildPlanner {
         }
         IBuildingView building = IconLookup.building(marker);
         if (building != null && building.getBuildingType() != null) {
-            return Component.translatable(
+            Component label = Component.translatable(
                 "coloniestrivia.tooltip.hut",
                 Component.translatable(building.getBuildingDisplayName()),
                 building.getBuildingLevel()
             );
+            if (mode == Mode.RECRUIT) {
+                int[] training = trainingCounts(building);
+                if (training != null) {
+                    label = label.copy().append(Component.literal(
+                        " " + training[0] + "/" + training[1]));
+                }
+            }
+            return label;
         }
         return marker.icon().getHoverName();
     }

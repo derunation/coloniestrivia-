@@ -196,6 +196,8 @@
   "coloniestrivia.logistics.slots_title": "Default equipment per slot",
   "coloniestrivia.logistics.pick_title": "Choose %s",
   "coloniestrivia.logistics.default_equipment": "Default equipment",
+  "coloniestrivia.logistics.confirm": "Confirm",
+  "coloniestrivia.logistics.cancel": "Cancel",
   "coloniestrivia.logistics.mixed": "Mixed",
   "coloniestrivia.logistics.name_separator": ", ",
   "coloniestrivia.logistics.slot.job_weapon": "%s weapon",
@@ -246,4 +248,7 @@
   "coloniestrivia.logistics.next": "Next",
   "coloniestrivia.logistics.one_handed": "One-handed",
   "coloniestrivia.logistics.two_handed": "Two-handed"
+  ,"coloniestrivia.hiring.group_with_capacity": "%s %s/%s"
+  ,"coloniestrivia.tooltip.apprentice_slot": "%s %s/%s"
+  ,"coloniestrivia.tooltip.apprentice_empty": "Apprentices 0/0"
 }

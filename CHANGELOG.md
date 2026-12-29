@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.5.3 — 2026-12-30
+
+### 中文
+
+- 后勤装备列表悬停显示物品原有 Tooltip（名称、属性、附魔、组件与模组提示）；列表按护甲等效值（护甲 + 4×韧性）或主手攻击力从低到高排序，并以 MineColonies 装备等级显示 `T` 分级：护甲按 `getArmorLevel` 的 T1–T5，武器/工具/远程/盾牌按对应 EquipmentType 的 `getMiningLevel`（含武器的 0–4 材质等级与远程/盾牌的耐久等级）。空间足够时同时显示 MineColonies 本地化的材质分级文案（如“T3 铁制”），空间不足时仅显示 `T3`。
+- 后勤编辑改为草稿模式：点击自动/留空/物品只修改本地草稿；中间菜单左下角新增“确认/取消”按钮。确认才把全部差异按建筑类型+职业提交服务端；取消把槽位和混合状态全部恢复为最近一次服务端确认的配置。未确认直接退出后勤也会丢弃草稿。
+- 雇佣/征召左侧分类标题显示人数/容量：学生、骑士学徒、弓箭手学徒（例如“学生 9/10”）；人数为当前维度殖民地中该职业市民数，容量为该维度图书馆/战斗学院/靶场对应模块的 `getMaxInhabitants()` 总和（每 250ms 刷新）。
+- 征召模式下训练建筑（战斗学院、靶场）始终可见（已建成时），右侧列表标签直接追加学徒人数/容量，图标 Tooltip 也用“骑士学徒 X/Y / 弓箭手学徒 X/Y”替代卫兵统计行。
+- 卫兵攻击距离问题分析与修复：
+  - 上一版只在 EpicFight `LivingEntityPatch.getReach` 的武器能力基础 reach（默认约 0.2）上加武器加成，而 MineColonies 寻路停止距离为 2.0+加成；Epic Colonies 的实际攻击碰撞箱会比停步位置短，导致卫兵停在远处空挥或卡住。现在公民的 EpicFight getReach 改为与寻路一致的 `2.0 + 加成`（骑兵 `2.4 + 1.2×加成`），并保留原能力 reach 的较大值；攻击距离条件仍由 `TargetInDistance` 按 `3.0 + 加成`（骑兵 1.2 倍）扩展，形成一致的停步—起手—命中距离。
+  - 可选 Mixin 插件现在会在 `ModList` 尚未就绪时按目标类存在性乐观放行，避免 EpicFight/EpicColonies 的 Mixin 被静默跳过。
+  - 新增日志探针（前缀 `CT_PROBE`）：记录 mixin 应用决策与激活、`MeleeCombatAI.getAttackDistance` 的加成/结果、Epic Colonies 攻击距离条件（min/baseMax/extendedMax/目标距离/是否落在原范围/扩展范围/武器 category/style）、EpicFight 碰撞箱 reach 加成。每实体每类探针最多每 3 秒一条，便于在 latest.log 中定位停步但无法攻击的原因。
+
+### English
+
+- Logistics item rows now show the item's original Tooltip (name, attributes, enchantments, components and mod tooltips). Items are sorted ascending by effective armour (`armour + 4×toughness`) or main-hand attack damage, and display MineColonies equipment grades as `T` tiers: armour uses `getArmorLevel` T1–T5; weapons/tools/ranged/shields use the relevant EquipmentType's `getMiningLevel` (0–4 material tiers for weapons and durability-based tiers for ranged/shields). When width permits, the localized MineColonies grade wording is shown too (for example "T3 Iron"); otherwise only `T3`.
+- Logistics editing is now draft-based: Auto/Empty/item clicks only change the local draft; Confirm/Cancel buttons were added at the bottom-left of the centre menu. Confirm submits all differences to the server per building type + job; Cancel restores every slot and Mixed state to the last server-confirmed configuration. Leaving Logistics without confirming also discards the draft.
+- Hire/Recruit group headers now show current/capacity counts for Student, Knight trainee and Archer trainee (for example "Student 9/10"). Current counts are job holders in the colonies of the current dimension; capacities are the summed `getMaxInhabitants()` of matching Library / Combat Academy / Archery modules, refreshed every 250 ms.
+- In Recruit mode, training buildings (Combat Academy, Archery) are always visible when built; their right-list labels append apprentice current/capacity and their tooltip shows "Knight trainee X/Y / Archer trainee X/Y" instead of guard totals.
+- Guard attack-distance analysis and fix:
+  - The previous version added the weapon bonus only to Epic Fight's capability base reach (about 0.2 by default), while MineColonies pathing stopped at 2.0 + bonus; the actual Epic Colonies attack collider could therefore be shorter than the stopping distance, leaving guards swinging out of range or stuck. For citizens, Epic Fight's `getReach` now returns the same `2.0 + bonus` base as pathing (cavalry `2.4 + 1.2×bonus`), keeping the larger of that and the original capability reach. The `TargetInDistance` attack condition remains extended to `3.0 + bonus` (cavalry ×1.2), aligning stop distance, attack initiation and hit reach.
+  - The optional mixin plugin now falls back to optimistic application when ModList is not ready yet, so EpicFight/EpicColonies mixins are not silently skipped.
+  - Added `CT_PROBE` diagnostic logs: mixin application decisions/activation, `MeleeCombatAI.getAttackDistance` bonus/result, Epic Colonies attack condition (min/baseMax/extendedMax/target distance/in base or extended range/weapon category/style) and Epic Fight collider reach. Each probe is throttled to one line per entity per type every 3 seconds so latest.log can be used to diagnose stop-but-no-attack cases.
+
 ## 0.5.2 — 2026-12-29
 
 ### 中文

@@ -55,4 +55,24 @@ public final class GuardReach {
         }
         return bonus;
     }
+
+    /**
+     * Effective guard attack reach matching MeleeCombatAI's stop distance (2.0, cavalry 2.4)
+     * plus the weapon bonus. Epic Fight's Collider takes max(model length, entitypatch.getReach),
+     * so returning this from getReach makes the hitbox cover the same distance the guard paths to.
+     * Returns 0 when the weapon has no reach bonus.
+     */
+    public static double guardAttackReach(AbstractEntityCitizen citizen) {
+        double bonus = weaponReachBonus(citizen);
+        if (bonus <= 0.0D) {
+            return 0.0D;
+        }
+        boolean cavalry = false;
+        var data = citizen.getCitizenData();
+        if (data != null && data.getJob() != null && data.getJob().getJobRegistryEntry() != null) {
+            cavalry = "cavalry".equals(
+                data.getJob().getJobRegistryEntry().getKey().getPath());
+        }
+        return cavalry ? 2.4D + bonus * 1.2D : 2.0D + bonus;
+    }
 }

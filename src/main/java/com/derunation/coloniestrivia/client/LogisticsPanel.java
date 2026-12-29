@@ -14,6 +14,9 @@ import com.minecolonies.api.colony.buildings.views.IBuildingView;
 import com.minecolonies.api.colony.jobs.ModJobs;
 import com.minecolonies.api.colony.jobs.registry.JobEntry;
 import com.minecolonies.api.colony.permissions.Action;
+import com.minecolonies.api.equipment.ModEquipmentTypes;
+import com.minecolonies.api.equipment.registry.EquipmentTypeEntry;
+import com.minecolonies.api.util.ItemStackUtils;
 import dev.diorama.MapScreen;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -29,11 +32,17 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
 
 /**
  * Three-column logistics equipment panel.
@@ -68,7 +77,9 @@ public final class LogisticsPanel {
 
     private static int colonyId = -1;
     private static String error = "";
-    private static final Map<String, Map<String, Map<String, SlotRule>>> RULES = new HashMap<>();
+    private static Map<String, Map<String, Map<String, SlotRule>>> RULES = new HashMap<>();
+    /** Last server-confirmed rules; Cancel restores RULES from this snapshot. */
+    private static Map<String, Map<String, Map<String, SlotRule>>> APPLIED = new HashMap<>();
     /** Both sides are multi-select. Compatibility is pruned only when their intersection changes. */
     private static final Set<String> selectedTypes = new LinkedHashSet<>();
     private static final Set<String> selectedJobs = new LinkedHashSet<>();
@@ -134,9 +145,11 @@ public final class LogisticsPanel {
         error = "";
         if (colony.getID() != colonyId) {
             RULES.clear();
+            APPLIED.clear();
             selectedTypes.clear();
             selectedJobs.clear();
         }
+        RULES = copyRules(APPLIED);
         colonyId = colony.getID();
         if (selectedTypes.isEmpty() && selectedJobs.isEmpty()) {
             selectedTypes.add(LogisticsRules.GUARD_TOWER);
@@ -147,6 +160,7 @@ public final class LogisticsPanel {
     }
 
     public static void onExit() {
+        RULES = copyRules(APPLIED);
         if (searchBox != null) {
             searchBox.setFocused(false);
         }
@@ -439,7 +453,6 @@ public final class LogisticsPanel {
         if (entry == null) {
             return;
         }
-        Set<String> pairs = new LinkedHashSet<>();
         for (Target target : entry.targets()) {
             Map<String, SlotRule> slots = RULES
                 .computeIfAbsent(target.buildingType(), ignored -> new HashMap<>())
@@ -449,12 +462,69 @@ public final class LogisticsPanel {
             } else {
                 slots.put(entry.ruleSlot(), new SlotRule(entry.ruleSlot(), mode, item));
             }
-            pairs.add(target.buildingType() + "|" + target.job());
         }
+        pruneEmptyRules(RULES);
+    }
+
+    private static void pruneEmptyRules(
+        Map<String, Map<String, Map<String, SlotRule>>> source
+    ) {
+        for (Iterator<Map.Entry<String, Map<String, Map<String, SlotRule>>>> typeIterator =
+             source.entrySet().iterator(); typeIterator.hasNext(); ) {
+            Map.Entry<String, Map<String, Map<String, SlotRule>>> typeEntry = typeIterator.next();
+            for (Iterator<Map.Entry<String, Map<String, SlotRule>>> jobIterator =
+                 typeEntry.getValue().entrySet().iterator(); jobIterator.hasNext(); ) {
+                Map.Entry<String, Map<String, SlotRule>> jobEntry = jobIterator.next();
+                if (jobEntry.getValue().isEmpty()) {
+                    jobIterator.remove();
+                }
+            }
+            if (typeEntry.getValue().isEmpty()) {
+                typeIterator.remove();
+            }
+        }
+    }
+
+    private static Map<String, SlotRule> pairRules(
+        Map<String, Map<String, Map<String, SlotRule>>> source, String buildingType, String job
+    ) {
+        Map<String, Map<String, SlotRule>> byJob = source.get(buildingType);
+        if (byJob == null) {
+            return Map.of();
+        }
+        Map<String, SlotRule> rules = byJob.get(job);
+        return rules == null ? Map.of() : rules;
+    }
+
+    private static void collectPairs(
+        Map<String, Map<String, Map<String, SlotRule>>> source, Set<String> pairs
+    ) {
+        for (Map.Entry<String, Map<String, Map<String, SlotRule>>> type : source.entrySet()) {
+            for (String job : type.getValue().keySet()) {
+                pairs.add(type.getKey() + "|" + job);
+            }
+        }
+    }
+
+    private static void confirmDraft() {
+        Set<String> pairs = new LinkedHashSet<>();
+        collectPairs(APPLIED, pairs);
+        collectPairs(RULES, pairs);
         for (String pair : pairs) {
             int divider = pair.indexOf('|');
-            sendPairSave(pair.substring(0, divider), pair.substring(divider + 1));
+            String buildingType = pair.substring(0, divider);
+            String job = pair.substring(divider + 1);
+            if (!Objects.equals(pairRules(RULES, buildingType, job),
+                pairRules(APPLIED, buildingType, job))) {
+                sendPairSave(buildingType, job);
+            }
         }
+    }
+
+    private static void cancelDraft() {
+        RULES = copyRules(APPLIED);
+        cacheKey = "";
+        filteredKey = "";
     }
 
     private static void sendPairSave(String buildingType, String job) {
@@ -480,9 +550,10 @@ public final class LogisticsPanel {
         if (!error.isEmpty()) {
             return;
         }
-        RULES.clear();
+        boolean wasDirty = isDirty();
+        Map<String, Map<String, Map<String, SlotRule>>> parsed = new HashMap<>();
         for (Entry entry : entries) {
-            Map<String, Map<String, SlotRule>> byJob = RULES.computeIfAbsent(
+            Map<String, Map<String, SlotRule>> byJob = parsed.computeIfAbsent(
                 entry.buildingType(), ignored -> new HashMap<>());
             Map<String, SlotRule> slots = new HashMap<>();
             for (SlotRule rule : entry.rules()) {
@@ -490,6 +561,30 @@ public final class LogisticsPanel {
             }
             byJob.put(entry.job(), slots);
         }
+        APPLIED = parsed;
+        if (!wasDirty) {
+            RULES = copyRules(APPLIED);
+            cacheKey = "";
+            filteredKey = "";
+        }
+    }
+
+    private static Map<String, Map<String, Map<String, SlotRule>>> copyRules(
+        Map<String, Map<String, Map<String, SlotRule>>> source
+    ) {
+        Map<String, Map<String, Map<String, SlotRule>>> result = new HashMap<>();
+        for (Map.Entry<String, Map<String, Map<String, SlotRule>>> typeEntry : source.entrySet()) {
+            Map<String, Map<String, SlotRule>> byJob = new HashMap<>();
+            for (Map.Entry<String, Map<String, SlotRule>> jobEntry : typeEntry.getValue().entrySet()) {
+                byJob.put(jobEntry.getKey(), new HashMap<>(jobEntry.getValue()));
+            }
+            result.put(typeEntry.getKey(), byJob);
+        }
+        return result;
+    }
+
+    private static boolean isDirty() {
+        return !RULES.equals(APPLIED);
     }
 
     private static SlotRule ruleFor(String buildingType, String job, String slot) {
@@ -552,7 +647,7 @@ public final class LogisticsPanel {
         int listTop = searchY + 18;
         int bottomY = y + layout.height - 18;
         int rows = Math.max(1, (bottomY - listTop - 2) / ROW_HEIGHT);
-        int slotBottom = y + layout.height - 10;
+        int slotBottom = y + layout.height - 24;
         int slotVisibleRows = Math.max(1, (slotBottom - contentTop - 2) / SLOT_ROW_STEP);
         return new CenterMetrics(x, y, w, layout.height, contentTop, slotW, itemX, itemW,
             optionY, searchY, listTop, bottomY, rows, slotVisibleRows, slotBottom);
@@ -573,6 +668,14 @@ public final class LogisticsPanel {
 
     private static boolean inRect(double mouseX, double mouseY, int x, int y, int w, int h) {
         return mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
+    }
+
+    private static int actionButtonY(Layout layout) {
+        return layout.y + layout.height - 18;
+    }
+
+    private static int actionButtonWidth(CenterMetrics cm) {
+        return Math.max(28, Math.min(56, (cm.slotW - 8) / 2));
     }
 
     public static boolean isOver(MapScreen screen, double mouseX, double mouseY) {
@@ -628,10 +731,23 @@ public final class LogisticsPanel {
             int count = index >= 0 ? jobCounts[index] : 0;
             screen.setTooltipForNextRenderPass(Component.literal(count + " " + name.getString()));
         } else if (hoveredItem != null) {
-            screen.setTooltipForNextRenderPass(Component.literal(
-                BuiltInRegistries.ITEM.getKey(hoveredItem).toString()));
+            showItemTooltip(screen, hoveredItem);
         }
         graphics.flush();
+    }
+
+    private static void showItemTooltip(MapScreen screen, Item item) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level == null || minecraft.player == null) {
+            return;
+        }
+        ItemStack stack = new ItemStack(item);
+        List<net.minecraft.util.FormattedCharSequence> lines = stack.getTooltipLines(
+            Item.TooltipContext.of(minecraft.level),
+            minecraft.player,
+            TooltipFlag.Default.NORMAL
+        ).stream().map(Component::getVisualOrderText).toList();
+        screen.setTooltipForNextRenderPass(lines);
     }
 
     private static int buildingCountFor(String type, int[] counts) {
@@ -779,6 +895,7 @@ public final class LogisticsPanel {
         graphics.drawString(font, font.plainSubstrByWidth(title, w - 16),
             x + 8, y + 6, TEXT, false);
 
+        CenterMetrics cm = centerMetrics(layout);
         List<SlotEntry> entries = slotEntries();
         ensureSlotSelection(entries);
         if (entries.isEmpty()) {
@@ -793,10 +910,10 @@ public final class LogisticsPanel {
             String text = font.plainSubstrByWidth(message.getString(), w - 20);
             graphics.drawString(font, text, x + (w - font.width(text)) / 2,
                 y + layout.height / 2 - 4, HINT, false);
+            drawActionButtons(graphics, font, layout, cm, mouseX, mouseY);
             drawError(graphics, font, layout);
             return;
         }
-        CenterMetrics cm = centerMetrics(layout);
         SlotEntry selectedEntry = selectedSlotEntry(entries);
         int maxScroll = Math.max(0, entries.size() - cm.slotVisibleRows);
         if (slotScroll > maxScroll) {
@@ -881,7 +998,16 @@ public final class LogisticsPanel {
             }
             graphics.renderItem(stack, cm.itemX + 3, rowY + 1);
             String name = stack.getHoverName().getString();
-            String tag = weaponTag(stack);
+            String tag = selectedEntry == null ? "" : gradeTag(selectedEntry, stack);
+            if (selectedEntry != null) {
+                String grade = gradeName(selectedEntry, stack);
+                if (!grade.isEmpty()) {
+                    String full = tag + " " + grade;
+                    if (font.width(full) <= Math.max(24, cm.itemW - 26 - 36)) {
+                        tag = full;
+                    }
+                }
+            }
             int tagWidth = tag.isEmpty() ? 0 : font.width(tag) + 4;
             graphics.drawString(font, font.plainSubstrByWidth(name,
                     cm.itemW - 26 - tagWidth), cm.itemX + 22, rowY + 5,
@@ -897,7 +1023,36 @@ public final class LogisticsPanel {
         if (pageCount > 1) {
             drawPager(graphics, font, cm, pageCount, mouseX, mouseY);
         }
+        drawActionButtons(graphics, font, layout, cm, mouseX, mouseY);
         drawError(graphics, font, layout);
+    }
+
+    private static void drawActionButtons(
+        GuiGraphics graphics, Font font, Layout layout, CenterMetrics cm,
+        int mouseX, int mouseY
+    ) {
+        int buttonY = actionButtonY(layout);
+        int width = actionButtonWidth(cm);
+        int confirmX = layout.centerX + 6;
+        int cancelX = confirmX + width + 4;
+        boolean dirty = isDirty();
+        boolean confirmHovered = inRect(mouseX, mouseY, confirmX, buttonY, width, 14);
+        boolean cancelHovered = inRect(mouseX, mouseY, cancelX, buttonY, width, 14);
+        graphics.fill(confirmX, buttonY, confirmX + width, buttonY + 14,
+            dirty ? SELECTED : confirmHovered ? HOVER : ROW);
+        graphics.fill(cancelX, buttonY, cancelX + width, buttonY + 14,
+            cancelHovered ? HOVER : ROW);
+        drawBorder(graphics, confirmX, buttonY, width, 14, dirty ? ACCENT : BORDER);
+        drawBorder(graphics, cancelX, buttonY, width, 14, BORDER);
+        String confirm = font.plainSubstrByWidth(Component.translatable(
+            "coloniestrivia.logistics.confirm").getString(), width - 4);
+        String cancel = font.plainSubstrByWidth(Component.translatable(
+            "coloniestrivia.logistics.cancel").getString(), width - 4);
+        graphics.drawString(font, confirm,
+            confirmX + (width - font.width(confirm)) / 2, buttonY + 3,
+            dirty ? TEXT : HINT, false);
+        graphics.drawString(font, cancel,
+            cancelX + (width - font.width(cancel)) / 2, buttonY + 3, TEXT, false);
     }
 
     private static void renderRight(GuiGraphics graphics, Font font, Layout layout) {
@@ -994,7 +1149,7 @@ public final class LogisticsPanel {
         if (!error.isEmpty()) {
             graphics.drawString(font, font.plainSubstrByWidth(
                 Component.translatable(error).getString(), layout.centerW - 16),
-                layout.centerX + 8, layout.y + layout.height - 10, ERROR, false);
+                layout.centerX + 8, layout.y + layout.height - 30, ERROR, false);
         }
     }
 
@@ -1063,6 +1218,106 @@ public final class LogisticsPanel {
             : "coloniestrivia.logistics.one_handed").getString();
     }
 
+    private static boolean isArmorSlot(String ruleSlot) {
+        return LogisticsRules.HEAD.equals(ruleSlot) || LogisticsRules.CHEST.equals(ruleSlot)
+            || LogisticsRules.LEGS.equals(ruleSlot) || LogisticsRules.FEET.equals(ruleSlot);
+    }
+
+    private static EquipmentSlot equipmentSlotFor(String ruleSlot) {
+        return switch (ruleSlot) {
+            case LogisticsRules.HEAD -> EquipmentSlot.HEAD;
+            case LogisticsRules.CHEST -> EquipmentSlot.CHEST;
+            case LogisticsRules.LEGS -> EquipmentSlot.LEGS;
+            case LogisticsRules.FEET -> EquipmentSlot.FEET;
+            case LogisticsRules.OFFHAND -> EquipmentSlot.OFFHAND;
+            default -> EquipmentSlot.MAINHAND;
+        };
+    }
+
+    private static EquipmentTypeEntry equipmentTypeFor(SlotEntry entry) {
+        return switch (entry.ruleSlot()) {
+            case LogisticsRules.HEAD -> ModEquipmentTypes.helmet.get();
+            case LogisticsRules.CHEST -> ModEquipmentTypes.chestplate.get();
+            case LogisticsRules.LEGS -> ModEquipmentTypes.leggings.get();
+            case LogisticsRules.FEET -> ModEquipmentTypes.boots.get();
+            case LogisticsRules.OFFHAND -> ModEquipmentTypes.shield.get();
+            case LogisticsRules.MAINHAND -> {
+                String job = entry.job();
+                if (LogisticsRules.JOB_RANGER.equals(job)) {
+                    yield ModEquipmentTypes.bow.get();
+                }
+                if (LogisticsRules.JOB_MARKSMAN.equals(job)) {
+                    yield ModEquipmentTypes.crossbow.get();
+                }
+                if (LogisticsRules.JOB_CAVALRY.equals(job)) {
+                    yield ModEquipmentTypes.spear.get();
+                }
+                yield ModEquipmentTypes.sword.get();
+            }
+            default -> null;
+        };
+    }
+
+    private static int equipmentLevel(SlotEntry entry, ItemStack stack) {
+        EquipmentTypeEntry type = equipmentTypeFor(entry);
+        int level = type == null ? -1 : type.getMiningLevel(stack);
+        if (level < 0 && isArmorSlot(entry.ruleSlot())) {
+            level = ItemStackUtils.getArmorLevel(stack);
+        }
+        return level;
+    }
+
+    private static String gradeTag(SlotEntry entry, ItemStack stack) {
+        int level = equipmentLevel(entry, stack);
+        return level < 0 ? "T?" : "T" + level;
+    }
+
+    /** MineColonies grade wording for the item's real equipment level, or empty if unknown. */
+    private static String gradeName(SlotEntry entry, ItemStack stack) {
+        int level = equipmentLevel(entry, stack);
+        if (level < 0) {
+            return "";
+        }
+        if (isArmorSlot(entry.ruleSlot())) {
+            if (level <= 1) {
+                return Component.translatable("com.minecolonies.coremod.armorlevel.0").getString()
+                    + "/" + Component.translatable(
+                    "com.minecolonies.coremod.armorlevel.1").getString();
+            }
+            int key = Math.min(4, level - 1);
+            return Component.translatable("com.minecolonies.coremod.armorlevel." + key).getString();
+        }
+        return ItemStackUtils.swapToolGrade(level).getString();
+    }
+
+    private static double attributeAmount(
+        ItemStack stack, Holder<Attribute> attribute, EquipmentSlot slot
+    ) {
+        double[] value = {0.0D};
+        stack.forEachModifier(slot, (attr, modifier) -> {
+            if (attr.value() == attribute.value()
+                && modifier.operation() == AttributeModifier.Operation.ADD_VALUE) {
+                value[0] += modifier.amount();
+            }
+        });
+        return value[0];
+    }
+
+    private static double sortValue(SlotEntry entry, ItemStack stack) {
+        if (isArmorSlot(entry.ruleSlot())) {
+            EquipmentSlot slot = equipmentSlotFor(entry.ruleSlot());
+            return attributeAmount(stack, Attributes.ARMOR, slot)
+                + attributeAmount(stack, Attributes.ARMOR_TOUGHNESS, slot) * 4.0D;
+        }
+        if (LogisticsRules.MAINHAND.equals(entry.ruleSlot())) {
+            double attack = attributeAmount(stack, Attributes.ATTACK_DAMAGE, EquipmentSlot.MAINHAND);
+            if (attack > 0.0D) {
+                return attack;
+            }
+        }
+        return equipmentLevel(entry, stack);
+    }
+
     private static EditBox searchBox() {
         if (searchBox == null) {
             searchBox = new EditBox(Minecraft.getInstance().font, 0, 0, 100, 14,
@@ -1118,7 +1373,22 @@ public final class LogisticsPanel {
                 items.add(item);
             }
         }
-        items.sort(Comparator.comparing(item -> BuiltInRegistries.ITEM.getKey(item).toString()));
+        items.sort((first, second) -> {
+            ItemStack firstStack = new ItemStack(first);
+            ItemStack secondStack = new ItemStack(second);
+            int result = Double.compare(
+                sortValue(entry, firstStack), sortValue(entry, secondStack));
+            if (result != 0) {
+                return result;
+            }
+            result = Integer.compare(
+                equipmentLevel(entry, firstStack), equipmentLevel(entry, secondStack));
+            if (result != 0) {
+                return result;
+            }
+            return BuiltInRegistries.ITEM.getKey(first).toString()
+                .compareTo(BuiltInRegistries.ITEM.getKey(second).toString());
+        });
         cachedItems = items;
         filteredKey = "";
     }
@@ -1254,10 +1524,21 @@ public final class LogisticsPanel {
             return true;
         }
         if (inRect(mouseX, mouseY, layout.centerX, layout.y, layout.centerW, layout.height)) {
+            CenterMetrics cm = centerMetrics(layout);
+            int buttonWidth = actionButtonWidth(cm);
+            int buttonY = actionButtonY(layout);
+            if (inRect(mouseX, mouseY, layout.centerX + 6, buttonY, buttonWidth, 14)) {
+                confirmDraft();
+                return true;
+            }
+            if (inRect(mouseX, mouseY, layout.centerX + 6 + buttonWidth + 4, buttonY,
+                buttonWidth, 14)) {
+                cancelDraft();
+                return true;
+            }
             if (!bothSelected()) {
                 return true;
             }
-            CenterMetrics cm = centerMetrics(layout);
             List<SlotEntry> entries = slotEntries();
             ensureSlotSelection(entries);
             SlotEntry selectedEntry = selectedSlotEntry(entries);

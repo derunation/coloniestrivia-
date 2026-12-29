@@ -1,6 +1,7 @@
 package com.derunation.coloniestrivia.mixin;
 
 import com.derunation.coloniestrivia.combat.GuardReach;
+import com.derunation.coloniestrivia.combat.CombatReachProbe;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
@@ -22,6 +23,7 @@ public abstract class EpicFightGuardReachMixin {
     private void coloniestrivia$addGuardWeaponReach(
         InteractionHand hand, CallbackInfoReturnable<Float> cir
     ) {
+        CombatReachProbe.active("EpicFightGuardReachMixin");
         if (hand != InteractionHand.MAIN_HAND) {
             return;
         }
@@ -31,7 +33,12 @@ public abstract class EpicFightGuardReachMixin {
         }
         double bonus = GuardReach.weaponReachBonus(citizen);
         if (bonus > 0.0D) {
-            cir.setReturnValue(cir.getReturnValue() + (float) bonus);
+            float base = cir.getReturnValue();
+            // Match the minecolonies pathing stop distance (2.0 / cavalry 2.4 plus the bonus)
+            // instead of only adding the bonus to the capability's small base reach.
+            float result = (float) Math.max(base, GuardReach.guardAttackReach(citizen));
+            cir.setReturnValue(result);
+            CombatReachProbe.reach(citizen, bonus, base, result);
         }
     }
 }
