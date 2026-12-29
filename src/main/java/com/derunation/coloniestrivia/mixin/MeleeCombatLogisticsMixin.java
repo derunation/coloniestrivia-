@@ -1,5 +1,6 @@
 package com.derunation.coloniestrivia.mixin;
 
+import com.derunation.coloniestrivia.combat.GuardReach;
 import com.derunation.coloniestrivia.logistics.LogisticsService;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import com.minecolonies.api.util.InventoryUtils;
@@ -44,5 +45,17 @@ public abstract class MeleeCombatLogisticsMixin {
         }
         CitizenItemUtils.setHeldItem(citizen, InteractionHand.MAIN_HAND, slot);
         cir.setReturnValue(true);
+    }
+
+    @Inject(method = "getAttackDistance", at = @At("RETURN"), cancellable = true, remap = false)
+    private void coloniestrivia$weaponReachPathing(CallbackInfoReturnable<Double> cir) {
+        if (!(((TargetAIAccessor) this).coloniestrivia$getUser()
+            instanceof AbstractEntityCitizen citizen)) {
+            return;
+        }
+        double bonus = GuardReach.weaponReachBonus(citizen);
+        if (bonus > 0.0D) {
+            cir.setReturnValue(cir.getReturnValue() + bonus);
+        }
     }
 }

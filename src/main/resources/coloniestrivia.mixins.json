@@ -12,6 +12,7 @@
     "CompatibilityArmorLevelMixin",
     "DruidCombatAIMixin",
     "EntityAIMeleeHuscarlShieldMixin",
+    "EpicFightAttackDistanceMixin",
     "EpicFightGuardReachMixin",
     "FarmFieldPlotResizeMessageMixin",
     "GuardCommandMixin",

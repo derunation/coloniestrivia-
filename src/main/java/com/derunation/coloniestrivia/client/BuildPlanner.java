@@ -6055,7 +6055,7 @@ public final class BuildPlanner {
             } else {
                 updateHover(screen, mouseX, mouseY);
                 if (mode == Mode.LOGISTICS) {
-                    LogisticsPanel.render(screen, graphics, mouseX, mouseY);
+                    LogisticsPanel.render(screen, graphics, mouseX, mouseY, partialTick);
                 } else {
                     renderMenu(screen, graphics, mouseX, mouseY);
                     renderBuilderMenu(screen, graphics, mouseX, mouseY);

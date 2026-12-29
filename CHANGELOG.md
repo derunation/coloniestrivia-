@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.5.2 — 2026-12-29
+
+### 中文
+
+- 简化后勤界面文本：左栏仅保留“后勤”标题、一排四个建筑小屋物品图标和职业列表；建筑图标在方框内向右下各移动 1 像素，悬停 Tooltip 改为“数量 建筑名”（如“92 卫兵塔”），职业也使用同样简化的“数量 职业名”Tooltip。移除左栏的副标题、分区标题、选中摘要和置灰提示。
+- 中栏标题改为“所选建筑·所选职业·默认装备”；移除“作用范围”“各部位默认装备”“选择「头盔」”等标题。装备槽显示部位名和当前值（自动/留空/物品名/混合）；右侧是自动/留空按钮、搜索栏和物品列表。
+- 建筑与职业均改为多选：非置灰项点击可切换选中/取消；置灰项点击会清除两侧选择并只选中该项。移除已选项目时，会清理因此失去全部支持的对侧已选项，避免继续显示无支持的选择。
+- 主手/副手槽位按职业分化：骑士武器/骑士盾牌、弓箭手武器、神射手武器、首领侍卫武器、骑兵武器/骑兵盾牌；选择多个职业时同时显示每个职业的武器栏位。护甲槽位在所选建筑与职业的兼容组合间共享；若同一槽位在不同组合中的配置不同，显示“混合”，应用时统一写入所有目标组合。
+- 中栏搜索栏改用与库存模式一致的 `EditBox`（带边框、聚焦、长度限制、提示文本和光标），并复用库存模式的 Just Enough Characters 拼音匹配逻辑，支持全拼、首字母和物品 ID 搜索。
+- 底部操作提示改为“选择工作建筑与对应职业，并配置其默认装备”。
+- 按手持武器联动卫兵攻击距离：`MeleeCombatAI.getAttackDistance()` 附加武器 `ENTITY_INTERACTION_RANGE` 正值，从而影响 MineColonies 的寻路停止距离与近战攻击距离；Epic Fight 的 `TargetInDistance` 条件对 MineColonies 公民附加相同加成（仅对 max >= 2.0 的条件，骑兵按 1.2 缩放），让 Epic Colonies 的长矛等武器可以从更远处开始攻击；配合上一版的 `LivingEntityPatch.getReach`，攻击碰撞箱也会读取同样加成。Mixin 仍只在安装 Epic Fight 时启用。
+- 说明：该距离联动会把武器上的实体交互距离同时用于寻路停止距离、Epic Colonies 攻击触发距离和 Epic Fight 攻击碰撞箱；Epic Colonies 全局 `Max Attack Distance` 仍保留为基础上限（当前 3.0），武器加成在其上叠加。未做游戏内实机测试，需重启后验证。
+
+### English
+
+- Simplified Logistics text: the left column now has only the "Logistics" title, a row of four MineColonies hut-item icons and the job list. Icons are shifted 1 px right/down inside their boxes, and their tooltip is now "count building-name" (for example "92 Guard Tower"); job tooltips use the same "count job-name" form. Removed left-column subtitles, section headers, selection summaries and grey hints.
+- The centre title is now "selected buildings · selected jobs · Default equipment"; removed the "Scope", "Default equipment per slot" and "Choose Helmet" headers. Slot rows show the slot name and current value (Auto / Empty / item name / Mixed); the right side has Auto/Empty buttons, the search bar and the item list.
+- Building types and jobs are both multi-select: clicking a non-grey entry toggles it; clicking a grey entry clears both sides and selects only that entry. Removing a selected entry also prunes opposite entries whose only supporting selections disappeared.
+- Main-hand/off-hand slots are now split by job: Knight weapon/shield, Archer weapon, Marksman weapon, Huscarl weapon and Cavalry weapon/shield. Selecting several jobs shows every job's weapon slots at once. Armour slots are shared across compatible selected building/job pairs; differing rules for the same slot display as "Mixed" and applying a choice writes it to all target pairs.
+- The centre search bar now uses an `EditBox` like Stock mode (bordered, focused, length-limited, hint and cursor) and reuses the Stock view's Just Enough Characters pinyin matching (full pinyin, initials and item IDs).
+- Bottom help text is now "Select work buildings and matching jobs, then configure their default equipment".
+- Weapon-based guard reach integration: `MeleeCombatAI.getAttackDistance()` adds the weapon's positive `ENTITY_INTERACTION_RANGE` bonus, affecting MineColonies pathing stop distance and melee range; Epic Fight's `TargetInDistance` condition adds the same bonus for MineColonies citizens (only for conditions with max >= 2.0; cavalry scaled by 1.2), allowing Epic Colonies spear guards to start attacks farther away; combined with the previous `LivingEntityPatch.getReach` extension, attack colliders use the same bonus. These mixins still apply only when Epic Fight is installed.
+- Note: weapon interaction-range bonuses now affect pathing stop distance, Epic Colonies attack initiation distance and Epic Fight attack colliders together. Epic Colonies' global `Max Attack Distance` remains the base cap (currently 3.0), with the weapon bonus added on top. No in-game testing was performed; restart and verify in game.
+
 ## 0.5.1 — 2026-12-29
 
 ### 中文

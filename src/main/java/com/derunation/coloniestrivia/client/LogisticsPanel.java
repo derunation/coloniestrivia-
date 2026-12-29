@@ -18,12 +18,17 @@ import dev.diorama.MapScreen;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Player;
@@ -33,9 +38,10 @@ import net.minecraft.world.item.ItemStack;
 /**
  * Three-column logistics equipment panel.
  *
- * <p>Left: building-type icons (actual MineColonies hut items) and job list with a two-way
- * compatibility filter. Centre: slot list and exact-item picker. Right: a reserved placeholder
- * for future enchantment/decoration modules.</p>
+ * <p>Left: building-type icons (actual MineColonies hut items) and the job list, both multi-select
+ * with a two-way compatibility filter. Centre: shared armour slots plus one set of weapon/shield
+ * slots for every selected job, and the exact-item picker. Right: a reserved placeholder for future
+ * enchantment/decoration modules.</p>
  */
 public final class LogisticsPanel {
     private static final int MARGIN = 6;
@@ -43,7 +49,8 @@ public final class LogisticsPanel {
     private static final int PANEL_Y = 44;
     private static final int ROW_HEIGHT = 18;
     private static final int SLOT_ROW_HEIGHT = 22;
-    private static final int JOB_ROW_HEIGHT = 14;
+    private static final int SLOT_ROW_STEP = 23;
+    private static final int JOB_ROW_HEIGHT = 16;
     private static final int BG = 0xE6101024;
     private static final int BORDER = 0xFF5A5A7A;
     private static final int TEXT = 0xFFE4E4F4;
@@ -54,18 +61,21 @@ public final class LogisticsPanel {
     private static final int DISABLED_BG = 0xFF151520;
     private static final int DISABLED_TEXT = 0xFF67677C;
     private static final int EXACT = 0xFFFFD27A;
+    private static final int MIXED_COLOR = 0xFFFF9A6A;
     private static final int ACCENT = 0xFF7FA0E0;
     private static final int ERROR = 0xFFFF6A6A;
+    private static final String MIXED = "MIXED";
 
     private static int colonyId = -1;
     private static String error = "";
     private static final Map<String, Map<String, Map<String, SlotRule>>> RULES = new HashMap<>();
-    /** Null means "not selected"; a grey click clears both sides and selects only that side. */
-    private static String selectedType;
-    private static String selectedJob;
-    private static String pickerSlot;
-    private static String search = "";
+    /** Both sides are multi-select. Compatibility is pruned only when their intersection changes. */
+    private static final Set<String> selectedTypes = new LinkedHashSet<>();
+    private static final Set<String> selectedJobs = new LinkedHashSet<>();
+    private static String selectedSlotId;
+    private static EditBox searchBox;
     private static int page;
+    private static int slotScroll;
     private static String cacheKey = "";
     private static List<Item> cachedItems = List.of();
     private static String filteredKey = "";
@@ -73,6 +83,8 @@ public final class LogisticsPanel {
     private static Item hoveredItem;
     private static String hoveredBuildingType;
     private static String hoveredJob;
+    private static final SlotRule AUTO_RULE = new SlotRule("", LogisticsRules.AUTO, "");
+    private static final SlotRule MIXED_RULE = new SlotRule("", MIXED, "");
 
     private LogisticsPanel() {
     }
@@ -85,19 +97,29 @@ public final class LogisticsPanel {
 
     private record CenterMetrics(
         int x, int y, int w, int h, int contentTop, int slotW, int itemX, int itemW,
-        int optionY, int searchY, int listTop, int bottomY, int rows
+        int optionY, int searchY, int listTop, int bottomY, int rows,
+        int slotVisibleRows, int slotBottom
+    ) {
+    }
+
+    private record Target(String buildingType, String job) {
+    }
+
+    private record SlotEntry(
+        String id, String label, String ruleSlot, String job, List<Target> targets
     ) {
     }
 
     // ------------------------------------------------------------------
-    // Lifecycle and selection
+    // Lifecycle and multi-selection
     // ------------------------------------------------------------------
 
     public static void onEnter() {
-        search = "";
+        clearSearch();
         page = 0;
+        slotScroll = 0;
+        selectedSlotId = null;
         hoveredItem = null;
-        pickerSlot = null;
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.level == null) {
             colonyId = -1;
@@ -112,19 +134,22 @@ public final class LogisticsPanel {
         error = "";
         if (colony.getID() != colonyId) {
             RULES.clear();
-            selectedType = null;
-            selectedJob = null;
+            selectedTypes.clear();
+            selectedJobs.clear();
         }
         colonyId = colony.getID();
-        if (selectedType == null && selectedJob == null) {
-            selectedType = LogisticsRules.GUARD_TOWER;
-            selectedJob = LogisticsRules.JOB_KNIGHT;
+        if (selectedTypes.isEmpty() && selectedJobs.isEmpty()) {
+            selectedTypes.add(LogisticsRules.GUARD_TOWER);
+            selectedJobs.add(LogisticsRules.JOB_KNIGHT);
         }
         normalizeSelection();
         new RemoteLogisticsRequestMessage(colonyId, false, "", "", List.of()).sendToServer();
     }
 
     public static void onExit() {
+        if (searchBox != null) {
+            searchBox.setFocused(false);
+        }
         hoveredItem = null;
         hoveredBuildingType = null;
         hoveredJob = null;
@@ -161,73 +186,286 @@ public final class LogisticsPanel {
     }
 
     private static void normalizeSelection() {
-        if (selectedType != null && !LogisticsRules.isKnownBuildingType(selectedType)) {
-            selectedType = null;
-        }
-        if (selectedJob != null && !LogisticsRules.ALL_JOBS.contains(selectedJob)) {
-            selectedJob = null;
-        }
-        if (selectedType != null && selectedJob != null
-            && !LogisticsRules.jobsFor(selectedType).contains(selectedJob)) {
-            selectedJob = null;
-        }
-        ensurePickerSlot();
+        selectedTypes.removeIf(type -> !LogisticsRules.isKnownBuildingType(type));
+        selectedJobs.removeIf(job -> !LogisticsRules.ALL_JOBS.contains(job));
+        pruneSelections();
     }
 
-    private static void ensurePickerSlot() {
-        if (selectedType != null && selectedJob != null
-            && LogisticsRules.jobsFor(selectedType).contains(selectedJob)) {
-            List<String> slots = LogisticsRules.slotsFor(selectedJob);
-            if (pickerSlot == null || !slots.contains(pickerSlot)) {
-                pickerSlot = slots.get(0);
-            }
-        } else {
-            pickerSlot = null;
+    /**
+     * Drops jobs not supported by any selected building and buildings not supporting any remaining
+     * job. When either side is empty the compatibility filter is inactive.
+     */
+    private static void pruneSelections() {
+        if (selectedTypes.isEmpty() || selectedJobs.isEmpty()) {
+            return;
         }
+        boolean changed;
+        do {
+            changed = false;
+            for (Iterator<String> iterator = selectedJobs.iterator(); iterator.hasNext(); ) {
+                String job = iterator.next();
+                boolean supported = false;
+                for (String type : selectedTypes) {
+                    if (LogisticsRules.jobsFor(type).contains(job)) {
+                        supported = true;
+                        break;
+                    }
+                }
+                if (!supported) {
+                    iterator.remove();
+                    changed = true;
+                }
+            }
+            for (Iterator<String> iterator = selectedTypes.iterator(); iterator.hasNext(); ) {
+                String type = iterator.next();
+                boolean supported = false;
+                for (String job : selectedJobs) {
+                    if (LogisticsRules.jobsFor(type).contains(job)) {
+                        supported = true;
+                        break;
+                    }
+                }
+                if (!supported) {
+                    iterator.remove();
+                    changed = true;
+                }
+            }
+        } while (changed && !selectedTypes.isEmpty() && !selectedJobs.isEmpty());
     }
 
     private static boolean bothSelected() {
-        return selectedType != null && selectedJob != null
-            && LogisticsRules.jobsFor(selectedType).contains(selectedJob);
+        return !selectedTypes.isEmpty() && !selectedJobs.isEmpty();
     }
 
     private static boolean buildingAllowed(String buildingType) {
-        return selectedJob == null || LogisticsRules.jobsFor(buildingType).contains(selectedJob);
+        if (selectedJobs.isEmpty()) {
+            return true;
+        }
+        for (String job : selectedJobs) {
+            if (LogisticsRules.jobsFor(buildingType).contains(job)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean jobAllowed(String job) {
-        return selectedType == null || LogisticsRules.jobsFor(selectedType).contains(job);
+        if (selectedTypes.isEmpty()) {
+            return true;
+        }
+        for (String type : selectedTypes) {
+            if (LogisticsRules.jobsFor(type).contains(job)) {
+                return true;
+            }
+        }
+        return false;
     }
 
-    private static void resetPickerState() {
-        pickerSlot = null;
-        search = "";
+    private static void resetSlotState() {
+        selectedSlotId = null;
+        slotScroll = 0;
+        clearSearch();
         page = 0;
         cacheKey = "";
         filteredKey = "";
         hoveredItem = null;
-        ensurePickerSlot();
     }
 
     private static void selectBuilding(String buildingType) {
         if (!buildingAllowed(buildingType)) {
-            // Clicking a grey entry clears both sides and selects only the clicked entry.
-            selectedType = buildingType;
-            selectedJob = null;
+            // A grey entry clears both sides and becomes the only selection on its side.
+            selectedTypes.clear();
+            selectedJobs.clear();
+            selectedTypes.add(buildingType);
+        } else if (selectedTypes.remove(buildingType)) {
+            pruneSelections();
         } else {
-            selectedType = buildingType.equals(selectedType) ? null : buildingType;
+            selectedTypes.add(buildingType);
         }
-        resetPickerState();
+        resetSlotState();
     }
 
     private static void selectJob(String job) {
         if (!jobAllowed(job)) {
-            selectedJob = job;
-            selectedType = null;
+            selectedJobs.clear();
+            selectedTypes.clear();
+            selectedJobs.add(job);
+        } else if (selectedJobs.remove(job)) {
+            pruneSelections();
         } else {
-            selectedJob = job.equals(selectedJob) ? null : job;
+            selectedJobs.add(job);
         }
-        resetPickerState();
+        resetSlotState();
+    }
+
+    // ------------------------------------------------------------------
+    // Slot model (shared armour + per-job weapon slots)
+    // ------------------------------------------------------------------
+
+    private static List<String> orderedSelectedTypes() {
+        List<String> result = new ArrayList<>();
+        for (String type : LogisticsRules.BUILDING_TYPES) {
+            if (selectedTypes.contains(type)) {
+                result.add(type);
+            }
+        }
+        return result;
+    }
+
+    private static List<String> orderedSelectedJobs() {
+        List<String> result = new ArrayList<>();
+        for (String job : LogisticsRules.ALL_JOBS) {
+            if (selectedJobs.contains(job)) {
+                result.add(job);
+            }
+        }
+        return result;
+    }
+
+    private static List<String> weaponSlotsFor(String job) {
+        List<String> result = new ArrayList<>();
+        for (String slot : LogisticsRules.slotsFor(job)) {
+            if (LogisticsRules.MAINHAND.equals(slot) || LogisticsRules.OFFHAND.equals(slot)) {
+                result.add(slot);
+            }
+        }
+        return result;
+    }
+
+    private static List<SlotEntry> slotEntries() {
+        List<SlotEntry> result = new ArrayList<>();
+        if (!bothSelected()) {
+            return result;
+        }
+        List<String> types = orderedSelectedTypes();
+        List<String> jobs = orderedSelectedJobs();
+        List<Target> armorTargets = new ArrayList<>();
+        for (String type : types) {
+            for (String job : jobs) {
+                if (LogisticsRules.jobsFor(type).contains(job)) {
+                    armorTargets.add(new Target(type, job));
+                }
+            }
+        }
+        if (armorTargets.isEmpty()) {
+            return result;
+        }
+        for (String slot : List.of(LogisticsRules.HEAD, LogisticsRules.CHEST,
+            LogisticsRules.LEGS, LogisticsRules.FEET)) {
+            result.add(new SlotEntry("ARMOR:" + slot,
+                Component.translatable("coloniestrivia.logistics.slot." + slot).getString(),
+                slot, null, armorTargets));
+        }
+        for (String job : jobs) {
+            List<Target> targets = new ArrayList<>();
+            for (String type : types) {
+                if (LogisticsRules.jobsFor(type).contains(job)) {
+                    targets.add(new Target(type, job));
+                }
+            }
+            if (targets.isEmpty()) {
+                continue;
+            }
+            String jobName = Component.translatable(
+                "coloniestrivia.logistics.job." + LogisticsRules.shortJobName(job)).getString();
+            for (String slot : weaponSlotsFor(job)) {
+                String key = LogisticsRules.MAINHAND.equals(slot)
+                    ? "coloniestrivia.logistics.slot.job_weapon"
+                    : "coloniestrivia.logistics.slot.job_shield";
+                result.add(new SlotEntry(
+                    "JOB:" + job + ":" + slot,
+                    Component.translatable(key, jobName).getString(),
+                    slot, job, targets));
+            }
+        }
+        return result;
+    }
+
+    private static void ensureSlotSelection(List<SlotEntry> entries) {
+        if (entries.isEmpty()) {
+            selectedSlotId = null;
+            return;
+        }
+        boolean found = false;
+        for (SlotEntry entry : entries) {
+            if (entry.id().equals(selectedSlotId)) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            selectedSlotId = entries.get(0).id();
+            slotScroll = 0;
+            cacheKey = "";
+            filteredKey = "";
+        }
+    }
+
+    private static SlotEntry selectedSlotEntry(List<SlotEntry> entries) {
+        for (SlotEntry entry : entries) {
+            if (entry.id().equals(selectedSlotId)) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    private static SlotEntry selectedSlotEntry() {
+        List<SlotEntry> entries = slotEntries();
+        ensureSlotSelection(entries);
+        return selectedSlotEntry(entries);
+    }
+
+    private static SlotRule currentRuleForEntry(SlotEntry entry) {
+        SlotRule current = null;
+        for (Target target : entry.targets()) {
+            SlotRule rule = ruleFor(target.buildingType(), target.job(), entry.ruleSlot());
+            SlotRule normalized = rule == null ? AUTO_RULE : rule;
+            if (current == null) {
+                current = normalized;
+            } else if (!sameRule(current, normalized)) {
+                return MIXED_RULE;
+            }
+        }
+        return current == null ? AUTO_RULE : current;
+    }
+
+    private static boolean sameRule(SlotRule first, SlotRule second) {
+        return Objects.equals(first.mode(), second.mode())
+            && Objects.equals(first.item(), second.item());
+    }
+
+    private static void applyRuleToEntry(SlotEntry entry, String mode, String item) {
+        if (entry == null) {
+            return;
+        }
+        Set<String> pairs = new LinkedHashSet<>();
+        for (Target target : entry.targets()) {
+            Map<String, SlotRule> slots = RULES
+                .computeIfAbsent(target.buildingType(), ignored -> new HashMap<>())
+                .computeIfAbsent(target.job(), ignored -> new HashMap<>());
+            if (LogisticsRules.AUTO.equals(mode)) {
+                slots.remove(entry.ruleSlot());
+            } else {
+                slots.put(entry.ruleSlot(), new SlotRule(entry.ruleSlot(), mode, item));
+            }
+            pairs.add(target.buildingType() + "|" + target.job());
+        }
+        for (String pair : pairs) {
+            int divider = pair.indexOf('|');
+            sendPairSave(pair.substring(0, divider), pair.substring(divider + 1));
+        }
+    }
+
+    private static void sendPairSave(String buildingType, String job) {
+        List<SlotRule> rules = new ArrayList<>();
+        for (String candidate : LogisticsRules.SLOTS) {
+            SlotRule rule = ruleFor(buildingType, job, candidate);
+            if (rule != null && !LogisticsRules.AUTO.equals(rule.mode())) {
+                rules.add(rule);
+            }
+        }
+        new RemoteLogisticsRequestMessage(colonyId, true, buildingType, job, rules).sendToServer();
     }
 
     // ------------------------------------------------------------------
@@ -264,32 +502,6 @@ public final class LogisticsPanel {
         }
         Map<String, SlotRule> slots = byJob.get(job);
         return slots == null ? null : slots.get(slot);
-    }
-
-    private static void setRule(String buildingType, String job, String slot, String mode, String item) {
-        Map<String, Map<String, SlotRule>> byJob = RULES.computeIfAbsent(
-            buildingType, ignored -> new HashMap<>());
-        Map<String, SlotRule> slots = byJob.computeIfAbsent(job, ignored -> new HashMap<>());
-        if (LogisticsRules.AUTO.equals(mode)) {
-            slots.remove(slot);
-        } else {
-            slots.put(slot, new SlotRule(slot, mode, item));
-        }
-        List<SlotRule> rules = new ArrayList<>();
-        for (String candidate : LogisticsRules.SLOTS) {
-            SlotRule rule = ruleFor(buildingType, job, candidate);
-            if (rule != null && !LogisticsRules.AUTO.equals(rule.mode())) {
-                rules.add(rule);
-            }
-        }
-        new RemoteLogisticsRequestMessage(colonyId, true, buildingType, job, rules).sendToServer();
-    }
-
-    private static void applyCurrentSlot(String mode, String item) {
-        if (!bothSelected() || pickerSlot == null) {
-            return;
-        }
-        setRule(selectedType, selectedJob, pickerSlot, mode, item);
     }
 
     private static ItemStack itemStack(String itemId) {
@@ -334,18 +546,20 @@ public final class LogisticsPanel {
             slotW = Math.max(60, w - 18 - itemW);
         }
         int itemX = x + 6 + slotW + 6;
-        int contentTop = y + 34;
-        int optionY = contentTop + 12;
+        int contentTop = y + 22;
+        int optionY = contentTop;
         int searchY = optionY + 16;
         int listTop = searchY + 18;
         int bottomY = y + layout.height - 18;
         int rows = Math.max(1, (bottomY - listTop - 2) / ROW_HEIGHT);
+        int slotBottom = y + layout.height - 10;
+        int slotVisibleRows = Math.max(1, (slotBottom - contentTop - 2) / SLOT_ROW_STEP);
         return new CenterMetrics(x, y, w, layout.height, contentTop, slotW, itemX, itemW,
-            optionY, searchY, listTop, bottomY, rows);
+            optionY, searchY, listTop, bottomY, rows, slotVisibleRows, slotBottom);
     }
 
     private static int leftIconsTop(Layout layout) {
-        return layout.y + 34;
+        return layout.y + 20;
     }
 
     private static int leftIconSize(Layout layout) {
@@ -353,12 +567,8 @@ public final class LogisticsPanel {
         return Math.max(14, Math.min(22, available / 4));
     }
 
-    private static int leftSummaryY(Layout layout) {
-        return leftIconsTop(layout) + leftIconSize(layout) + 2;
-    }
-
     private static int leftJobsTop(Layout layout) {
-        return leftSummaryY(layout) + 11 + 9;
+        return leftIconsTop(layout) + leftIconSize(layout) + 8;
     }
 
     private static boolean inRect(double mouseX, double mouseY, int x, int y, int w, int h) {
@@ -379,7 +589,9 @@ public final class LogisticsPanel {
     // Rendering
     // ------------------------------------------------------------------
 
-    public static void render(MapScreen screen, GuiGraphics graphics, int mouseX, int mouseY) {
+    public static void render(
+        MapScreen screen, GuiGraphics graphics, int mouseX, int mouseY, float partialTick
+    ) {
         hoveredItem = null;
         hoveredBuildingType = null;
         hoveredJob = null;
@@ -402,31 +614,19 @@ public final class LogisticsPanel {
             computeCounts(colony, buildingCounts, jobCounts);
         }
         renderLeft(screen, graphics, font, layout, mouseX, mouseY, buildingCounts, jobCounts);
-        renderCenter(screen, graphics, font, layout, mouseX, mouseY);
+        renderCenter(screen, graphics, font, layout, mouseX, mouseY, partialTick);
         renderRight(graphics, font, layout);
         if (hoveredBuildingType != null) {
             Component name = Component.translatable(
                 "coloniestrivia.logistics.type." + LogisticsRules.shortJobName(hoveredBuildingType));
             int count = buildingCountFor(hoveredBuildingType, buildingCounts);
-            Component tip = Component.translatable(
-                "coloniestrivia.logistics.building.tooltip", name, count);
-            if (!buildingAllowed(hoveredBuildingType)) {
-                tip = tip.copy().append(Component.literal("\n")).append(
-                    Component.translatable("coloniestrivia.logistics.building.tooltip_grey"));
-            }
-            screen.setTooltipForNextRenderPass(tip);
+            screen.setTooltipForNextRenderPass(Component.literal(count + " " + name.getString()));
         } else if (hoveredJob != null) {
             Component name = Component.translatable(
                 "coloniestrivia.logistics.job." + LogisticsRules.shortJobName(hoveredJob));
             int index = LogisticsRules.ALL_JOBS.indexOf(hoveredJob);
             int count = index >= 0 ? jobCounts[index] : 0;
-            Component tip = Component.translatable(
-                "coloniestrivia.logistics.job.tooltip", name, count);
-            if (!jobAllowed(hoveredJob)) {
-                tip = tip.copy().append(Component.literal("\n")).append(
-                    Component.translatable("coloniestrivia.logistics.job.tooltip_grey"));
-            }
-            screen.setTooltipForNextRenderPass(tip);
+            screen.setTooltipForNextRenderPass(Component.literal(count + " " + name.getString()));
         } else if (hoveredItem != null) {
             screen.setTooltipForNextRenderPass(Component.literal(
                 BuiltInRegistries.ITEM.getKey(hoveredItem).toString()));
@@ -457,16 +657,12 @@ public final class LogisticsPanel {
             return;
         }
         for (ICitizenDataView citizen : citizens.values()) {
-            if (citizen == null) {
-                continue;
-            }
-            String citizenJob = citizen.getJob();
-            if (citizenJob == null) {
+            if (citizen == null || citizen.getJob() == null) {
                 continue;
             }
             int jobIndex = -1;
             for (int i = 0; i < LogisticsRules.ALL_JOBS.size(); i++) {
-                if (citizenJob.equals(jobTranslationKey(LogisticsRules.ALL_JOBS.get(i)))) {
+                if (citizen.getJob().equals(jobTranslationKey(LogisticsRules.ALL_JOBS.get(i)))) {
                     jobIndex = i;
                     break;
                 }
@@ -474,14 +670,14 @@ public final class LogisticsPanel {
             if (jobIndex < 0) {
                 continue;
             }
-            if (selectedType != null) {
+            if (!selectedTypes.isEmpty()) {
                 if (citizen.getWorkBuilding() == null) {
                     continue;
                 }
                 IBuildingView work = colony.getClientBuildingManager() == null ? null
                     : colony.getClientBuildingManager().getBuilding(citizen.getWorkBuilding());
                 if (work == null || work.getBuildingType() == null
-                    || !selectedType.equals(work.getBuildingType().getRegistryName().toString())) {
+                    || !selectedTypes.contains(work.getBuildingType().getRegistryName().toString())) {
                     continue;
                 }
             }
@@ -498,22 +694,17 @@ public final class LogisticsPanel {
         int w = layout.leftW;
         int cx = x + 6;
         graphics.drawString(font, Component.translatable("coloniestrivia.logistics.title"),
-            cx, y + 4, TEXT, false);
-        graphics.drawString(font, font.plainSubstrByWidth(
-            Component.translatable("coloniestrivia.logistics.subtitle").getString(), w - 12),
-            cx, y + 13, HINT, false);
-        graphics.drawString(font, font.plainSubstrByWidth(
-            Component.translatable("coloniestrivia.logistics.buildings").getString(), w - 12),
-            cx, y + 24, HINT, false);
+            cx, y + 6, TEXT, false);
 
         int iconSize = leftIconSize(layout);
         int iconsTop = leftIconsTop(layout);
         int iconGap = 3;
+        int iconOffset = (iconSize - 16) / 2 + 1;
         for (int i = 0; i < LogisticsRules.BUILDING_TYPES.size(); i++) {
             String type = LogisticsRules.BUILDING_TYPES.get(i);
             int bx = cx + i * (iconSize + iconGap);
             boolean allowed = buildingAllowed(type);
-            boolean selected = type.equals(selectedType);
+            boolean selected = selectedTypes.contains(type);
             boolean hovered = inRect(mouseX, mouseY, bx, iconsTop, iconSize, iconSize);
             if (hovered) {
                 hoveredBuildingType = type;
@@ -522,7 +713,7 @@ public final class LogisticsPanel {
                 selected ? SELECTED : hovered ? HOVER : ROW);
             ItemStack stack = buildingStack(type);
             if (!stack.isEmpty()) {
-                graphics.renderItem(stack, bx + (iconSize - 16) / 2, iconsTop + (iconSize - 16) / 2);
+                graphics.renderItem(stack, bx + iconOffset, iconsTop + iconOffset);
             }
             if (!allowed) {
                 graphics.fill(bx + 1, iconsTop + 1, bx + iconSize - 1, iconsTop + iconSize - 1,
@@ -532,27 +723,12 @@ public final class LogisticsPanel {
                 selected ? ACCENT : allowed ? BORDER : 0xFF3A3A48);
         }
 
-        String summary;
-        if (selectedType == null) {
-            summary = Component.translatable("coloniestrivia.logistics.building_none").getString();
-        } else {
-            int count = buildingCountFor(selectedType, buildingCounts);
-            summary = Component.translatable("coloniestrivia.logistics.building_summary",
-                Component.translatable("coloniestrivia.logistics.type."
-                    + LogisticsRules.shortJobName(selectedType)), count).getString();
-        }
-        graphics.drawString(font, font.plainSubstrByWidth(summary, w - 12),
-            cx, leftSummaryY(layout), selectedType == null ? HINT : TEXT, false);
-        graphics.drawString(font, font.plainSubstrByWidth(
-            Component.translatable("coloniestrivia.logistics.jobs").getString(), w - 12),
-            cx, leftSummaryY(layout) + 11, HINT, false);
-
         int jobsTop = leftJobsTop(layout);
         for (int i = 0; i < LogisticsRules.ALL_JOBS.size(); i++) {
             String job = LogisticsRules.ALL_JOBS.get(i);
             int rowY = jobsTop + i * (JOB_ROW_HEIGHT + 1);
             boolean allowed = jobAllowed(job);
-            boolean selected = job.equals(selectedJob);
+            boolean selected = selectedJobs.contains(job);
             boolean hovered = inRect(mouseX, mouseY, cx, rowY, w - 12, JOB_ROW_HEIGHT);
             if (hovered) {
                 hoveredJob = job;
@@ -564,52 +740,55 @@ public final class LogisticsPanel {
             }
             String name = Component.translatable(
                 "coloniestrivia.logistics.job." + LogisticsRules.shortJobName(job)).getString();
-            String count = Component.translatable(
-                "coloniestrivia.logistics.job_count", jobCounts[i]).getString();
-            int countWidth = font.width(count);
-            graphics.drawString(font, font.plainSubstrByWidth(name, w - 30 - countWidth),
-                cx + 6, rowY + 3, allowed ? (selected ? TEXT : 0xFFCFCFE0) : DISABLED_TEXT, false);
-            graphics.drawString(font, count, x + w - 8 - countWidth, rowY + 3,
-                allowed ? HINT : DISABLED_TEXT, false);
+            graphics.drawString(font, font.plainSubstrByWidth(name, w - 18),
+                cx + 6, rowY + 4, allowed ? (selected ? TEXT : 0xFFCFCFE0) : DISABLED_TEXT, false);
         }
+    }
 
-        int hintY = y + layout.height - 24;
-        drawWrapped(graphics, font, Component.translatable(
-            "coloniestrivia.logistics.click_grey").getString(), cx, hintY, w - 12, HINT);
+    private static String joinedBuildingNames() {
+        List<String> names = new ArrayList<>();
+        for (String type : orderedSelectedTypes()) {
+            names.add(Component.translatable("coloniestrivia.logistics.type."
+                + LogisticsRules.shortJobName(type)).getString());
+        }
+        return names.isEmpty() ? Component.translatable("coloniestrivia.logistics.unset").getString()
+            : String.join(Component.translatable(
+                "coloniestrivia.logistics.name_separator").getString(), names);
+    }
+
+    private static String joinedJobNames() {
+        List<String> names = new ArrayList<>();
+        for (String job : orderedSelectedJobs()) {
+            names.add(Component.translatable("coloniestrivia.logistics.job."
+                + LogisticsRules.shortJobName(job)).getString());
+        }
+        return names.isEmpty() ? Component.translatable("coloniestrivia.logistics.unset").getString()
+            : String.join(Component.translatable(
+                "coloniestrivia.logistics.name_separator").getString(), names);
     }
 
     private static void renderCenter(
-        MapScreen screen, GuiGraphics graphics, Font font, Layout layout, int mouseX, int mouseY
+        MapScreen screen, GuiGraphics graphics, Font font, Layout layout, int mouseX, int mouseY,
+        float partialTick
     ) {
         int x = layout.centerX;
         int y = layout.y;
         int w = layout.centerW;
-        String jobName = selectedJob == null
-            ? Component.translatable("coloniestrivia.logistics.unset").getString()
-            : Component.translatable("coloniestrivia.logistics.job."
-                + LogisticsRules.shortJobName(selectedJob)).getString();
-        String buildingName = selectedType == null
-            ? Component.translatable("coloniestrivia.logistics.unset").getString()
-            : Component.translatable("coloniestrivia.logistics.type."
-                + LogisticsRules.shortJobName(selectedType)).getString();
-        Component title = Component.translatable("coloniestrivia.logistics.default_equipment");
-        if (selectedJob != null) {
-            title = title.copy().append(Component.literal(" · ")).append(
-                Component.translatable("coloniestrivia.logistics.job."
-                    + LogisticsRules.shortJobName(selectedJob)));
-        }
-        graphics.drawString(font, font.plainSubstrByWidth(title.getString(), w - 16),
+        String title = joinedBuildingNames() + "·" + joinedJobNames() + "·"
+            + Component.translatable("coloniestrivia.logistics.default_equipment").getString();
+        graphics.drawString(font, font.plainSubstrByWidth(title, w - 16),
             x + 8, y + 6, TEXT, false);
-        graphics.drawString(font, font.plainSubstrByWidth(
-            Component.translatable("coloniestrivia.logistics.scope", buildingName, jobName)
-                .getString(), w - 16), x + 8, y + 18, HINT, false);
 
-        if (!bothSelected()) {
-            String key = selectedType == null && selectedJob == null
+        List<SlotEntry> entries = slotEntries();
+        ensureSlotSelection(entries);
+        if (entries.isEmpty()) {
+            String key = selectedTypes.isEmpty() && selectedJobs.isEmpty()
                 ? "coloniestrivia.logistics.no_selection"
-                : selectedType == null
+                : selectedTypes.isEmpty()
                     ? "coloniestrivia.logistics.need_building"
-                    : "coloniestrivia.logistics.need_job";
+                    : selectedJobs.isEmpty()
+                        ? "coloniestrivia.logistics.need_job"
+                        : "coloniestrivia.logistics.no_compatible";
             Component message = Component.translatable(key);
             String text = font.plainSubstrByWidth(message.getString(), w - 20);
             graphics.drawString(font, text, x + (w - font.width(text)) / 2,
@@ -617,47 +796,57 @@ public final class LogisticsPanel {
             drawError(graphics, font, layout);
             return;
         }
-        ensurePickerSlot();
         CenterMetrics cm = centerMetrics(layout);
-        String slotName = Component.translatable(
-            "coloniestrivia.logistics.slot." + pickerSlot).getString();
-        graphics.drawString(font, font.plainSubstrByWidth(
-            Component.translatable("coloniestrivia.logistics.slots_title").getString(),
-            cm.slotW - 4), x + 6, cm.contentTop, HINT, false);
-        graphics.drawString(font, font.plainSubstrByWidth(
-            Component.translatable("coloniestrivia.logistics.pick_title", slotName).getString(),
-            cm.itemW - 4), cm.itemX, cm.contentTop, HINT, false);
+        SlotEntry selectedEntry = selectedSlotEntry(entries);
+        int maxScroll = Math.max(0, entries.size() - cm.slotVisibleRows);
+        if (slotScroll > maxScroll) {
+            slotScroll = maxScroll;
+        }
+        if (slotScroll < 0) {
+            slotScroll = 0;
+        }
 
-        List<String> slots = LogisticsRules.slotsFor(selectedJob);
-        int slotTop = cm.contentTop + 12;
-        for (int i = 0; i < slots.size(); i++) {
-            String slot = slots.get(i);
-            int rowY = slotTop + i * (SLOT_ROW_HEIGHT + 1);
-            boolean selected = slot.equals(pickerSlot);
+        for (int row = 0; row < cm.slotVisibleRows; row++) {
+            int index = slotScroll + row;
+            if (index >= entries.size()) {
+                break;
+            }
+            SlotEntry entry = entries.get(index);
+            int rowY = cm.contentTop + row * SLOT_ROW_STEP;
+            boolean selected = entry.id().equals(selectedSlotId);
             boolean hovered = inRect(mouseX, mouseY, x + 6, rowY, cm.slotW, SLOT_ROW_HEIGHT);
             graphics.fill(x + 6, rowY, x + 6 + cm.slotW, rowY + SLOT_ROW_HEIGHT,
                 selected ? 0xFF243B5E : hovered ? HOVER : ROW);
             if (selected) {
                 graphics.fill(x + 6, rowY, x + 8, rowY + SLOT_ROW_HEIGHT, ACCENT);
             }
-            drawSlotText(graphics, font, x + 10, rowY, cm.slotW - 12, slot);
+            drawSlotText(graphics, font, x + 10, rowY, cm.slotW - 12, entry);
+        }
+        if (entries.size() > cm.slotVisibleRows) {
+            int trackX = x + 6 + cm.slotW - 4;
+            int trackHeight = cm.slotBottom - cm.contentTop;
+            int thumbHeight = Math.max(8, trackHeight * cm.slotVisibleRows / entries.size());
+            int thumbY = cm.contentTop + (trackHeight - thumbHeight) * slotScroll
+                / Math.max(1, maxScroll);
+            graphics.fill(trackX, cm.contentTop, trackX + 3, cm.slotBottom, 0xFF303044);
+            graphics.fill(trackX, thumbY, trackX + 3, thumbY + thumbHeight, 0xFFB2B2D0);
         }
 
-        SlotRule current = ruleFor(selectedType, selectedJob, pickerSlot);
+        SlotRule current = selectedEntry == null ? AUTO_RULE : currentRuleForEntry(selectedEntry);
         int optionWidth = Math.max(24, (cm.itemW - 4) / 2);
         drawModeButton(graphics, font, cm.itemX, cm.optionY, optionWidth,
             Component.translatable("coloniestrivia.logistics.mode.auto_short"),
-            current == null || LogisticsRules.AUTO.equals(current.mode()), mouseX, mouseY);
+            current != null && LogisticsRules.AUTO.equals(current.mode()), mouseX, mouseY);
         drawModeButton(graphics, font, cm.itemX + optionWidth + 4, cm.optionY, optionWidth,
             Component.translatable("coloniestrivia.logistics.mode.none_short"),
             current != null && LogisticsRules.NONE.equals(current.mode()), mouseX, mouseY);
 
-        graphics.fill(cm.itemX, cm.searchY, cm.itemX + cm.itemW, cm.searchY + 14, 0xFF0E0E1A);
-        drawBorder(graphics, cm.itemX, cm.searchY, cm.itemW, 14, BORDER);
-        String searchText = search.isEmpty()
-            ? Component.translatable("coloniestrivia.logistics.search").getString() : search;
-        graphics.drawString(font, font.plainSubstrByWidth(searchText, cm.itemW - 8),
-            cm.itemX + 4, cm.searchY + 3, search.isEmpty() ? HINT : TEXT, false);
+        EditBox box = searchBox();
+        box.setPosition(cm.itemX, cm.searchY);
+        box.setWidth(Math.max(20, cm.itemW));
+        box.setHeight(14);
+        box.setFocused(true);
+        box.render(graphics, mouseX, mouseY, partialTick);
 
         ensureFiltered();
         int pageCount = pageCount(cm.rows);
@@ -715,7 +904,6 @@ public final class LogisticsPanel {
         int x = layout.rightX;
         int y = layout.y;
         int w = layout.rightW;
-        int h = layout.height;
         graphics.drawString(font, font.plainSubstrByWidth(
             Component.translatable("coloniestrivia.logistics.future.title").getString(), w - 12),
             x + 6, y + 4, TEXT, false);
@@ -730,19 +918,21 @@ public final class LogisticsPanel {
     }
 
     private static void drawSlotText(
-        GuiGraphics graphics, Font font, int x, int rowY, int width, String slot
+        GuiGraphics graphics, Font font, int x, int rowY, int width, SlotEntry entry
     ) {
-        graphics.drawString(font, font.plainSubstrByWidth(
-            Component.translatable("coloniestrivia.logistics.slot." + slot).getString(), width),
+        graphics.drawString(font, font.plainSubstrByWidth(entry.label(), width),
             x, rowY + 3, TEXT, false);
-        SlotRule rule = ruleFor(selectedType, selectedJob, slot);
+        SlotRule rule = currentRuleForEntry(entry);
         String value;
         int color;
-        if (rule == null || LogisticsRules.AUTO.equals(rule.mode())) {
-            value = Component.translatable("coloniestrivia.logistics.mode.AUTO").getString();
+        if (MIXED.equals(rule.mode())) {
+            value = Component.translatable("coloniestrivia.logistics.mixed").getString();
+            color = MIXED_COLOR;
+        } else if (rule == null || LogisticsRules.AUTO.equals(rule.mode())) {
+            value = Component.translatable("coloniestrivia.logistics.mode.auto_short").getString();
             color = HINT;
         } else if (LogisticsRules.NONE.equals(rule.mode())) {
-            value = Component.translatable("coloniestrivia.logistics.mode.NONE").getString();
+            value = Component.translatable("coloniestrivia.logistics.mode.none_short").getString();
             color = 0xFFFFC857;
         } else {
             ItemStack stack = itemStack(rule.item());
@@ -873,16 +1063,50 @@ public final class LogisticsPanel {
             : "coloniestrivia.logistics.one_handed").getString();
     }
 
+    private static EditBox searchBox() {
+        if (searchBox == null) {
+            searchBox = new EditBox(Minecraft.getInstance().font, 0, 0, 100, 14,
+                Component.translatable("coloniestrivia.logistics.search"));
+            searchBox.setBordered(true);
+            searchBox.setMaxLength(64);
+            searchBox.setHint(Component.translatable("coloniestrivia.logistics.search.hint"));
+            searchBox.setResponder(value -> {
+                page = 0;
+                filteredKey = "";
+            });
+        }
+        return searchBox;
+    }
+
+    private static String searchQuery() {
+        return searchBox == null ? "" : searchBox.getValue();
+    }
+
+    private static void clearSearch() {
+        if (searchBox != null) {
+            searchBox.setValue("");
+        }
+    }
+
     private static void ensureItems() {
-        String key = selectedType + "|" + selectedJob + "|" + pickerSlot;
+        List<SlotEntry> entries = slotEntries();
+        ensureSlotSelection(entries);
+        SlotEntry entry = selectedSlotEntry(entries);
+        String key = selectedSlotId + "|" + (entry == null ? "" : entry.job())
+            + "|" + (entry == null ? "" : entry.ruleSlot());
         if (key.equals(cacheKey)) {
             return;
         }
         cacheKey = key;
-        if (pickerSlot == null || !bothSelected()) {
+        if (entry == null) {
             cachedItems = List.of();
             filteredKey = "";
             return;
+        }
+        String filterJob = entry.job();
+        if (filterJob == null) {
+            filterJob = selectedJobs.isEmpty() ? LogisticsRules.JOB_KNIGHT
+                : selectedJobs.iterator().next();
         }
         List<Item> items = new ArrayList<>();
         for (Item item : BuiltInRegistries.ITEM) {
@@ -890,7 +1114,7 @@ public final class LogisticsPanel {
             if (stack.isEmpty()) {
                 continue;
             }
-            if (LogisticsService.isAllowedForSlot(selectedJob, pickerSlot, stack)) {
+            if (LogisticsService.isAllowedForSlot(filterJob, entry.ruleSlot(), stack)) {
                 items.add(item);
             }
         }
@@ -901,12 +1125,12 @@ public final class LogisticsPanel {
 
     private static void ensureFiltered() {
         ensureItems();
-        String key = cacheKey + "|" + search;
+        String key = cacheKey + "|" + searchQuery();
         if (key.equals(filteredKey)) {
             return;
         }
         filteredKey = key;
-        String query = search.toLowerCase(Locale.ROOT).trim();
+        String query = searchQuery().trim().toLowerCase(Locale.ROOT);
         if (query.isEmpty()) {
             filteredItems = cachedItems;
             return;
@@ -914,8 +1138,8 @@ public final class LogisticsPanel {
         List<Item> result = new ArrayList<>();
         for (Item item : cachedItems) {
             String id = BuiltInRegistries.ITEM.getKey(item).toString().toLowerCase(Locale.ROOT);
-            String name = new ItemStack(item).getHoverName().getString().toLowerCase(Locale.ROOT);
-            if (id.contains(query) || name.contains(query)) {
+            String name = new ItemStack(item).getHoverName().getString();
+            if (PinyinSearch.matches(name, id, query)) {
                 result.add(item);
             }
         }
@@ -940,31 +1164,22 @@ public final class LogisticsPanel {
     // ------------------------------------------------------------------
 
     public static boolean handleCharTyped(char character, int modifiers) {
-        if (!bothSelected() || pickerSlot == null || Character.isISOControl(character)) {
+        if (!bothSelected() || selectedSlotId == null || Character.isISOControl(character)) {
             return false;
         }
-        if (search.length() < 48) {
-            search += character;
-            page = 0;
-        }
+        searchBox().charTyped(character, modifiers);
         return true;
     }
 
     public static boolean handleKeyPressed(int key, int scanCode, int modifiers) {
-        if (pickerSlot == null) {
+        if (!bothSelected() || selectedSlotId == null) {
             return false;
         }
         if (key == 256) {
             // Escape is owned by BuildPlanner so it can exit Logistics mode.
             return false;
         }
-        if (key == 259) {
-            if (!search.isEmpty()) {
-                search = search.substring(0, search.offsetByCodePoints(search.length(), -1));
-                page = 0;
-            }
-            return true;
-        }
+        searchBox().keyPressed(key, scanCode, modifiers);
         // While a slot is selected the panel owns keyboard letters for its search box, so
         // MapScreen hotkeys (inventory, etc.) must not close the map mid-typing.
         return true;
@@ -977,10 +1192,22 @@ public final class LogisticsPanel {
         if (!isOver(screen, mouseX, mouseY)) {
             return false;
         }
-        if (bothSelected() && pickerSlot != null) {
+        if (bothSelected()) {
             CenterMetrics cm = centerMetrics(layout);
-            if (inRect(mouseX, mouseY, cm.itemX, cm.listTop, cm.itemW,
-                Math.max(0, cm.bottomY - cm.listTop))) {
+            List<SlotEntry> entries = slotEntries();
+            ensureSlotSelection(entries);
+            if (inRect(mouseX, mouseY, layout.centerX + 6, cm.contentTop, cm.slotW,
+                Math.max(0, cm.slotBottom - cm.contentTop))) {
+                int maxScroll = Math.max(0, entries.size() - cm.slotVisibleRows);
+                if (scrollY != 0.0D) {
+                    slotScroll = Math.max(0, Math.min(maxScroll,
+                        slotScroll + (scrollY > 0.0D ? -1 : 1)));
+                }
+                return true;
+            }
+            if (selectedSlotEntry(entries) != null
+                && inRect(mouseX, mouseY, cm.itemX, cm.listTop, cm.itemW,
+                    Math.max(0, cm.bottomY - cm.listTop))) {
                 ensureFiltered();
                 int count = pageCount(cm.rows);
                 if (scrollY != 0.0D) {
@@ -1030,32 +1257,44 @@ public final class LogisticsPanel {
             if (!bothSelected()) {
                 return true;
             }
-            ensurePickerSlot();
             CenterMetrics cm = centerMetrics(layout);
-            List<String> slots = LogisticsRules.slotsFor(selectedJob);
-            int slotTop = cm.contentTop + 12;
-            for (int i = 0; i < slots.size(); i++) {
-                int rowY = slotTop + i * (SLOT_ROW_HEIGHT + 1);
-                if (inRect(mouseX, mouseY, layout.centerX + 6, rowY, cm.slotW,
-                    SLOT_ROW_HEIGHT)) {
-                    if (!slots.get(i).equals(pickerSlot)) {
-                        pickerSlot = slots.get(i);
-                        search = "";
+            List<SlotEntry> entries = slotEntries();
+            ensureSlotSelection(entries);
+            SlotEntry selectedEntry = selectedSlotEntry(entries);
+            if (selectedEntry == null) {
+                return true;
+            }
+            if (inRect(mouseX, mouseY, layout.centerX + 6, cm.contentTop, cm.slotW,
+                Math.max(0, cm.slotBottom - cm.contentTop))) {
+                int row = (int) ((mouseY - cm.contentTop) / SLOT_ROW_STEP);
+                int index = slotScroll + row;
+                if (row >= 0 && row < cm.slotVisibleRows && index >= 0
+                    && index < entries.size()) {
+                    String id = entries.get(index).id();
+                    if (!id.equals(selectedSlotId)) {
+                        selectedSlotId = id;
+                        clearSearch();
                         page = 0;
                         cacheKey = "";
                         filteredKey = "";
                     }
-                    return true;
                 }
+                return true;
             }
             int optionWidth = Math.max(24, (cm.itemW - 4) / 2);
             if (inRect(mouseX, mouseY, cm.itemX, cm.optionY, optionWidth, 14)) {
-                applyCurrentSlot(LogisticsRules.AUTO, "");
+                applyRuleToEntry(selectedEntry, LogisticsRules.AUTO, "");
                 return true;
             }
             if (inRect(mouseX, mouseY, cm.itemX + optionWidth + 4, cm.optionY,
                 optionWidth, 14)) {
-                applyCurrentSlot(LogisticsRules.NONE, "");
+                applyRuleToEntry(selectedEntry, LogisticsRules.NONE, "");
+                return true;
+            }
+            if (inRect(mouseX, mouseY, cm.itemX, cm.searchY, cm.itemW, 14)) {
+                EditBox box = searchBox();
+                box.mouseClicked(mouseX, mouseY, button);
+                box.setFocused(true);
                 return true;
             }
             ensureFiltered();
@@ -1076,7 +1315,7 @@ public final class LogisticsPanel {
                 int index = page * cm.rows + row;
                 if (row >= 0 && row < cm.rows && index >= 0 && index < filteredItems.size()) {
                     Item item = filteredItems.get(index);
-                    applyCurrentSlot(LogisticsRules.EXACT,
+                    applyRuleToEntry(selectedEntry, LogisticsRules.EXACT,
                         BuiltInRegistries.ITEM.getKey(item).toString());
                 }
             }
