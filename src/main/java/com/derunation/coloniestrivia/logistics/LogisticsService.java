@@ -52,6 +52,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ShieldItem;
 import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.neoforge.items.IItemHandler;
 
@@ -456,7 +457,7 @@ public final class LogisticsService {
                 && !LogisticsRules.JOB_CAVALRY.equals(job)) {
                 return false;
             }
-            return shieldUnlocked(worker) && ModEquipmentTypes.shield.get().checkIsEquipment(stack);
+            return shieldUnlocked(worker) && stack.getItem() instanceof ShieldItem;
         }
         EquipmentSlot equipmentSlot = equipmentSlot(slot);
         if (equipmentSlot == null) {
@@ -709,8 +710,15 @@ public final class LogisticsService {
             return ModEquipmentTypes.sword.get().checkIsEquipment(stack);
         }
         if (LogisticsRules.JOB_HUSCARL.equals(job)) {
-            return Boolean.TRUE.equals(twoHanded(stack))
-                && ItemStackUtils.doesItemServeAsWeapon(stack);
+            if (!ItemStackUtils.doesItemServeAsWeapon(stack)) {
+                return false;
+            }
+            Boolean epicFightTwoHand = epicFightSupportsTwoHandedStyle(stack);
+            // Keep the previous Epic Knights twoHanded list and additionally accept weapons that
+            // Epic Fight lets the guard operate two-handed (longsword/spear dual-use, greatsword,
+            // tachi, uchigatana, etc.).
+            return Boolean.TRUE.equals(epicFightTwoHand)
+                || Boolean.TRUE.equals(twoHanded(stack));
         }
         if (LogisticsRules.JOB_RANGER.equals(job)) {
             return ModEquipmentTypes.bow.get().checkIsEquipment(stack);
@@ -734,10 +742,56 @@ public final class LogisticsService {
         if (LogisticsRules.OFFHAND.equals(slot)) {
             return (LogisticsRules.JOB_KNIGHT.equals(job)
                 || LogisticsRules.JOB_CAVALRY.equals(job))
-                && ModEquipmentTypes.shield.get().checkIsEquipment(stack);
+                && stack.getItem() instanceof ShieldItem;
         }
         EquipmentSlot equipmentSlot = equipmentSlot(slot);
         return equipmentSlot != null && stack.getItem() instanceof ArmorItem armor
             && armor.getEquipmentSlot() == equipmentSlot;
+    }
+
+    /**
+     * Epic Fight capability check for a two-hand style. Returns null when Epic Fight is absent or
+     * the capability API is unavailable, so callers can fall back to Epic Knights' own twoHanded
+     * flag. A non-null Boolean reflects the actual Epic Fight capability style support (including
+     * dual-use weapons that can be used both one-handed and two-handed).
+     */
+    public static Boolean epicFightSupportsTwoHandedStyle(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return null;
+        }
+        try {
+            Class<?> capabilities = Class.forName(
+                "yesman.epicfight.world.capabilities.EpicFightCapabilities");
+            Method getItemCapability = capabilities.getMethod(
+                "getItemCapability", ItemStack.class);
+            Object result = getItemCapability.invoke(null, stack);
+            if (!(result instanceof Optional<?> optional) || optional.isEmpty()) {
+                return null;
+            }
+            Object capability = optional.get();
+            Object category = capability.getClass().getMethod("getWeaponCategory")
+                .invoke(capability);
+            String categoryName = String.valueOf(category);
+            // SWORD / DAGGER use the TWO_HAND style for dual-wielding, not for operating a
+            // single weapon with two hands.
+            if ("SWORD".equalsIgnoreCase(categoryName)
+                || "DAGGER".equalsIgnoreCase(categoryName)) {
+                return Boolean.FALSE;
+            }
+            Class<?> styleType = Class.forName("yesman.epicfight.world.capabilities.item.Style");
+            Class<?> styles = Class.forName(
+                "yesman.epicfight.world.capabilities.item.CapabilityItem$Styles");
+            Object twoHand = styles.getField("TWO_HAND").get(null);
+            Object common = styles.getField("COMMON").get(null);
+            Method getMoveset = capability.getClass().getMethod(
+                "getMovesetForStyle", styleType);
+            Object twoHandMoveset = getMoveset.invoke(capability, twoHand);
+            Object commonMoveset = getMoveset.invoke(capability, common);
+            // getMovesetForStyle falls back to the COMMON moveset when the requested style is
+            // absent, so compare the two results instead of only checking for non-null.
+            return twoHandMoveset != null && twoHandMoveset != commonMoveset;
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 }

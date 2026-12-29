@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import net.neoforged.fml.ModList;
+import net.neoforged.fml.loading.LoadingModList;
 import org.objectweb.asm.tree.ClassNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,26 +32,24 @@ public final class ColoniesTriviaMixinPlugin implements IMixinConfigPlugin {
                 || mixinClassName.endsWith(".EpicFightAttackDistanceMixin"))) {
             ModList modList = ModList.get();
             boolean modListReady = modList != null;
-            boolean modLoaded = modListReady && modList.isLoaded("epicfight");
-            boolean classPresent = false;
-            if (!modLoaded) {
-                try {
-                    Class.forName(
-                        "yesman.epicfight.world.capabilities.entitypatch.LivingEntityPatch",
-                        false, ColoniesTriviaMixinPlugin.class.getClassLoader());
-                    classPresent = true;
-                } catch (Throwable ignored) {
-                    classPresent = false;
-                }
+            LoadingModList loadingModList = modListReady ? null : LoadingModList.get();
+            boolean modLoaded;
+            if (modListReady) {
+                modLoaded = modList.isLoaded("epicfight");
+            } else if (loadingModList != null) {
+                modLoaded = loadingModList.getModFileById("epicfight") != null;
+            } else {
+                // No mod list is available yet; do not touch the target class (which would force
+                // it to load before the mixin can apply). The target class is only ever loaded
+                // when Epic Fight itself is present.
+                modLoaded = true;
             }
-            // If ModList is not ready yet, the target class can only be present when Epic Fight
-            // is installed, so applying is safe and avoids silently dropping the optional mixins.
-            boolean apply = modLoaded || classPresent || !modListReady;
+            boolean apply = modLoaded;
             if (LOGGED.add(mixinClassName)) {
                 LOGGER.info(
-                    "CT_PROBE mixinDecision mixin={} apply={} modListReady={} modLoaded={} "
-                        + "epicFightClassPresent={}",
-                    mixinClassName, apply, modListReady, modLoaded, classPresent);
+                    "CT_PROBE mixinDecision mixin={} apply={} modListReady={} "
+                        + "loadingModListReady={} modLoaded={}",
+                    mixinClassName, apply, modListReady, loadingModList != null, modLoaded);
             }
             return apply;
         }

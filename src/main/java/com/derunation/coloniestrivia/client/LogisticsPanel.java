@@ -94,6 +94,8 @@ public final class LogisticsPanel {
     private static Item hoveredItem;
     private static String hoveredBuildingType;
     private static String hoveredJob;
+    private static int hoveredTier = -1;
+    private static int hoveredTierBlocked;
     private static final SlotRule AUTO_RULE = new SlotRule("", LogisticsRules.AUTO, "");
     private static final SlotRule MIXED_RULE = new SlotRule("", MIXED, "");
 
@@ -119,6 +121,9 @@ public final class LogisticsPanel {
     private record SlotEntry(
         String id, String label, String ruleSlot, String job, List<Target> targets
     ) {
+    }
+
+    private record ItemDisplayRow(boolean header, int tier, Item item, int blocked) {
     }
 
     // ------------------------------------------------------------------
@@ -167,6 +172,8 @@ public final class LogisticsPanel {
         hoveredItem = null;
         hoveredBuildingType = null;
         hoveredJob = null;
+        hoveredTier = -1;
+        hoveredTierBlocked = 0;
     }
 
     private static boolean manageable(IColonyView colony, Player player) {
@@ -732,6 +739,9 @@ public final class LogisticsPanel {
             screen.setTooltipForNextRenderPass(Component.literal(count + " " + name.getString()));
         } else if (hoveredItem != null) {
             showItemTooltip(screen, hoveredItem);
+        } else if (hoveredTier >= 0 && hoveredTierBlocked > 0) {
+            screen.setTooltipForNextRenderPass(Component.translatable(
+                "coloniestrivia.logistics.tier.tooltip", hoveredTierBlocked));
         }
         graphics.flush();
     }
@@ -966,9 +976,11 @@ public final class LogisticsPanel {
         box.render(graphics, mouseX, mouseY, partialTick);
 
         ensureFiltered();
-        int pageCount = pageCount(cm.rows);
+        IColonyView colony = colonyView();
+        List<ItemDisplayRow> displayRows = buildDisplayRows(selectedEntry, colony);
+        int pageCount = pageCount(cm.rows, displayRows.size());
         clampPage(pageCount);
-        if (filteredItems.isEmpty()) {
+        if (displayRows.isEmpty()) {
             graphics.drawString(font, font.plainSubstrByWidth(
                 Component.translatable("coloniestrivia.logistics.no_items").getString(),
                 cm.itemW - 6), cm.itemX + 3, cm.listTop + 4, HINT, false);
@@ -978,13 +990,25 @@ public final class LogisticsPanel {
         int start = page * cm.rows;
         for (int row = 0; row < cm.rows; row++) {
             int index = start + row;
-            if (index >= filteredItems.size()) {
+            if (index >= displayRows.size()) {
                 break;
             }
-            Item item = filteredItems.get(index);
-            ItemStack stack = new ItemStack(item);
+            ItemDisplayRow displayRow = displayRows.get(index);
             int rowY = cm.listTop + row * ROW_HEIGHT;
             boolean hovered = inRect(mouseX, mouseY, cm.itemX, rowY, cm.itemW, ROW_HEIGHT);
+            if (displayRow.header()) {
+                if (hovered) {
+                    hoveredTier = displayRow.tier();
+                    hoveredTierBlocked = displayRow.blocked();
+                }
+                String label = Component.translatable(
+                    "coloniestrivia.logistics.tier." + displayRow.tier()).getString();
+                graphics.drawString(font, label, cm.itemX + 3, rowY + 5,
+                    displayRow.blocked() == 0 ? 0xFFFFFFFF : 0xFFFF5555, false);
+                continue;
+            }
+            Item item = displayRow.item();
+            ItemStack stack = new ItemStack(item);
             boolean exact = exactItem != null
                 && exactItem.equals(BuiltInRegistries.ITEM.getKey(item).toString());
             if (exact) {
@@ -998,16 +1022,7 @@ public final class LogisticsPanel {
             }
             graphics.renderItem(stack, cm.itemX + 3, rowY + 1);
             String name = stack.getHoverName().getString();
-            String tag = selectedEntry == null ? "" : gradeTag(selectedEntry, stack);
-            if (selectedEntry != null) {
-                String grade = gradeName(selectedEntry, stack);
-                if (!grade.isEmpty()) {
-                    String full = tag + " " + grade;
-                    if (font.width(full) <= Math.max(24, cm.itemW - 26 - 36)) {
-                        tag = full;
-                    }
-                }
-            }
+            String tag = "";
             int tagWidth = tag.isEmpty() ? 0 : font.width(tag) + 4;
             graphics.drawString(font, font.plainSubstrByWidth(name,
                     cm.itemW - 26 - tagWidth), cm.itemX + 22, rowY + 5,
@@ -1318,6 +1333,128 @@ public final class LogisticsPanel {
         return equipmentLevel(entry, stack);
     }
 
+    private static int tierFor(SlotEntry entry, ItemStack stack) {
+        int level = equipmentLevel(entry, stack);
+        if (level < 0) {
+            // Requirement: unclassifiable weapons are grouped as Tier 0.
+            return 0;
+        }
+        return Math.min(5, level);
+    }
+
+    private static int buildingLevelEquivalent(IBuildingView building) {
+        if (building == null || building.getBuildingType() == null) {
+            return 0;
+        }
+        if (building.getBuildingType() == ModBuildings.gateHouse.get()) {
+            return switch (building.getBuildingLevel()) {
+                case 1 -> 1;
+                case 2 -> 3;
+                case 3 -> 5;
+                default -> 0;
+            };
+        }
+        return building.getBuildingLevel();
+    }
+
+    private static int maxArmorLevel(IBuildingView building) {
+        int equivalent = buildingLevelEquivalent(building);
+        return switch (equivalent) {
+            case 1 -> 1;
+            case 2 -> 2;
+            case 3 -> 3;
+            case 4 -> 4;
+            default -> equivalent >= 5 ? Integer.MAX_VALUE : 0;
+        };
+    }
+
+    private static int maxWeaponLevel(IBuildingView building) {
+        if (building == null || building.getBuildingType() == null) {
+            return 0;
+        }
+        if (building.getBuildingType() == ModBuildings.gateHouse.get()) {
+            if (building.getBuildingLevel() >= building.getBuildingMaxLevel()) {
+                return Integer.MAX_VALUE;
+            }
+            return Math.max(1, buildingLevelEquivalent(building));
+        }
+        if (building.getBuildingLevel() >= building.getBuildingMaxLevel()) {
+            return Integer.MAX_VALUE;
+        }
+        return Math.max(1, building.getBuildingLevel());
+    }
+
+    private static int blockedBuildingCount(
+        SlotEntry entry, int tier, IColonyView colony
+    ) {
+        if (entry == null || colony == null || colony.getClientBuildingManager() == null) {
+            return 0;
+        }
+        Set<String> relevantTypes = new LinkedHashSet<>();
+        for (Target target : entry.targets()) {
+            relevantTypes.add(target.buildingType());
+        }
+        boolean armor = isArmorSlot(entry.ruleSlot());
+        int blocked = 0;
+        for (IBuildingView building
+            : colony.getClientBuildingManager().getBuildings().values()) {
+            if (building == null || building.getBuildingType() == null) {
+                continue;
+            }
+            if (!relevantTypes.contains(
+                building.getBuildingType().getRegistryName().toString())) {
+                continue;
+            }
+            int max = armor ? maxArmorLevel(building) : maxWeaponLevel(building);
+            if (tier > max) {
+                blocked++;
+            }
+        }
+        return blocked;
+    }
+
+    private static List<ItemDisplayRow> buildDisplayRows(
+        SlotEntry entry, IColonyView colony
+    ) {
+        List<ItemDisplayRow> rows = new ArrayList<>();
+        if (entry == null) {
+            return rows;
+        }
+        Map<Integer, List<Item>> byTier = new HashMap<>();
+        for (Item item : filteredItems) {
+            int tier = tierFor(entry, new ItemStack(item));
+            byTier.computeIfAbsent(tier, ignored -> new ArrayList<>()).add(item);
+        }
+        for (int tier = 5; tier >= 0; tier--) {
+            List<Item> items = byTier.get(tier);
+            if (items == null || items.isEmpty()) {
+                continue;
+            }
+            int blocked = blockedBuildingCount(entry, tier, colony);
+            rows.add(new ItemDisplayRow(true, tier, null, blocked));
+            items.sort((first, second) -> {
+                ItemStack firstStack = new ItemStack(first);
+                ItemStack secondStack = new ItemStack(second);
+                int result = Double.compare(
+                    sortValue(entry, secondStack), sortValue(entry, firstStack));
+                if (result != 0) {
+                    return result;
+                }
+                result = Integer.compare(
+                    equipmentLevel(entry, secondStack), equipmentLevel(entry, firstStack));
+                if (result != 0) {
+                    return result;
+                }
+                return BuiltInRegistries.ITEM.getKey(first).toString()
+                    .compareTo(BuiltInRegistries.ITEM.getKey(second).toString());
+            });
+            for (Item item : items) {
+                rows.add(new ItemDisplayRow(false, tier, item, blocked));
+            }
+        }
+        return rows;
+    }
+
     private static EditBox searchBox() {
         if (searchBox == null) {
             searchBox = new EditBox(Minecraft.getInstance().font, 0, 0, 100, 14,
@@ -1416,8 +1553,8 @@ public final class LogisticsPanel {
         filteredItems = result;
     }
 
-    private static int pageCount(int rows) {
-        return Math.max(1, (filteredItems.size() + rows - 1) / rows);
+    private static int pageCount(int rows, int totalRows) {
+        return Math.max(1, (totalRows + rows - 1) / rows);
     }
 
     private static void clampPage(int pageCount) {
@@ -1475,11 +1612,14 @@ public final class LogisticsPanel {
                 }
                 return true;
             }
-            if (selectedSlotEntry(entries) != null
+            SlotEntry scrollEntry = selectedSlotEntry(entries);
+            if (scrollEntry != null
                 && inRect(mouseX, mouseY, cm.itemX, cm.listTop, cm.itemW,
                     Math.max(0, cm.bottomY - cm.listTop))) {
                 ensureFiltered();
-                int count = pageCount(cm.rows);
+                List<ItemDisplayRow> displayRows = buildDisplayRows(
+                    scrollEntry, colonyView());
+                int count = pageCount(cm.rows, displayRows.size());
                 if (scrollY != 0.0D) {
                     page = Math.max(0, Math.min(count - 1,
                         page + (scrollY > 0.0D ? -1 : 1)));
@@ -1579,7 +1719,9 @@ public final class LogisticsPanel {
                 return true;
             }
             ensureFiltered();
-            int count = pageCount(cm.rows);
+            List<ItemDisplayRow> displayRows = buildDisplayRows(
+                selectedEntry, colonyView());
+            int count = pageCount(cm.rows, displayRows.size());
             if (count > 1 && mouseY >= cm.bottomY && mouseY < cm.bottomY + 14) {
                 if (inRect(mouseX, mouseY, cm.itemX + 2, cm.bottomY, 18, 14)) {
                     page = Math.max(0, page - 1);
@@ -1594,8 +1736,9 @@ public final class LogisticsPanel {
                 && mouseX >= cm.itemX && mouseX < cm.itemX + cm.itemW) {
                 int row = (int) ((mouseY - cm.listTop) / ROW_HEIGHT);
                 int index = page * cm.rows + row;
-                if (row >= 0 && row < cm.rows && index >= 0 && index < filteredItems.size()) {
-                    Item item = filteredItems.get(index);
+                if (row >= 0 && row < cm.rows && index >= 0
+                    && index < displayRows.size() && !displayRows.get(index).header()) {
+                    Item item = displayRows.get(index).item();
                     applyRuleToEntry(selectedEntry, LogisticsRules.EXACT,
                         BuiltInRegistries.ITEM.getKey(item).toString());
                 }

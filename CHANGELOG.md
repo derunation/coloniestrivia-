@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.4 — 2026-12-30
+
+### 中文
+
+- 首领侍卫武器清单现在同时接受原有 Epic Knights `twoHanded` 武器以及 Epic Fight 中具备双手操作风格的武器（包括长枪/长剑等单手与双手两用武器，以及双手专用大剑、太刀、打刀等）。Epic Fight 的 SWORD/DAGGER 类别中 TWO_HAND 风格实际是双持，不算双手操作，已排除；可用 Epic Fight capability 无法判断时回退到 Epic Knights 的 `twoHanded` 配置。
+- 后勤物品列表改为按 Tier 分组显示：分组标题单独一行，只显示 Tier 5、4、3、2、1（中文为五级到一级）；无法分类的武器统一归入 Tier 0（零级）。每个 Tier 内物品按护甲等效值（护甲 + 4×韧性）或主手攻击力从高到低排序。移除了物品行的 T 分级/材质文字标签。
+- 分组标题颜色根据当前所选建筑能否使用该 Tier 决定：所有选中建筑均可使用时为白色，否则为红色；悬停红色标题显示“有X座建筑无法使用此等级装备”。判定使用与 MineColonies 一致的建筑上限：护甲按兵营等级等效（门房 1/2/3 级等效 1/3/5），武器按 `getMaxEquipmentLevel`（达到最高建筑等级时为无上限，门房按原版覆盖规则）。建筑等级不足时，运行期 EXACT 规则会在该建筑上自动回退到原版 AUTO 装备逻辑（不会强行使用超限物品）；本次 UI 的红色分组与计数是提前提示哪些选中建筑不支持该等级。
+- 骑士盾牌与骑兵盾牌槽位只列出真正的 `ShieldItem` 盾牌，排除 EpicKnights 等“可格挡武器”被 MineColonies 宽泛盾牌判定误判为盾牌的情况；骑兵主手仍严格只允许 MineColonies 自己的长矛（`ModEquipmentTypes.spear`，即 `itemStack.is(ModItems.spear)`），EpicKnights/Antique Legacy 的 SwordItem 长枪不会出现在骑兵武器中。MineColonies 骑兵可以装备盾牌：`EntityAICavalry` 会加入 OFFHAND 盾牌 GuardGear，`JobCavalry.ignoresDamage` 在研究 SHIELD_USAGE 且背包有盾牌时用盾牌抵挡弹射物/爆炸伤害。
+- 修复 Epic Fight 可选 Mixin 被“loaded too early”拒绝的问题：上版本探针日志显示 `EpicFightGuardReachMixin target ... was loaded too early`，原因是 Mixin 插件为了判断模组存在而提前加载了 EpicFight target 类，导致两个 EpicFight Mixin 实际未应用。现在改用 FML 早期 `LoadingModList` 判断模组存在，不触碰 target 类；重启后 `CT_PROBE` 应出现 `active mixin=EpicFightGuardReachMixin` / `active mixin=EpicFightAttackDistanceMixin` 以及 `epicCondition`/`epicReach` 记录。
+
+### English
+
+- The Huscarl weapon list now accepts both the previous Epic Knights `twoHanded` weapons and weapons with an Epic Fight two-handed style (dual-use longswords/spears plus two-handed-only greatswords, tachi, uchigatana, etc.). Epic Fight's SWORD/DAGGER TWO_HAND style is dual-wielding rather than two-handed operation and is excluded; if the Epic Fight capability cannot be determined, the Epic Knights `twoHanded` flag is used as fallback.
+- Logistics items are grouped by Tier: each tier has its own header row showing Tier 5, 4, 3, 2, 1 (五级 to 一级 in Chinese); unclassifiable weapons are grouped into Tier 0 (零级). Within a tier, items are sorted high-to-low by effective armour (armour + 4×toughness) or main-hand attack damage. Removed the per-item T/material grade text.
+- Tier headers are white when every selected building can use that tier and red otherwise; hovering a red header shows "有X座建筑无法使用此等级装备". The check mirrors MineColonies limits: armour uses building level equivalent (Gatehouse 1/2/3 → 1/3/5), weapons use `getMaxEquipmentLevel` (unlimited at max building level, with the Gatehouse override). At runtime an EXACT rule above a building's limit falls back to vanilla AUTO for that building/slot; the red headers and counts are an early warning.
+- Knight/Cavalry shield slots now list only real `ShieldItem` shields, excluding block-capable weapons that MineColonies' broad shield check incorrectly accepts. Cavalry main-hand still strictly allows only MineColonies' own spear (`ModEquipmentTypes.spear`, i.e., `itemStack.is(ModItems.spear)`); EpicKnights/Antique Legacy SwordItem spears do not appear there. MineColonies cavalry can equip shields: `EntityAICavalry` adds an OFFHAND shield GuardGear and `JobCavalry.ignoresDamage` uses it for projectile/explosion damage when SHIELD_USAGE is researched and a shield is in inventory.
+- Fixed the Epic Fight optional mixins being rejected as "loaded too early": probes showed `EpicFightGuardReachMixin target ... was loaded too early` because the mixin plugin loaded the target class while testing mod presence, so both EpicFight mixins were actually not applied. The plugin now uses FML's early `LoadingModList` instead of touching the target class. After restart, `CT_PROBE` should contain `active mixin=EpicFightGuardReachMixin` / `active mixin=EpicFightAttackDistanceMixin` and `epicCondition`/`epicReach` lines.
+
 ## 0.5.3 — 2026-12-30
 
 ### 中文
