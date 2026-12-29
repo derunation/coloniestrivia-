@@ -1502,6 +1502,9 @@ public final class LogisticsPanel {
         }
         List<Item> items = new ArrayList<>();
         for (Item item : BuiltInRegistries.ITEM) {
+            if (RomanAntiquityHiddenItems.isHidden(item)) {
+                continue;
+            }
             ItemStack stack = new ItemStack(item);
             if (stack.isEmpty()) {
                 continue;

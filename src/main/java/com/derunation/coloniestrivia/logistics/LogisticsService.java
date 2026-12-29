@@ -513,6 +513,31 @@ public final class LogisticsService {
             ? itemFromId(rule.item()) : null;
     }
 
+    /**
+     * Whether the main-hand slot is in AUTO/vanilla mode. Unlike EXACT, AUTO lets the guard AI
+     * choose any supported weapon from its own inventory. NONE suppresses that fallback.
+     */
+    public static boolean autoMainhand(AbstractEntityAIFight<?, ?> ai) {
+        Rule rule = effectiveRules(ai).get(LogisticsRules.MAINHAND);
+        return rule == null || LogisticsRules.AUTO.equals(rule.mode());
+    }
+
+    /**
+     * First inventory slot holding an Epic Fight SPEAR that respects the current building's
+     * equipment-level limit. Used by the cavalry AUTO fallback.
+     */
+    public static int findEpicFightSpearSlot(AbstractEntityCitizen worker) {
+        if (worker == null || worker.getCitizenData() == null
+            || worker.getCitizenData().getWorkBuilding() == null) {
+            return -1;
+        }
+        int maxEquipmentLevel = worker.getCitizenData().getWorkBuilding().getMaxEquipmentLevel();
+        return InventoryUtils.findFirstSlotInItemHandlerNotEmptyWith(
+            worker.getInventoryCitizen(),
+            stack -> "SPEAR".equalsIgnoreCase(epicFightWeaponCategory(stack))
+                && Compatibility.getItemLevel(stack) <= maxEquipmentLevel);
+    }
+
     /** Applies all EXACT rules after vanilla guard equipment handling; NONE only suppresses requests. */
     public static void applyToGuard(AbstractEntityAIFight<?, ?> ai) {
         Map<String, Rule> rules = effectiveRules(ai);

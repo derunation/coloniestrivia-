@@ -36,6 +36,16 @@ public abstract class MeleeCombatLogisticsMixin {
         }
         Item exact = LogisticsService.exactMainhand(this.parentAI);
         if (exact == null) {
+            // AUTO cavalry may use an Epic Fight SPEAR already present in the inventory. The
+            // vanilla canAttack() below only accepts MineColonies' ItemSpear, so without this
+            // fallback the extra spear types would never be chosen automatically.
+            if (LogisticsService.autoMainhand(this.parentAI) && GuardReach.isCavalry(citizen)) {
+                int spearSlot = LogisticsService.findEpicFightSpearSlot(citizen);
+                if (spearSlot >= 0) {
+                    CitizenItemUtils.setHeldItem(citizen, InteractionHand.MAIN_HAND, spearSlot);
+                    cir.setReturnValue(true);
+                }
+            }
             return;
         }
         int slot = InventoryUtils.findFirstSlotInItemHandlerNotEmptyWith(

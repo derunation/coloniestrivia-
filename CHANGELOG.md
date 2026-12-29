@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.6 — 2026-12-30
+
+### 中文
+
+- 骑兵 AUTO 主手现在也支持 Epic Fight 长矛：当主手规则为 AUTO 或未配置时，`MeleeCombatAI.canAttack` 会先在背包中查找 Epic Fight capability 类别为 `SPEAR`、且不高于当前建筑装备等级上限的长矛并装备；如果没有符合条件的 Epic Fight 长矛，再回退到原版 MineColonies 自动逻辑（只会使用 MineColonies 自己的长矛）。EXACT 与 NONE 的语义不变。物品选择见 [LogisticsService.java](<G:\AI工作区\ColoniesTrivia项目\src\main\java\com\derunation\coloniestrivia\logistics\LogisticsService.java>)，AI 回退见 [MeleeCombatLogisticsMixin.java](<G:\AI工作区\ColoniesTrivia项目\src\main\java\com\derunation\coloniestrivia\mixin\MeleeCombatLogisticsMixin.java>)。
+- 后勤装备候选列表现在会过滤 Roman Antiquity 隐藏的物品。当实例加载 `romanantiquity` 时，按其 1.0.0 的 JEI 规则处理：读取 `assets/romanantiquity/hidden_items.json`，并隐藏 `magistuarmory` / `epicfight` 命名空间中除 `magistuarmory:woolen_fabric`、`magistuarmory:gilding_template`、`epicfight:skillbook` 之外的所有物品；未加载 Roman Antiquity 时不做过滤。只影响后勤待选列表，不取消已保存规则，也不修改物品注册。实现见 [RomanAntiquityHiddenItems.java](<G:\AI工作区\ColoniesTrivia项目\src\main\java\com\derunation\coloniestrivia\client\RomanAntiquityHiddenItems.java>)。
+
+### English
+
+- Cavalry AUTO main-hand now supports Epic Fight spears as well. When the main-hand rule is AUTO or absent, `MeleeCombatAI.canAttack` first equips an inventory item whose Epic Fight capability category is `SPEAR` and whose equipment level fits the current building, then falls back to MineColonies' vanilla automatic logic (which only uses MineColonies' own spear). EXACT and NONE semantics are unchanged. See [LogisticsService.java](<G:\AI工作区\ColoniesTrivia项目\src\main\java\com\derunation\coloniestrivia\logistics\LogisticsService.java>) and [MeleeCombatLogisticsMixin.java](<G:\AI工作区\ColoniesTrivia项目\src\main\java\com\derunation\coloniestrivia\mixin\MeleeCombatLogisticsMixin.java>).
+- The logistics equipment picker now filters items hidden by Roman Antiquity. When `romanantiquity` is loaded, it mirrors that mod's 1.0.0 JEI rules: read `assets/romanantiquity/hidden_items.json`, and hide all items in the `magistuarmory` / `epicfight` namespaces except `magistuarmory:woolen_fabric`, `magistuarmory:gilding_template` and `epicfight:skillbook`. No filtering is applied when Roman Antiquity is absent. This only affects the logistics picker; existing saved rules and item registration are unchanged. See [RomanAntiquityHiddenItems.java](<G:\AI工作区\ColoniesTrivia项目\src\main\java\com\derunation\coloniestrivia\client\RomanAntiquityHiddenItems.java>).
+
 ## 0.5.5 — 2026-12-30
 
 ### 中文
