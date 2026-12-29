@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.5.5 — 2026-12-30
+
+### 中文
+
+- 骑士动作抽搐分析与修复：
+  - 最新日志已确认 `EpicFightGuardReachMixin`、`EpicFightAttackDistanceMixin` 均已生效，没有 Mixin/攻击相关报错；探针只记录到 1 次武器风格切换，不符合“风格频繁切换”的表现。问题集中在距离条件和防御行为：`TargetInDistance` 是 Epic Fight 的通用条件，0.5.4 对 `max >= 2.0` 的所有条件都加武器加成，导致 Epic Colonies 的防御条件（`0..4`）被扩展到很远，同时攻击条件（`min>0, max=3`）的上限 `3+加成` 比实际停步距离/碰撞箱 `2+加成` 多 1 格。卫兵会在碰撞箱外提前起手、挥空并重复尝试，防御行为也会在远距离被选中；防御站姿作为复合动画覆盖在攻击恢复段上时，看起来就像攻击被自己反复打断。
+  - `EpicFightAttackDistanceMixin` 现在只调整攻击条件（`min > 0` 且 `max >= 2.0`），并把上限设为与实际停步距离和 `LivingEntityPatch.getReach` 完全一致的 `2.0 + 加成`（骑兵 `2.4 + 1.2×加成`）；防御 `0..4`、闪避和骑乘等 `min = 0` 的条件不再被放大。
+  - 对 Epic Fight capability 类别为 `SPEAR` 的物品，即使它没有 `ENTITY_INTERACTION_RANGE` 属性加成（Epic Fight 自带长矛即如此），也会把碰撞箱与攻击条件对齐到 `2.0/2.4 + 加成`，避免寻路停步为 2.0/2.4 而长矛碰撞箱仍为 1.0；其他无加成武器保持原有行为。
+  - 新增 `EpicColoniesGuardAnimationMixin`：在攻击动画（包括 `ATTACKING` 有效帧之后的恢复段）完全结束前，不允许 Epic Colonies 开始防御。原版 `CitizenGuardHandler.canStartGuard()` 只检查 `attacking()`，因此恢复段可以启动防御并覆盖攻击动画。此修改只延迟下一次防御，不阻止正常攻击。
+- 骑兵使用 Epic Fight SPEAR 类别：
+  - 后勤主手物品列表与服务端校验现在对骑兵额外接受 Epic Fight capability 中类别为 `SPEAR` 的物品（如 Epic Fight / Epic Knights / Antique Legacy 的长矛），不再只认 MineColonies 的 `ItemSpear`。**AUTO 仍是原版自动装备逻辑，只会自动使用 MineColonies 长矛；要让骑兵使用模组长矛，请在后勤中把主手设为具体长矛（EXACT）。**
+  - 新增 `EpicColoniesCavalryMountMixin`：骑兵骑乘时使用动态骑乘战斗行为。主手为 Epic Fight `SPEAR` 类别时播放 Epic Fight 自带的 `SPEAR_MOUNT_ATTACK`，并以与寻路和碰撞箱一致的骑兵 reach（`2.4 + 1.2×武器加成`）作为起手距离；其他已武装武器保持原来的 `SWORD_MOUNT_ATTACK` 和 1.8 格范围。每次攻击都会重新检查主手，因此骑乘后再由后勤换成长矛也能正确切换。
+  - Epic Colonies 本身没有专门的骑兵攻击动画；其骑乘 AI 使用 Epic Fight 通用的 `MOUNT_HUMANOID_BEHAVIORS`（固定 `SWORD_MOUNT_ATTACK`、距离 `0..1.8`）。Epic Fight 的玩家版 `SPEAR` moveset 已包含 `SPEAR_MOUNT_ATTACK`，但该 mob 行为不会自动读取它，因此需要上述 Mixin 才能在骑兵骑乘时真正播放长矛骑乘动画。
+  - 可选 Mixin 插件现在同时检查 `epicfight` 与 `epic_colonies`，新增两个 Epic Colonies Mixin 的 `mixinDecision` 会记录 `epicFightLoaded` / `epicColoniesLoaded`；新增探针 `CT_PROBE mountedCavalry ... category=... attackReach=... animation=...`。
+- 说明：本次改动已完成编译和静态检查，但未启动游戏做实机测试；重启后请用 `latest.log` 中的 `CT_PROBE` 验证上述 Mixin 与距离/动画结果。
+
+### English
+
+- Knight animation twitch analysis and fix:
+  - The latest log confirms `EpicFightGuardReachMixin` and `EpicFightAttackDistanceMixin` are active, with no mixin/attack errors. Only one weapon-style transition was sampled, so frequent style switching is not supported by the log. The issue is in the shared distance/guard conditions: `TargetInDistance` is generic, and 0.5.4 added the weapon bonus to every condition with `max >= 2.0`. Epic Colonies' guard condition (`0..4`) was therefore extended to long range, while the attack condition (`min > 0, max = 3`) became `3 + bonus`, one block longer than the real pathing stop/hit collider (`2 + bonus`). Guards started attacks outside their hitbox, whiffed and retried, and selected guard behavior from far away; the guard stance is a composite living animation that can overlay attack recovery, making the attack look repeatedly interrupted.
+  - `EpicFightAttackDistanceMixin` now only adjusts attack conditions (`min > 0` and `max >= 2.0`) and aligns their upper bound exactly with pathing stop distance and `LivingEntityPatch.getReach`: `2.0 + bonus` (`2.4 + 1.2×bonus` for cavalry). Guard (`0..4`), dodge and mounted conditions with `min = 0` are no longer extended.
+  - For items whose Epic Fight capability category is `SPEAR`, even without an `ENTITY_INTERACTION_RANGE` attribute (Epic Fight's own spears), the collider and attack conditions are aligned to `2.0/2.4 + bonus`. This prevents pathing at 2.0/2.4 while the spear collider remains at 1.0; other weapons without a bonus keep their previous behavior.
+  - Added `EpicColoniesGuardAnimationMixin`: Epic Colonies may not start guarding until the current attack animation has fully ended, including the recovery phase after the `ATTACKING` contact frames. Vanilla `CitizenGuardHandler.canStartGuard()` only checked `attacking()`, so recovery could start a guard and overlay the attack animation. This only delays the next guard; regular attacks are unaffected.
+- Cavalry Epic Fight SPEAR category:
+  - The logistics main-hand list and server validation now additionally accept items whose Epic Fight capability category is `SPEAR` (Epic Fight / Epic Knights / Antique Legacy spears) for cavalry, instead of only MineColonies' `ItemSpear`. **AUTO still uses vanilla automatic equipment logic and only automatically uses the MineColonies spear; select a specific spear (EXACT) in logistics to use a modded spear.**
+  - Added `EpicColoniesCavalryMountMixin`: mounted cavalry use a dynamic mounted combat behavior. With an Epic Fight `SPEAR` item they play Epic Fight's own `SPEAR_MOUNT_ATTACK` and use the cavalry reach matching pathing and the attack collider (`2.4 + 1.2×bonus`); every other armed weapon keeps the previous `SWORD_MOUNT_ATTACK` and 1.8-block range. The main hand is rechecked for every attack, so a spear equipped by logistics after mounting is picked up as well.
+  - Epic Colonies has no dedicated cavalry attack animation; its mounted AI uses Epic Fight's generic `MOUNT_HUMANOID_BEHAVIORS` (hard-coded `SWORD_MOUNT_ATTACK`, distance `0..1.8`). Epic Fight's player `SPEAR` movesets already include `SPEAR_MOUNT_ATTACK`, but that mob behavior does not read it automatically, which is why the mounted mixin is needed to actually play the spear mount attack.
+  - The optional mixin plugin now checks both `epicfight` and `epic_colonies`; the new Epic Colonies mixin decisions log `epicFightLoaded` / `epicColoniesLoaded`. Added probe `CT_PROBE mountedCavalry ... category=... attackReach=... animation=...`.
+- Note: these changes were compiled and statically checked but not run in-game. Restart and verify the mixins and distance/animation results through `CT_PROBE` in `latest.log`.
+
 ## 0.5.4 — 2026-12-30
 
 ### 中文

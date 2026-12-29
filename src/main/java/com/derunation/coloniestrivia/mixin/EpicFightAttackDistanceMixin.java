@@ -2,6 +2,7 @@ package com.derunation.coloniestrivia.mixin;
 
 import com.derunation.coloniestrivia.combat.GuardReach;
 import com.derunation.coloniestrivia.combat.CombatReachProbe;
+import com.derunation.coloniestrivia.logistics.LogisticsService;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import net.minecraft.world.entity.LivingEntity;
 import org.spongepowered.asm.mixin.Mixin;
@@ -16,10 +17,13 @@ import yesman.epicfight.world.capabilities.item.CapabilityItem;
 
 /**
  * Epic Colonies builds its guard attack series with Epic Fight's TargetInDistance condition, using
- * the global Min/Max Attack Distance config. Extend the condition's upper bound for MineColonies
- * citizens by the main-hand weapon's entity-interaction-range bonus, so long weapons can actually
- * start their Epic Fight attacks at the same reach shown on the item. Conditions with max below
- * 2.0 (short dodge steps) are intentionally left untouched.
+ * the global Min/Max Attack Distance config. For MineColonies citizens, align the upper bound of
+ * ATTACK conditions (min > 0) with the same effective reach used by the pathing stop distance and
+ * Epic Fight's collider/getReach. The vanilla attack condition allows up to 3.0 while the actual
+ * stop distance is 2.0, which made long weapons start attacks outside their hitbox and repeatedly
+ * whiff. Conditions with min == 0 (guard, dodge and mounted behaviours) are intentionally left
+ * untouched: extending the guard condition made guards raise their guard at very long range and
+ * overlay the guard stance on attack recovery, which looked like the attack interrupted itself.
  */
 @Mixin(value = TargetInDistance.class, remap = false)
 public abstract class EpicFightAttackDistanceMixin {
@@ -43,14 +47,19 @@ public abstract class EpicFightAttackDistanceMixin {
             return;
         }
         LivingEntity original = patch.getOriginal();
-        if (!(original instanceof AbstractEntityCitizen citizen) || this.max < 2.0D) {
+        if (!(original instanceof AbstractEntityCitizen citizen) || this.min <= 0.0D
+            || this.max < 2.0D) {
             return;
         }
         double bonus = GuardReach.attackDistanceBonus(citizen);
-        if (bonus <= 0.0D) {
+        boolean epicFightSpear = "SPEAR".equalsIgnoreCase(
+            LogisticsService.epicFightWeaponCategory(citizen.getMainHandItem()));
+        if (bonus <= 0.0D && !epicFightSpear) {
             return;
         }
-        double extendedMax = this.max + bonus;
+        // 2.0 + bonus on foot and 2.4 + 1.2 * bonus for cavalry. This matches
+        // MeleeCombatAI.getAttackDistance() and EpicFightGuardReachMixin.getReach().
+        double extendedMax = GuardReach.guardAttackReach(citizen);
         double distanceSqr = original.distanceToSqr(target);
         CapabilityItem capability = EpicFightCapabilities
             .getItemCapability(citizen.getMainHandItem()).orElse(null);

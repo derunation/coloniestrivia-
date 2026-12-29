@@ -48,9 +48,7 @@ public final class GuardReach {
         if (bonus <= 0.0D || !(entity instanceof AbstractEntityCitizen citizen)) {
             return bonus;
         }
-        var data = citizen.getCitizenData();
-        if (data != null && data.getJob() != null && data.getJob().getJobRegistryEntry() != null
-            && "cavalry".equals(data.getJob().getJobRegistryEntry().getKey().getPath())) {
+        if (isCavalry(citizen)) {
             return bonus * 1.2D;
         }
         return bonus;
@@ -60,19 +58,20 @@ public final class GuardReach {
      * Effective guard attack reach matching MeleeCombatAI's stop distance (2.0, cavalry 2.4)
      * plus the weapon bonus. Epic Fight's Collider takes max(model length, entitypatch.getReach),
      * so returning this from getReach makes the hitbox cover the same distance the guard paths to.
-     * Returns 0 when the weapon has no reach bonus.
+     * The base range is returned even when the weapon has no bonus so Epic Colonies' attack
+     * conditions can be aligned with the same value.
      */
     public static double guardAttackReach(AbstractEntityCitizen citizen) {
         double bonus = weaponReachBonus(citizen);
-        if (bonus <= 0.0D) {
-            return 0.0D;
+        return (isCavalry(citizen) ? 2.4D + bonus * 1.2D : 2.0D + bonus);
+    }
+
+    public static boolean isCavalry(AbstractEntityCitizen citizen) {
+        if (citizen == null) {
+            return false;
         }
-        boolean cavalry = false;
         var data = citizen.getCitizenData();
-        if (data != null && data.getJob() != null && data.getJob().getJobRegistryEntry() != null) {
-            cavalry = "cavalry".equals(
-                data.getJob().getJobRegistryEntry().getKey().getPath());
-        }
-        return cavalry ? 2.4D + bonus * 1.2D : 2.0D + bonus;
+        return data != null && data.getJob() != null && data.getJob().getJobRegistryEntry() != null
+            && "cavalry".equals(data.getJob().getJobRegistryEntry().getKey().getPath());
     }
 }

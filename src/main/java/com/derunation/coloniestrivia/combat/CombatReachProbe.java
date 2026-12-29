@@ -64,6 +64,17 @@ public final class CombatReachProbe {
             describe(citizen), bonus, baseReach, resultReach);
     }
 
+    public static void mounted(
+        AbstractEntityCitizen citizen, String category, double reach, String animation
+    ) {
+        if (!throttle("mounted", citizen)) {
+            return;
+        }
+        ColoniesTrivia.LOGGER.info(
+            "CT_PROBE mountedCavalry {} category={} attackReach={} animation={}",
+            describe(citizen), category, reach, animation);
+    }
+
     private static boolean throttle(String type, AbstractEntityCitizen citizen) {
         if (citizen == null) {
             return false;

@@ -727,7 +727,11 @@ public final class LogisticsService {
             return ModEquipmentTypes.crossbow.get().checkIsEquipment(stack);
         }
         if (LogisticsRules.JOB_CAVALRY.equals(job)) {
-            return ModEquipmentTypes.spear.get().checkIsEquipment(stack);
+            // MineColonies' own spear equipment type only accepts ItemSpear. Also accept
+            // weapons categorised as SPEAR by Epic Fight so an EXACT logistics rule can arm a
+            // cavalry guard with Epic Fight / Epic Knights / Antique Legacy spears.
+            return ModEquipmentTypes.spear.get().checkIsEquipment(stack)
+                || "SPEAR".equalsIgnoreCase(epicFightWeaponCategory(stack));
         }
         return false;
     }
@@ -756,27 +760,20 @@ public final class LogisticsService {
      * dual-use weapons that can be used both one-handed and two-handed).
      */
     public static Boolean epicFightSupportsTwoHandedStyle(ItemStack stack) {
-        if (stack == null || stack.isEmpty()) {
+        String categoryName = epicFightWeaponCategory(stack);
+        if (categoryName == null) {
             return null;
         }
+        // SWORD / DAGGER use the TWO_HAND style for dual-wielding, not for operating a
+        // single weapon with two hands.
+        if ("SWORD".equalsIgnoreCase(categoryName)
+            || "DAGGER".equalsIgnoreCase(categoryName)) {
+            return Boolean.FALSE;
+        }
         try {
-            Class<?> capabilities = Class.forName(
-                "yesman.epicfight.world.capabilities.EpicFightCapabilities");
-            Method getItemCapability = capabilities.getMethod(
-                "getItemCapability", ItemStack.class);
-            Object result = getItemCapability.invoke(null, stack);
-            if (!(result instanceof Optional<?> optional) || optional.isEmpty()) {
+            Object capability = epicFightItemCapability(stack);
+            if (capability == null) {
                 return null;
-            }
-            Object capability = optional.get();
-            Object category = capability.getClass().getMethod("getWeaponCategory")
-                .invoke(capability);
-            String categoryName = String.valueOf(category);
-            // SWORD / DAGGER use the TWO_HAND style for dual-wielding, not for operating a
-            // single weapon with two hands.
-            if ("SWORD".equalsIgnoreCase(categoryName)
-                || "DAGGER".equalsIgnoreCase(categoryName)) {
-                return Boolean.FALSE;
             }
             Class<?> styleType = Class.forName("yesman.epicfight.world.capabilities.item.Style");
             Class<?> styles = Class.forName(
@@ -793,5 +790,39 @@ public final class LogisticsService {
         } catch (Throwable ignored) {
             return null;
         }
+    }
+
+    /**
+     * Returns the Epic Fight weapon category name (for example SPEAR) or null when Epic Fight is
+     * absent or the item has no capability. Reflection keeps Epic Fight optional at class-load
+     * time; this is only called from guards/logistics code.
+     */
+    public static String epicFightWeaponCategory(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return null;
+        }
+        try {
+            Object capability = epicFightItemCapability(stack);
+            if (capability == null) {
+                return null;
+            }
+            Object category = capability.getClass().getMethod("getWeaponCategory")
+                .invoke(capability);
+            return category == null ? null : String.valueOf(category);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static Object epicFightItemCapability(ItemStack stack) throws ReflectiveOperationException {
+        Class<?> capabilities = Class.forName(
+            "yesman.epicfight.world.capabilities.EpicFightCapabilities");
+        Method getItemCapability = capabilities.getMethod(
+            "getItemCapability", ItemStack.class);
+        Object result = getItemCapability.invoke(null, stack);
+        if (!(result instanceof Optional<?> optional) || optional.isEmpty()) {
+            return null;
+        }
+        return optional.get();
     }
 }

@@ -2,6 +2,7 @@ package com.derunation.coloniestrivia.mixin;
 
 import com.derunation.coloniestrivia.combat.GuardReach;
 import com.derunation.coloniestrivia.combat.CombatReachProbe;
+import com.derunation.coloniestrivia.logistics.LogisticsService;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
@@ -32,7 +33,12 @@ public abstract class EpicFightGuardReachMixin {
             return;
         }
         double bonus = GuardReach.weaponReachBonus(citizen);
-        if (bonus > 0.0D) {
+        boolean epicFightSpear = "SPEAR".equalsIgnoreCase(
+            LogisticsService.epicFightWeaponCategory(citizen.getMainHandItem()));
+        // Epic Fight's own spear capability has no entity-interaction-range modifier. Its
+        // category still needs the same collider alignment as reached modded spears, otherwise
+        // pathing stops at 2.0/2.4 while the spear collider remains at 1.0.
+        if (bonus > 0.0D || epicFightSpear) {
             float base = cir.getReturnValue();
             // Match the minecolonies pathing stop distance (2.0 / cavalry 2.4 plus the bonus)
             // instead of only adding the bonus to the capability's small base reach.
