@@ -6,7 +6,7 @@
       powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Deploy
 
     Output:
-      build/libs/coloniestrivia-0.5.0-mc1.21.1.jar
+      build/libs/coloniestrivia-0.5.1-mc1.21.1.jar
 #>
 param(
     [switch]$Deploy,
@@ -78,6 +78,7 @@ $loader = Find-One (Join-Path $McHome 'libraries\net\neoforged\fancymodloader\lo
 $bus    = Find-One (Join-Path $McHome 'libraries\net\neoforged\bus') 'bus-*.jar' 'FML event bus'
 $core   = Find-One (Join-Path $McHome 'libraries\net\neoforged\coremods') 'coremods-*.jar' 'FML coremods'
 $mixin  = Find-One (Join-Path $McHome 'libraries\org\spongepowered\mixin') 'mixin-*.jar' 'Mixin'
+$asmTree = Find-One (Join-Path $McHome 'libraries\org\ow2\asm\asm-tree') 'asm-tree-*.jar' 'ASM tree (Mixin plugin API)'
 $slf4j  = Find-One (Join-Path $McHome 'libraries\org\slf4j\slf4j-api') 'slf4j-api-*.jar' 'slf4j-api'
 $distApi = Find-One (Join-Path $McHome 'libraries\net\neoforged\mergetool') 'mergetool-*-api.jar' 'mergetool api (Dist)'
 $nightCore = Find-One (Join-Path $McHome 'libraries\com\electronwill\night-config\core') 'core-*.jar' 'NightConfig core'
@@ -107,7 +108,7 @@ Write-Host "Diorama    : $diorama"
 Write-Host "MineColonies: $minecolonies"
 
 $classpathParts = @(
-    $mcClient, $neoClient, $neoUniversal, $loader, $bus, $core, $mixin, $slf4j,
+    $mcClient, $neoClient, $neoUniversal, $loader, $bus, $core, $mixin, $asmTree, $slf4j,
     $distApi, $nightCore, $nightToml, $gson, $guava, $fastutil, $brigadier, $datafixer,
     $authlib, $errorProne, $jsr305, $nettyBuffer, $nettyCommon, $diorama, $minecolonies
 ) + $modJars
@@ -134,7 +135,7 @@ if (Test-Path $icon) {
     Write-Warning "icon not found: $icon (mod will ship without a logo)"
 }
 
-$jarPath = Join-Path $libsDir 'coloniestrivia-0.5.0-mc1.21.1.jar'
+$jarPath = Join-Path $libsDir 'coloniestrivia-0.5.1-mc1.21.1.jar'
 New-Item -ItemType Directory -Force -Path $libsDir | Out-Null
 if (Test-Path $jarPath) { Remove-Item $jarPath -Force }
 & $jarTool '--create' '--file' $jarPath '-C' $classesDir '.'

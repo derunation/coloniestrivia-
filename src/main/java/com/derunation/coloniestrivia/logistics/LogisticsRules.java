@@ -38,6 +38,8 @@ public final class LogisticsRules {
 
     public static final List<String> BUILDING_TYPES =
         List.of(GUARD_TOWER, BARRACKS_TOWER, GATE_HOUSE, STABLE);
+    public static final List<String> ALL_JOBS =
+        List.of(JOB_KNIGHT, JOB_RANGER, JOB_MARKSMAN, JOB_HUSCARL, JOB_DRUID, JOB_CAVALRY);
 
     public static List<String> jobsFor(String buildingType) {
         if (BARRACKS_TOWER.equals(buildingType)) {

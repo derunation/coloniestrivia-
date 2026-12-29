@@ -2,6 +2,7 @@
   "required": false,
   "minVersion": "0.8.5",
   "package": "com.derunation.coloniestrivia.mixin",
+  "plugin": "com.derunation.coloniestrivia.mixin.ColoniesTriviaMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "AbstractBuildingNearbyPlacementMixin",
@@ -11,6 +12,7 @@
     "CompatibilityArmorLevelMixin",
     "DruidCombatAIMixin",
     "EntityAIMeleeHuscarlShieldMixin",
+    "EpicFightGuardReachMixin",
     "FarmFieldPlotResizeMessageMixin",
     "GuardCommandMixin",
     "GuardFightLogisticsMixin",

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.5.1 — 2026-12-29
+
+### 中文
+
+- 后勤界面改为三栏布局：左侧为建筑类型（使用对应建筑小屋物品图标，排成一行）与职业选择，中间为装备槽和物品选择，右侧预留给后续附魔/装饰模块。左侧建筑图标悬停 Tooltip 显示本殖民地该类型建筑总数；职业行显示当前范围内的人数。
+- 建筑与职业改为双向兼容选择：当前职业不支持的建筑、当前建筑不支持的职业会置灰；点击置灰项会清除两侧选择并只选中被点击项，解除另一侧选择后可重新选择。中心装备区仅在建筑与职业同时选中的兼容组合下显示槽位和物品列表。
+- 调查并部分支持 Antique Legacy 的“+X 实体交互距离”：该词条来自 Epic Knights 的 `MedievalWeaponItem.createAttributeModifiersBuilder`（写入 `Attributes.ENTITY_INTERACTION_RANGE`，id 为 `magistuarmory:base_entity_interaction_range_id`，数值来自武器配置的 `bonusAttackReach`），不是 Epic Fight 自己添加的词条。Epic Fight 的 Collider 只对玩家读取该实体属性，对卫兵（非玩家实体）不会自动生效。新增 EpicFight 条件 Mixin，让公民/卫兵的 `LivingEntityPatch.getReach` 读取主手物品的该属性加成；该 Mixin 只在安装 Epic Fight 时启用。
+- 注意：Epic Colonies 的卫兵攻击触发距离目前由其配置 `Max Attack Distance`（默认 3.0）统一限制，且 MineColonies 的近战寻路停止距离仍是 2.0，因此本次只把武器 reach 接入 Epic Fight 的攻击碰撞箱；要让长矛在更远处开始攻击，还需要同时调整 Epic Colonies / MineColonies 的攻击距离与寻路逻辑，或调大 Epic Colonies 的该配置（会影响所有武器，需自行权衡）。
+
+### English
+
+- Reworked the Logistics UI into three columns: building types (using the actual MineColonies hut item icons in one row) and jobs on the left, equipment slots and item selection in the centre, and a placeholder for future Enchantment/Decoration modules on the right. Hovering a building icon shows a tooltip with the total number of that building type in this colony; each job row shows its current-scope headcount.
+- Added two-way building/job compatibility: buildings not supported by the current job and jobs not supported by the current building are greyed out. Clicking a greyed entry clears both sides and selects only the clicked entry; clearing one side lets you pick again. The centre equipment area appears only for a compatible building + job pair.
+- Investigated Antique Legacy's "+X entity interaction range": it comes from Epic Knights' `MedievalWeaponItem.createAttributeModifiersBuilder` (it writes `Attributes.ENTITY_INTERACTION_RANGE` with id `magistuarmory:base_entity_interaction_range_id`, using the weapon config's `bonusAttackReach`), not from Epic Fight itself. Epic Fight's Collider only reads that entity attribute for players, so guards (non-player entities) gain nothing automatically. Added a conditional EpicFight mixin so citizens'/guards' `LivingEntityPatch.getReach` reads the main-hand item's bonus; it is enabled only when Epic Fight is installed.
+- Note: Epic Colonies currently gates guard attack initiation by its global `Max Attack Distance` config (default 3.0), and MineColonies' melee pathing still stops at 2.0. This release therefore only applies the weapon reach to Epic Fight's attack collider. To start attacks from farther away with spears, Epic Colonies / MineColonies attack-distance and pathing logic would need further changes, or the Epic Colonies config value can be raised (which affects all weapons and should be tuned carefully).
+
 ## 0.5.0 — 2026-12-29
 
 ### 中文
