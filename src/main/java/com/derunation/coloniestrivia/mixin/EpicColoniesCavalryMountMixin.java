@@ -1,6 +1,5 @@
 package com.derunation.coloniestrivia.mixin;
 
-import com.derunation.coloniestrivia.combat.CombatReachProbe;
 import com.derunation.coloniestrivia.combat.GuardReach;
 import com.derunation.coloniestrivia.logistics.LogisticsService;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
@@ -66,7 +65,6 @@ public abstract class EpicColoniesCavalryMountMixin {
         ((MobGoalSelectorAccessor) mob).coloniestrivia$goalSelector().addGoal(1,
             new GatedTargetChasingGoal(
                 self, mob, 1.0D, true, self::shouldSuppressCombatGoals));
-        CombatReachProbe.active("EpicColoniesCavalryMountMixin");
         ci.cancel();
     }
 
@@ -86,8 +84,6 @@ public abstract class EpicColoniesCavalryMountMixin {
         }
         double reach = spear ? GuardReach.guardAttackReach(citizen) : 1.8D;
         double distanceSqr = citizen.distanceToSqr(target);
-        CombatReachProbe.mounted(citizen, category == null ? "NONE" : category, reach,
-            spear ? "SPEAR_MOUNT_ATTACK" : "SWORD_MOUNT_ATTACK");
         return distanceSqr > 0.0D && distanceSqr < reach * reach;
     }
 

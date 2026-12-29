@@ -2,20 +2,14 @@ package com.derunation.coloniestrivia.mixin;
 
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.loading.LoadingModList;
 import org.objectweb.asm.tree.ClassNode;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
 /** Optional-mixin gate: Epic Fight / Epic Colonies patches only run when those mods are installed. */
 public final class ColoniesTriviaMixinPlugin implements IMixinConfigPlugin {
-    private static final Logger LOGGER = LoggerFactory.getLogger("Colonies Trivia Mixin");
-    private static final Set<String> LOGGED = ConcurrentHashMap.newKeySet();
-
     @Override
     public void onLoad(String mixinPackage) {
     }
@@ -31,8 +25,7 @@ public final class ColoniesTriviaMixinPlugin implements IMixinConfigPlugin {
             && (mixinClassName.endsWith(".EpicFightGuardReachMixin")
                 || mixinClassName.endsWith(".EpicFightAttackDistanceMixin"));
         boolean epicColoniesTarget = mixinClassName != null
-            && (mixinClassName.endsWith(".EpicColoniesCavalryMountMixin")
-                || mixinClassName.endsWith(".EpicColoniesGuardAnimationMixin"));
+            && mixinClassName.endsWith(".EpicColoniesCavalryMountMixin");
         if (epicFightTarget || epicColoniesTarget) {
             ModList modList = ModList.get();
             boolean modListReady = modList != null;
@@ -42,15 +35,7 @@ public final class ColoniesTriviaMixinPlugin implements IMixinConfigPlugin {
             boolean epicColoniesLoaded = modLoaded(
                 "epic_colonies", modList, modListReady, loadingModList);
             // Epic Colonies depends on Epic Fight, so both checks are required for its mixins.
-            boolean apply = epicFightLoaded && (!epicColoniesTarget || epicColoniesLoaded);
-            if (LOGGED.add(mixinClassName)) {
-                LOGGER.info(
-                    "CT_PROBE mixinDecision mixin={} apply={} modListReady={} "
-                        + "loadingModListReady={} epicFightLoaded={} epicColoniesLoaded={}",
-                    mixinClassName, apply, modListReady, loadingModList != null,
-                    epicFightLoaded, epicColoniesLoaded);
-            }
-            return apply;
+            return epicFightLoaded && (!epicColoniesTarget || epicColoniesLoaded);
         }
         return true;
     }

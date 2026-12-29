@@ -1,7 +1,6 @@
 package com.derunation.coloniestrivia.mixin;
 
 import com.derunation.coloniestrivia.combat.GuardReach;
-import com.derunation.coloniestrivia.combat.CombatReachProbe;
 import com.derunation.coloniestrivia.logistics.LogisticsService;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import com.minecolonies.api.util.InventoryUtils;
@@ -36,16 +35,6 @@ public abstract class MeleeCombatLogisticsMixin {
         }
         Item exact = LogisticsService.exactMainhand(this.parentAI);
         if (exact == null) {
-            // AUTO cavalry may use an Epic Fight SPEAR already present in the inventory. The
-            // vanilla canAttack() below only accepts MineColonies' ItemSpear, so without this
-            // fallback the extra spear types would never be chosen automatically.
-            if (LogisticsService.autoMainhand(this.parentAI) && GuardReach.isCavalry(citizen)) {
-                int spearSlot = LogisticsService.findEpicFightSpearSlot(citizen);
-                if (spearSlot >= 0) {
-                    CitizenItemUtils.setHeldItem(citizen, InteractionHand.MAIN_HAND, spearSlot);
-                    cir.setReturnValue(true);
-                }
-            }
             return;
         }
         int slot = InventoryUtils.findFirstSlotInItemHandlerNotEmptyWith(
@@ -60,7 +49,6 @@ public abstract class MeleeCombatLogisticsMixin {
 
     @Inject(method = "getAttackDistance", at = @At("RETURN"), cancellable = true, remap = false)
     private void coloniestrivia$weaponReachPathing(CallbackInfoReturnable<Double> cir) {
-        CombatReachProbe.active("MeleeCombatLogisticsMixin");
         if (!(((TargetAIAccessor) this).coloniestrivia$getUser()
             instanceof AbstractEntityCitizen citizen)) {
             return;
@@ -70,7 +58,6 @@ public abstract class MeleeCombatLogisticsMixin {
             double base = cir.getReturnValue();
             double result = base + bonus;
             cir.setReturnValue(result);
-            CombatReachProbe.pathing(citizen, bonus, base, result);
         }
     }
 }

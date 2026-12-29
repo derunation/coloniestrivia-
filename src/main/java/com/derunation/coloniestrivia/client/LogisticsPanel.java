@@ -1,5 +1,6 @@
 package com.derunation.coloniestrivia.client;
 
+import com.derunation.coloniestrivia.combat.CavalryEquipmentTypes;
 import com.derunation.coloniestrivia.logistics.LogisticsRules;
 import com.derunation.coloniestrivia.logistics.LogisticsRules.Entry;
 import com.derunation.coloniestrivia.logistics.LogisticsRules.SlotRule;
@@ -1265,7 +1266,7 @@ public final class LogisticsPanel {
                     yield ModEquipmentTypes.crossbow.get();
                 }
                 if (LogisticsRules.JOB_CAVALRY.equals(job)) {
-                    yield ModEquipmentTypes.spear.get();
+                    yield CavalryEquipmentTypes.get();
                 }
                 yield ModEquipmentTypes.sword.get();
             }

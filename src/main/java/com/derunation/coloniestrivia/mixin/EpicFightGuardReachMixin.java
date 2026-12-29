@@ -1,7 +1,6 @@
 package com.derunation.coloniestrivia.mixin;
 
 import com.derunation.coloniestrivia.combat.GuardReach;
-import com.derunation.coloniestrivia.combat.CombatReachProbe;
 import com.derunation.coloniestrivia.logistics.LogisticsService;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import net.minecraft.world.InteractionHand;
@@ -24,7 +23,6 @@ public abstract class EpicFightGuardReachMixin {
     private void coloniestrivia$addGuardWeaponReach(
         InteractionHand hand, CallbackInfoReturnable<Float> cir
     ) {
-        CombatReachProbe.active("EpicFightGuardReachMixin");
         if (hand != InteractionHand.MAIN_HAND) {
             return;
         }
@@ -44,7 +42,6 @@ public abstract class EpicFightGuardReachMixin {
             // instead of only adding the bonus to the capability's small base reach.
             float result = (float) Math.max(base, GuardReach.guardAttackReach(citizen));
             cir.setReturnValue(result);
-            CombatReachProbe.reach(citizen, bonus, base, result);
         }
     }
 }

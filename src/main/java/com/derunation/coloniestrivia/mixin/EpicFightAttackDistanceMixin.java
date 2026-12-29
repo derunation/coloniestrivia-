@@ -1,7 +1,6 @@
 package com.derunation.coloniestrivia.mixin;
 
 import com.derunation.coloniestrivia.combat.GuardReach;
-import com.derunation.coloniestrivia.combat.CombatReachProbe;
 import com.derunation.coloniestrivia.logistics.LogisticsService;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import net.minecraft.world.entity.LivingEntity;
@@ -11,9 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import yesman.epicfight.data.conditions.entity.TargetInDistance;
-import yesman.epicfight.world.capabilities.EpicFightCapabilities;
 import yesman.epicfight.world.capabilities.entitypatch.LivingEntityPatch;
-import yesman.epicfight.world.capabilities.item.CapabilityItem;
 
 /**
  * Epic Colonies builds its guard attack series with Epic Fight's TargetInDistance condition, using
@@ -22,8 +19,7 @@ import yesman.epicfight.world.capabilities.item.CapabilityItem;
  * Epic Fight's collider/getReach. The vanilla attack condition allows up to 3.0 while the actual
  * stop distance is 2.0, which made long weapons start attacks outside their hitbox and repeatedly
  * whiff. Conditions with min == 0 (guard, dodge and mounted behaviours) are intentionally left
- * untouched: extending the guard condition made guards raise their guard at very long range and
- * overlay the guard stance on attack recovery, which looked like the attack interrupted itself.
+ * untouched so their original distance semantics are preserved.
  */
 @Mixin(value = TargetInDistance.class, remap = false)
 public abstract class EpicFightAttackDistanceMixin {
@@ -37,7 +33,6 @@ public abstract class EpicFightAttackDistanceMixin {
     private void coloniestrivia$extendGuardAttackDistance(
         LivingEntityPatch<?> patch, CallbackInfoReturnable<Boolean> cir
     ) {
-        CombatReachProbe.active("EpicFightAttackDistanceMixin");
         if (patch == null) {
             return;
         }
@@ -61,14 +56,6 @@ public abstract class EpicFightAttackDistanceMixin {
         // MeleeCombatAI.getAttackDistance() and EpicFightGuardReachMixin.getReach().
         double extendedMax = GuardReach.guardAttackReach(citizen);
         double distanceSqr = original.distanceToSqr(target);
-        CapabilityItem capability = EpicFightCapabilities
-            .getItemCapability(citizen.getMainHandItem()).orElse(null);
-        String category = capability == null ? "none"
-            : String.valueOf(capability.getWeaponCategory());
-        String style = capability == null ? "none"
-            : String.valueOf(capability.getStyle(patch));
-        CombatReachProbe.condition(citizen, this.min, this.max, extendedMax, distanceSqr,
-            Math.sqrt(distanceSqr), category, style);
         cir.setReturnValue(this.min * this.min < distanceSqr
             && distanceSqr < extendedMax * extendedMax);
     }

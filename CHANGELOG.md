@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.5.7 — 2026-12-30
+
+### 中文
+
+- 骑兵 AI 的武器检查与请求改为使用专用装备类型 `coloniestrivia:cavalry_spear`，通过 Mixin 让 `JobCavalry.getWeaponType()` 返回该类型。`EntityAICavalry` 的 `toolsNeeded` 检查和 `CavalryCombatAI` 的 `canAttack()` 都会使用它，因此 AUTO 自动检查/请求时会同时考虑 MineColonies 长矛和 Epic Fight 的 `SPEAR` 类别，而不是只认固定物品 ID 的单个 MineColonies 长矛。`Tool` 请求仍只请求“一件符合该装备类型的物品”，但解析器现在可使用所有匹配物品。
+- 新增物品标签 `coloniestrivia:cavalry_spears`（包含 `minecolonies:spear` 和 6 把 Epic Fight 原生长矛），可继续由数据包追加物品；同时专用装备类型会直接检查 Epic Fight capability 的 `SPEAR` 类别，因此无需逐个列出所有模组长矛。装备等级按长矛耐久计算，后勤列表和服务器校验也使用该等级；`CavalryEquipmentTypes.java` 与 `JobCavalryWeaponMixin.java` 为本次新增实现。
+- Roman Antiquity 隐藏物品过滤改为优先调用其公开 API `HiddenItemsApi.isHidden`（通过反射保持可选依赖，不要求该 API 存在于旧版本）；旧版没有 API 时仍回退到原来的 `hidden_items.json` + 命名空间规则。
+- 按你的要求删除针对“骑士抽搐”新增的限制与诊断：移除 `EpicColoniesGuardAnimationMixin`（攻击结束前禁止开始防御的限制）、全部 `CT_PROBE` 日志/`CombatReachProbe` 类和 Mixin 应用决策日志。保留 0.5.5 中攻击距离条件与实际碰撞箱对齐的逻辑，因为它修复的是攻击命中距离，不是防御限制。
+
+### English
+
+- Cavalry AI now uses a dedicated equipment type, `coloniestrivia:cavalry_spear`. A Mixin makes `JobCavalry.getWeaponType()` return it, so both `EntityAICavalry`'s `toolsNeeded` checks and `CavalryCombatAI.canAttack()` accept it. AUTO checks and requests now consider both MineColonies' spear and Epic Fight's `SPEAR` category instead of only the fixed MineColonies item id. A `Tool` request still asks for one item matching the equipment type; its resolver can now choose any matching item.
+- Added item tag `coloniestrivia:cavalry_spears` (containing `minecolonies:spear` and the six native Epic Fight spears); data packs can add more items. The dedicated type also checks Epic Fight's `SPEAR` capability directly, so all modded spears are covered without enumerating ids. Its equipment level is durability-based, and logistics tiers/server validation use the same level. See `CavalryEquipmentTypes.java` and `JobCavalryWeaponMixin.java`.
+- Roman Antiquity filtering now prefers its public `HiddenItemsApi.isHidden` API via reflection (optional dependency; older versions fall back to the previous `hidden_items.json` + namespace rules).
+- Removed the twitching-specific workaround and diagnostics as requested: deleted `EpicColoniesGuardAnimationMixin`, all `CT_PROBE` logging/`CombatReachProbe` and mixin-decision logs. Retained the 0.5.5 attack-condition/collider alignment because it fixes hit distance, not the guard restriction.
+
 ## 0.5.6 — 2026-12-30
 
 ### 中文

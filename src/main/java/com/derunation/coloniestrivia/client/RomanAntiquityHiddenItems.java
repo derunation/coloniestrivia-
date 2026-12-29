@@ -6,6 +6,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,6 +15,7 @@ import java.util.Set;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.level.ItemLike;
 import net.neoforged.fml.ModList;
 
 /**
@@ -38,6 +40,7 @@ public final class RomanAntiquityHiddenItems {
         "epicfight:skillbook"
     );
     private static final boolean ACTIVE = ModList.get() != null && ModList.get().isLoaded(MOD_ID);
+    private static final Method API_IS_HIDDEN = activeIsHiddenMethod();
     private static final Set<String> EXPLICIT_HIDDEN = loadExplicitHidden();
 
     private RomanAntiquityHiddenItems() {
@@ -46,6 +49,16 @@ public final class RomanAntiquityHiddenItems {
     public static boolean isHidden(Item item) {
         if (!ACTIVE || item == null) {
             return false;
+        }
+        if (API_IS_HIDDEN != null) {
+            try {
+                Object result = API_IS_HIDDEN.invoke(null, item);
+                if (result instanceof Boolean hidden) {
+                    return hidden;
+                }
+            } catch (ReflectiveOperationException ignored) {
+                // Fall back to the bundled rule set below if the API signature/version differs.
+            }
         }
         ResourceLocation key = BuiltInRegistries.ITEM.getKey(item);
         if (key == null) {
@@ -57,6 +70,23 @@ public final class RomanAntiquityHiddenItems {
             return !KEEP_ALWAYS.contains(id);
         }
         return EXPLICIT_HIDDEN.contains(id);
+    }
+
+    /**
+     * Uses Roman Antiquity's public API when available. Reflection keeps Roman Antiquity optional
+     * and lets older versions (which only had the JEI plugin) use the fallback rules below.
+     */
+    private static Method activeIsHiddenMethod() {
+        if (!ACTIVE) {
+            return null;
+        }
+        try {
+            Class<?> api = Class.forName(
+                "com.derunation.romanantiquity.api.HiddenItemsApi");
+            return api.getMethod("isHidden", ItemLike.class);
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     private static Set<String> loadExplicitHidden() {
