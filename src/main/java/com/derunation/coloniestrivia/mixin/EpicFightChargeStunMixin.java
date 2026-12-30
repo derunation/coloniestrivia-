@@ -24,7 +24,6 @@ public abstract class EpicFightChargeStunMixin {
         LivingEntityPatch<?> self = (LivingEntityPatch<?>) (Object) this;
         if (self.getOriginal() instanceof AbstractEntityCitizen citizen
             && CavalryChargeGoal.isChargeProtected(citizen)) {
-            CavalryChargeGoal.onStunBlocked(citizen, stunType);
             cir.setReturnValue(false);
         }
     }

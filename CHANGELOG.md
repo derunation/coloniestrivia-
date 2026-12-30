@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.6.0 — 2026-12-30
+
+### 中文
+
+- 0.5.11 日志检查与清理：
+  - `latest.log` 中 68 条 `CT_CHARGE`：结束原因 `completed` 5 次、`target_lost` 1 次；未发现本模组相关的加载或 Mixin 异常。
+  - 冲锋启动瞬间仍会读到上一 tick 的高速，导致少量攻击的伤害倍率仍按 22.52–27.82 格/秒计算并封顶到 ×3.0，随后速度反馈才把实际速度稳定到 11.79–14.57 格/秒。0.6.0 计算伤害时取“实测速度”和“计划冲锋速度”的较小值，避免这一 tick 的误判；速度反馈、命中后继续冲锋到终点、击退和防打断机制全部保留。
+  - 删除全部 `CT_CHARGE` 探针及相关代码：`CavalryChargeGoal` 中的搜索/移动/攻击窗口/攻击开始/结束/眩晕日志与仅日志字段；`CavalryChargeCombat` 中的伤害、击退、10 tick 位移结果日志以及 `PENDING`、`onServerTick`、`clearAll`；`EpicColoniesCavalryMountMixin` 的 `attackLimit` 日志；`EpicFightChargeStunMixin` 的日志调用；`ColoniesTrivia` 中对应的 ServerTick 监听和清理调用。
+- 新增研究“苏格拉底”：
+  - 父节点为“征兵制”，前置建筑为 5 级图书馆，研究等级 5，排序值 17。
+  - 研究费用：16 个书、8 个盾、8 把弓。
+  - 描述采用直译拉丁文 `Bellum est censura corporis.`（中文：战争是肉体的批判。）；没有找到与此句完全对应的拉丁谚语，因此英文描述使用拉丁文直译，效果描述为“可以自动雇佣学生作为训练兵”。
+  - 0.6.0 先关闭研究门控：`TrainingStudentHiring.SOCRATES_GATING_ENABLED = false`。苏格拉底节点可以正常显示和完成，但设置页与自动雇佣逻辑不检查研究是否完成，方便直接测试完整功能；未来启用门控时只需打开该常量，并同步考虑设置页的显示条件。
+- 训练建筑“设置”页面（靶场、战斗学院）：
+  - 为两座训练建筑动态追加 `SettingsModule`，客户端生成建筑视图时也会注册对应的设置页签；旧存档中的既有训练建筑同样会获得该页面。
+  - 新增“雇佣学生”开关，默认关闭，行为参考卫兵塔的“雇佣学徒”：仅在自动雇佣模式开启且建筑未满时，优先寻找当前职业为图书馆学生（`minecolonies:student`）的公民，并按智力从高到低选择。
+  - 新增“智力要求”文本输入框，默认 0；填 0 表示不限制，非 0 时只考虑智力大于等于该值的学生。该项只过滤学生候选；如果没有合格学生，仍回退到原有自动雇佣无业公民的逻辑。学生转为训练兵时沿用游戏原生的岗位分配和住宿处理，分配失败会尝试恢复其图书馆学生岗位。
+  - 修改设置后会立即标记建筑数据为脏，确保开关和智力要求随殖民地存档保存。
+- 修复“就近安置”研究对学童无效：
+  - 测试存档“罗马”中该研究实际已是 `FINISHED` 状态，问题在于重定向逻辑明确排除了学校学童模块。
+  - 现在把 `ChildrenBuildingModule` 纳入捕获和重定向；候选学校与来源学校都按学童模块原本的自动雇佣条件（不按职业标签过滤）检查，并继续要求同职业、自动雇佣、未满且距离学童住宅更近。
+- 移除研究主页“行政”按钮的悬停提示：删除行政分支的 `subtitle` 字段及对应语言键，使其与其它分支按钮一致。
+
+### English
+
+- 0.5.11 log check and probe cleanup:
+  - The 0.5.11 log contained 68 `CT_CHARGE` entries: 5 `completed` and 1 `target_lost`; no loading or Mixin errors related to this mod were found.
+  - A charge's first measured tick could still contain the previous tick's high speed, so a few hits used 22.52–27.82 blocks/s and hit the ×3.0 cap before the speed feedback settled at 11.79–14.57 blocks/s. 0.6.0 now uses the smaller of measured speed and planned charge speed for damage, preventing that one-tick inflation. Speed feedback, pass-through after the hit, knockback and charge super-armor remain intact.
+  - Removed every `CT_CHARGE` probe and probe-only code: search/movement/attack-window/attack-start/animation-end/stun logs and log-only fields from `CavalryChargeGoal`; damage, knockback and 10-tick displacement logs plus `PENDING`, `onServerTick` and `clearAll` from `CavalryChargeCombat`; the `attackLimit` log from `EpicColoniesCavalryMountMixin`; the stun log call from `EpicFightChargeStunMixin`; and the matching ServerTick listener and cleanup call from `ColoniesTrivia`.
+- Added the "Socrates" research:
+  - Parent: Conscription; requirement: level 5 Library; research level 5; sort order 17.
+  - Cost: 16 books, 8 shields and 8 bows.
+  - The description uses the direct Latin translation `Bellum est censura corporis.` (Chinese: "战争是肉体的批判。"). No exact Latin proverb for this sentence was found, so English uses the Latin line. The effect text is "Allows automatic hiring of students as trainees".
+  - Research gating is disabled in 0.6.0: `TrainingStudentHiring.SOCRATES_GATING_ENABLED = false`. The Socrates node displays and can be completed normally, but the settings page and automatic hiring do not check research completion yet, so the complete feature can be tested immediately. The constant is the future auto-hire gate; if it is enabled later, the settings tab visibility should be gated separately at the same time.
+- Training building Settings page (Archery Range and Combat Academy):
+  - Dynamically appends a `SettingsModule` to both building entries and registers the matching client view when the building view is produced. Existing training buildings in old saves also receive the page.
+  - New "Hire Students" toggle, off by default, modelled on the guard tower's Hire Trainee setting: only in automatic hiring mode and while the building has space, the building first looks for citizens currently employed as Library students (`minecolonies:student`) and picks the highest-Intelligence eligible student.
+  - New "Intelligence requirement" text field, default 0. Zero means no restriction; a non-zero value only considers students whose Intelligence is at least that value. It filters student candidates only; when no student qualifies, the normal jobless-citizen auto hire still runs as a fallback. Moving a student to a trainee job uses the game's native job and housing handling; if assignment fails, the code attempts to restore the student's Library job.
+  - Setting updates immediately mark the building data dirty so the toggle and Intelligence threshold persist in colony saves.
+- Fixed Nearby Placement for school pupils:
+  - The "罗马" test save has the research in the `FINISHED` state; the redirect logic explicitly excluded the school's ChildrenBuildingModule.
+  - The module is now included in capture and relocation. Both source and candidate schools use the pupil module's original auto-hire condition (no job-tag filtering), while still requiring the same job, automatic hiring, a free slot and a strictly closer home distance.
+- Removed the research main-page Administration button tooltip by deleting the administration branch `subtitle` field and its language keys, matching the other branch buttons.
+
 ## 0.5.11 — 2026-12-30
 
 ### 中文

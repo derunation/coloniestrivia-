@@ -1,6 +1,5 @@
 package com.derunation.coloniestrivia.combat;
 
-import com.derunation.coloniestrivia.ColoniesTrivia;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.jobs.IJob;
 import com.minecolonies.api.entity.ai.statemachine.states.AIWorkerState;
@@ -66,7 +65,6 @@ public final class CavalryChargeGoal extends Goal {
     private static final long MAX_APPROACH_TIMEOUT = 600L;
     private static final long CHARGE_TIMEOUT = 200L;
     private static final long VALIDATE_INTERVAL = 10L;
-    private static final long PROBE_INTERVAL = 20L;
     private static final WeakHashMap<AbstractEntityCitizen, CavalryChargeGoal> ACTIVE =
         new WeakHashMap<>();
     private static final WeakHashMap<AbstractEntityCitizen, Long> LAST_FINISHED =
@@ -85,7 +83,6 @@ public final class CavalryChargeGoal extends Goal {
     private boolean attackAllowed;
     private boolean attackTriggered;
     private boolean endReached;
-    private boolean stunBlockedLogged;
     private double plannedChargeSpeedBps;
     private double driveSpeedBps;
     private double measuredSpeedBps;
@@ -96,10 +93,8 @@ public final class CavalryChargeGoal extends Goal {
     private float chargeHeadingYaw;
     private long nextSearchTick;
     private long nextValidateTick;
-    private long nextSearchLogTick;
     private long stageStartTick;
     private long lastProgressTick;
-    private long lastLogTick;
     private long approachTimeoutTicks;
     private double lastDistanceToEnd;
     private int driveTicks;
@@ -153,15 +148,6 @@ public final class CavalryChargeGoal extends Goal {
 
         Geometry geometry = findGeometry(citizen.level(), currentTarget, citizen);
         if (geometry == null) {
-            if (now >= nextSearchLogTick) {
-                nextSearchLogTick = now + 100L;
-                ColoniesTrivia.LOGGER.info(
-                    "CT_CHARGE searchFail entity={} target={} targetDistance={} "
-                        + "horsePos={} targetPos={}",
-                    label(), currentTarget.getId(),
-                    round(citizen.distanceTo(currentTarget)),
-                    citizen.blockPosition(), currentTarget.blockPosition());
-            }
             return false;
         }
 
@@ -175,7 +161,6 @@ public final class CavalryChargeGoal extends Goal {
         this.attackAllowed = false;
         this.attackTriggered = false;
         this.endReached = false;
-        this.stunBlockedLogged = false;
         this.plannedChargeSpeedBps = 0.0D;
         this.driveSpeedBps = 0.0D;
         this.measuredSpeedBps = 0.0D;
@@ -191,14 +176,7 @@ public final class CavalryChargeGoal extends Goal {
             MIN_APPROACH_TIMEOUT, MAX_APPROACH_TIMEOUT);
         this.stageStartTick = now;
         this.lastProgressTick = now;
-        this.lastLogTick = now - PROBE_INTERVAL;
         ACTIVE.put(citizen, this);
-        ColoniesTrivia.LOGGER.info(
-            "CT_CHARGE searchOk entity={} target={} start={} end={} targetDistance={} "
-                + "startDistance={} endDistance={}",
-            label(), currentTarget.getId(), startPos, endPos,
-            round(citizen.distanceTo(currentTarget)),
-            round(horizontalDistance(startPos)), round(horizontalDistance(endPos)));
         return true;
     }
 
@@ -213,8 +191,8 @@ public final class CavalryChargeGoal extends Goal {
 
     @Override
     public void start() {
-        // State and probes were prepared in canUse() so the mounted attack condition can already
-        // see that a charge is in progress.
+        // State was prepared in canUse() so the mounted attack condition can already see that a
+        // charge is in progress.
         lastHorseX = horse.getX();
         lastHorseZ = horse.getZ();
     }
@@ -227,20 +205,20 @@ public final class CavalryChargeGoal extends Goal {
         long now = citizen.level().getGameTime();
         updateMeasuredSpeed();
         if (!mounted()) {
-            finish("mount_lost", now);
+            finish(false, now);
             return;
         }
         if (!attackTriggered
             && (!validTarget(citizen.getTarget()) || citizen.getTarget() != target)) {
-            finish("target_lost", now);
+            finish(false, now);
             return;
         }
         if (!hasWhirlwindResearch(citizen)) {
-            finish("research_lost", now);
+            finish(false, now);
             return;
         }
         if (stage != Stage.CHARGE && combatSuppressed(citizen)) {
-            finish("combat_suppressed", now);
+            finish(false, now);
             return;
         }
         // Target drift only matters while lining up the hit. A charge attack that has already
@@ -248,7 +226,7 @@ public final class CavalryChargeGoal extends Goal {
         if (!attackTriggered
             && target.position().distanceToSqr(targetStart) > TARGET_DRIFT_TOLERANCE
                 * TARGET_DRIFT_TOLERANCE) {
-            finish("target_moved", now);
+            finish(false, now);
             return;
         }
         if (now >= nextValidateTick) {
@@ -257,7 +235,7 @@ public final class CavalryChargeGoal extends Goal {
                 ? clearCorridorFrom(citizen.level(), horse.position(), endPos, citizen)
                 : clearCorridor(citizen.level(), startPos, endPos, citizen);
             if (!clear) {
-                finish("corridor_lost", now);
+                finish(false, now);
                 return;
             }
         }
@@ -271,12 +249,12 @@ public final class CavalryChargeGoal extends Goal {
 
     private void tickApproach(long now) {
         if (now - stageStartTick > approachTimeoutTicks) {
-            finish("approach_timeout", now);
+            finish(false, now);
             return;
         }
         if (isNear(startPos, START_ARRIVAL)) {
             if (!refreshEndpoint()) {
-                finish("endpoint_lost", now);
+                finish(false, now);
                 return;
             }
             stage = Stage.CHARGE;
@@ -287,25 +265,14 @@ public final class CavalryChargeGoal extends Goal {
             plannedChargeSpeedBps = mountedSpeedBlocksPerSecond();
             driveSpeedBps = plannedChargeSpeedBps;
             driveTicks = 0;
-            ColoniesTrivia.LOGGER.info(
-                "CT_CHARGE chargeStart entity={} target={} start={} end={} targetDistance={} "
-                    + "approachSpeedBps={} horseAttr={} plannedSpeedBps={} "
-                    + "chargeDir=({},{}) mountedReach={} triggerDistance={} attackLead={}",
-                label(), target.getId(), startPos, endPos,
-                round(horizontalDistanceToTarget()), round(measuredSpeedBps),
-                round(horseAttributeSpeed()), round(plannedChargeSpeedBps),
-                round(chargeDirectionX), round(chargeDirectionZ),
-                round(GuardReach.mountedCavalryAttackReach(citizen)),
-                round(triggerDistance(plannedChargeSpeedBps)), ATTACK_LEAD_SECONDS);
         } else {
             EntityNavigationUtils.walkToPos(citizen, startPos, 1, false, 1.0D);
         }
-        logMovement(now, "approach");
     }
 
     private void tickCharge(long now) {
         if (now - stageStartTick > CHARGE_TIMEOUT) {
-            finish("charge_timeout", now);
+            finish(false, now);
             return;
         }
         double speedBps = measuredSpeedBps;
@@ -326,32 +293,22 @@ public final class CavalryChargeGoal extends Goal {
         if (!attackTriggered && !attackAllowed && targetDistance <= trigger
             && Math.abs(horse.getY() - target.getY()) < citizen.getEyeHeight()) {
             attackAllowed = true;
-            ColoniesTrivia.LOGGER.info(
-                "CT_CHARGE attackWindow entity={} target={} targetDistance={} speedBps={} "
-                    + "plannedSpeedBps={} triggerSpeedBps={} mountedReach={} triggerDistance={} attackLead={} "
-                    + "horsePos={} targetPos={}",
-                label(), target.getId(), round(targetDistance), round(speedBps),
-                round(plannedChargeSpeedBps),
-                round(triggerSpeedBps),
-                round(GuardReach.mountedCavalryAttackReach(citizen)), round(trigger),
-                ATTACK_LEAD_SECONDS, horse.blockPosition(), target.blockPosition());
         }
 
         double distanceToEnd = horizontalDistance(endPos);
         if (endReached || distanceToEnd <= END_ARRIVAL) {
             endReached = true;
             if (!attackTriggered) {
-                finish("reached_end_without_attack", now);
+                finish(true, now);
                 return;
             }
             // Keep the charge goal active (and thereby keep the ordinary chase goal blocked)
             // until the single attack animation finishes. Epic Fight's attack animation would
             // otherwise hand movement back to the chase goal during its recovery frames.
             if (!isChargeAttackActive(citizen)) {
-                finish("completed", now);
+                finish(true, now);
                 return;
             }
-            logMovement(now, "attack_recovery");
             return;
         }
         driveStraight(driveSpeedBps);
@@ -361,29 +318,9 @@ public final class CavalryChargeGoal extends Goal {
             lastDistanceToEnd = distanceToEnd;
             lastProgressTick = now;
         } else if (now - lastProgressTick > 60L) {
-            finish("stuck", now);
+            finish(false, now);
             return;
         }
-        logMovement(now, "charge");
-    }
-
-    private void logMovement(long now, String phase) {
-        if (now - lastLogTick < PROBE_INTERVAL) {
-            return;
-        }
-        lastLogTick = now;
-        double speedBps = measuredSpeedBps;
-        ColoniesTrivia.LOGGER.info(
-            "CT_CHARGE movement phase={} entity={} target={} targetDistance={} speedBps={} "
-                + "plannedSpeedBps={} driveSpeedBps={} horseAttr={} triggerDistance={} start={} end={} "
-                + "endDistance={} navDone={} attacking={} horsePos={} chargeDir=({},{}) yaw={}",
-            phase, label(), target.getId(), round(horizontalDistanceToTarget()),
-            round(speedBps), round(plannedChargeSpeedBps), round(driveSpeedBps),
-            round(horseAttributeSpeed()),
-            round(triggerDistance(speedBps)), startPos, endPos,
-            round(horizontalDistance(endPos)), citizen.getNavigation().isDone(),
-            attackTriggered, horse.blockPosition(),
-            round(chargeDirectionX), round(chargeDirectionZ), round(horse.getYRot()));
     }
 
     private boolean refreshEndpoint() {
@@ -469,32 +406,23 @@ public final class CavalryChargeGoal extends Goal {
         return Math.sqrt(dx * dx + dz * dz);
     }
 
-    private void finish(String reason, long now) {
+    private void finish(boolean coastAtEndpoint, long now) {
         if (ended) {
             return;
         }
         ended = true;
-        boolean coastAtEndpoint = "completed".equals(reason)
-            || "reached_end_without_attack".equals(reason);
         if (horse != null && !coastAtEndpoint) {
             Vec3 motion = horse.getDeltaMovement();
             horse.setDeltaMovement(0.0D, motion.y, 0.0D);
         }
         ACTIVE.remove(citizen, this);
         LAST_FINISHED.put(citizen, now);
-        ColoniesTrivia.LOGGER.info(
-            "CT_CHARGE finish reason={} entity={} target={} targetDistance={} speedBps={} "
-                + "plannedSpeedBps={} start={} end={} attackTriggered={} elapsed={}",
-            reason, label(), target == null ? -1 : target.getId(),
-            target == null ? -1.0D : round(horizontalDistanceToTarget()),
-            round(measuredSpeedBps), round(plannedChargeSpeedBps), startPos, endPos,
-            attackTriggered, now - stageStartTick);
     }
 
     @Override
     public void stop() {
         if (!ended) {
-            finish("stopped", citizen.level().getGameTime());
+            finish(false, citizen.level().getGameTime());
         }
         ACTIVE.remove(citizen, this);
         stage = Stage.IDLE;
@@ -544,20 +472,6 @@ public final class CavalryChargeGoal extends Goal {
         double dx = citizen.getX() - (pos.getX() + 0.5D);
         double dz = citizen.getZ() - (pos.getZ() + 0.5D);
         return Math.sqrt(dx * dx + dz * dz);
-    }
-
-    private String label() {
-        return labelOf(citizen);
-    }
-
-    private static String labelOf(AbstractEntityCitizen citizen) {
-        String name = citizen.getCitizenData() == null ? "?"
-            : citizen.getCitizenData().getName();
-        return citizen.getId() + "/" + name;
-    }
-
-    private static double round(double value) {
-        return Math.round(value * 100.0D) / 100.0D;
     }
 
     /**
@@ -726,20 +640,6 @@ public final class CavalryChargeGoal extends Goal {
         return goal != null && !goal.ended && goal.stage == Stage.CHARGE;
     }
 
-    /** Logs once per charge when Epic Fight's hit/stun animation was suppressed. */
-    public static void onStunBlocked(AbstractEntityCitizen citizen, Object stunType) {
-        if (!serverCitizen(citizen)) {
-            return;
-        }
-        CavalryChargeGoal goal = ACTIVE.get(citizen);
-        if (goal != null && !goal.stunBlockedLogged) {
-            goal.stunBlockedLogged = true;
-            ColoniesTrivia.LOGGER.info(
-                "CT_CHARGE stunBlocked entity={} stunType={} (charge super-armor)",
-                goal.label(), stunType);
-        }
-    }
-
     /** True while the charge-triggered attack animation still owns damage/knockback state. */
     public static boolean isChargeAttackActive(AbstractEntityCitizen citizen) {
         return activeAttack(citizen) != null;
@@ -760,30 +660,18 @@ public final class CavalryChargeGoal extends Goal {
         }
         goal.attackTriggered = true;
         goal.attackAllowed = false;
+        // measuredSpeedBps can contain a one-tick overshoot while the speed feedback trims the
+        // drive. Cap the damage calculation at the mount's intended charge speed so that
+        // transient overshoot never inflates the multiplier.
         double speedBps = goal.measuredSpeedBps;
+        if (goal.plannedChargeSpeedBps > 0.0D) {
+            speedBps = Math.min(speedBps, goal.plannedChargeSpeedBps);
+        }
         double rawMultiplier = 1.0D + speedBps * DAMAGE_BONUS_PER_SPEED;
         double multiplier = Math.min(MAX_DAMAGE_MULTIPLIER, rawMultiplier);
         Vec3 direction = new Vec3(goal.chargeDirectionX, 0.0D, goal.chargeDirectionZ);
         long now = citizen.level().getGameTime();
-        ATTACKS.put(citizen, new ChargeAttack(
-            animation, speedBps, multiplier, direction, now));
-        ColoniesTrivia.LOGGER.info(
-            "CT_CHARGE attackStarted entity={} target={} targetDistance={} speedBps={} "
-                + "plannedSpeedBps={} driveSpeedBps={} horseAttr={} damageMultiplier={} rawMultiplier={} "
-                + "capped={} knockbackStrength={} knockbackDir=({},{}) start={} end={} "
-                + "mountedReach={} triggerDistance={} attackLead={}",
-            goal.label(), goal.target == null ? -1 : goal.target.getId(),
-            round(goal.horizontalDistanceToTarget()),
-            round(speedBps), round(goal.plannedChargeSpeedBps),
-            round(goal.driveSpeedBps),
-            round(goal.horseAttributeSpeed()), round(multiplier), round(rawMultiplier),
-            rawMultiplier > MAX_DAMAGE_MULTIPLIER, KNOCKBACK_STRENGTH,
-            round(direction.x), round(direction.z), goal.startPos, goal.endPos,
-            round(GuardReach.mountedCavalryAttackReach(goal.citizen)),
-            round(goal.triggerDistance(
-                goal.plannedChargeSpeedBps > 0.0D
-                    ? Math.min(speedBps, goal.plannedChargeSpeedBps) : speedBps)),
-            ATTACK_LEAD_SECONDS);
+        ATTACKS.put(citizen, new ChargeAttack(animation, multiplier, direction, now));
     }
 
     /**
@@ -800,10 +688,6 @@ public final class CavalryChargeGoal extends Goal {
         long now = citizen.level().getGameTime();
         if (now > attack.expiresAt) {
             ATTACKS.remove(citizen);
-            ColoniesTrivia.LOGGER.info(
-                "CT_CHARGE attackBuffExpired entity={} hits={} knockbackTargets={} elapsed={}",
-                labelOf(citizen), attack.hits, attack.knockedTargets.size(),
-                now - attack.startedAt);
             return null;
         }
         return attack;
@@ -820,10 +704,6 @@ public final class CavalryChargeGoal extends Goal {
             return;
         }
         ATTACKS.remove(citizen);
-        ColoniesTrivia.LOGGER.info(
-            "CT_CHARGE attackAnimationEnd entity={} hits={} knockbackTargets={} elapsed={}",
-            labelOf(citizen), attack.hits, attack.knockedTargets.size(),
-            citizen.level().getGameTime() - attack.startedAt);
     }
 
     private static boolean serverCitizen(AbstractEntityCitizen citizen) {
@@ -838,28 +718,22 @@ public final class CavalryChargeGoal extends Goal {
     }
 
     /**
-     * Per-attack snapshot for damage, knockback and probes. It intentionally does not reference
-     * the citizen, so the WeakHashMap key can still be collected if an entity unloads mid-attack.
+     * Per-attack snapshot for damage and knockback. It intentionally does not reference the
+     * citizen, so the WeakHashMap key can still be collected if an entity unloads mid-attack.
      */
     public static final class ChargeAttack {
         public final Object animation;
-        public final double speedBps;
         public final double damageMultiplier;
         public final Vec3 knockbackDirection;
-        public final long startedAt;
         public final long expiresAt;
         public final Set<Integer> knockedTargets = new HashSet<>();
-        public int hits;
 
         private ChargeAttack(
-            Object animation, double speedBps, double damageMultiplier,
-            Vec3 knockbackDirection, long now
+            Object animation, double damageMultiplier, Vec3 knockbackDirection, long now
         ) {
             this.animation = animation;
-            this.speedBps = speedBps;
             this.damageMultiplier = damageMultiplier;
             this.knockbackDirection = knockbackDirection;
-            this.startedAt = now;
             this.expiresAt = now + ATTACK_BUFF_TICKS;
         }
     }

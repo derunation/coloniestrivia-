@@ -1,0 +1,35 @@
+{
+  "branch": "coloniestrivia:administration",
+  "parentResearch": "coloniestrivia:administration/conscription",
+  "name": "coloniestrivia.research.administration.socrates.name",
+  "subtitle": "coloniestrivia.research.administration.socrates.subtitle",
+  "researchLevel": 5,
+  "sortOrder": 17,
+  "costs": [
+    {
+      "item": "minecraft:book",
+      "count": 16
+    },
+    {
+      "item": "minecraft:shield",
+      "count": 8
+    },
+    {
+      "item": "minecraft:bow",
+      "count": 8
+    }
+  ],
+  "requirements": [
+    {
+      "type": "minecolonies:single-building",
+      "building": "minecolonies:library",
+      "level": 5
+    }
+  ],
+  "effects": [
+    {
+      "id": "coloniestrivia:effects/socrates",
+      "level": 1
+    }
+  ]
+}

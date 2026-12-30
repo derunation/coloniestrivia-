@@ -23,7 +23,8 @@ import net.minecraft.resources.ResourceLocation;
 /**
  * Server-side "Nearby Placement" research: when a building's automatic hiring assigns a citizen
  * during its colony tick, prefer another auto-hiring workplace of the same profession that is
- * strictly closer to the citizen's home and still has a free slot.
+ * strictly closer to the citizen's home and still has a free slot. This also covers school pupils
+ * assigned by {@link ChildrenBuildingModule}.
  *
  * <p>Captured before/after a building's own tick, so manual assignments made by players or by
  * other systems outside the tick are never treated as automatic hires.</p>
@@ -65,9 +66,9 @@ public final class NearbyPlacement {
     }
 
     /**
-     * Move citizens that appeared in a profession module during the tick that just ran. Housing
-     * modules, school pupil assignment (children) and the warehouse/quarry assignment modules are
-     * not profession-owned modules and are deliberately left alone.
+     * Move citizens that appeared in a profession module during the tick that just ran. Housing,
+     * courier, warehouse and quarry assignment modules do not own a normal profession and are
+     * deliberately left alone; school pupil assignment is movable like any other job.
      */
     public static void afterTick(
         IColony colony, IBuilding building, Map<AbstractAssignedCitizenModule, Set<Integer>> before
@@ -98,7 +99,8 @@ public final class NearbyPlacement {
         ICitizenData citizen,
         JobEntry job
     ) {
-        if (!BuildingUtils.canAutoHire(sourceBuilding, source.getHiringMode(), job)) {
+        JobEntry autoHireJob = source instanceof ChildrenBuildingModule ? null : job;
+        if (!BuildingUtils.canAutoHire(sourceBuilding, source.getHiringMode(), autoHireJob)) {
             return;
         }
         BlockPos home = citizen.getHomePosition();
@@ -166,7 +168,8 @@ public final class NearbyPlacement {
         if (!(module instanceof ITickingModule)) {
             return false;
         }
-        if (!BuildingUtils.canAutoHire(building, module.getHiringMode(), job)) {
+        JobEntry autoHireJob = module instanceof ChildrenBuildingModule ? null : job;
+        if (!BuildingUtils.canAutoHire(building, module.getHiringMode(), autoHireJob)) {
             return false;
         }
         if (module instanceof WorkerBuildingModule worker) {
@@ -181,13 +184,12 @@ public final class NearbyPlacement {
     }
 
     /**
-     * The job a module owns. Only modules that both own their job (IAssignsJob) and tick
-     * automatically are candidates; ChildrenBuildingModule is excluded because it assigns pupils
-     * rather than filling a normal profession vacancy. CourierAssignmentModule, QuarryModule and
-     * living modules do not implement IAssignsJob, so they return null.
+     * The job a module owns. Only modules that own their job (IAssignsJob) are candidates. This
+     * includes ChildrenBuildingModule, whose job is the school pupil occupation. CourierAssignment-
+     * Module, QuarryModule and living modules do not implement IAssignsJob, so they return null.
      */
     private static JobEntry jobFor(AbstractAssignedCitizenModule module) {
-        if (module == null || module instanceof ChildrenBuildingModule) {
+        if (module == null) {
             return null;
         }
         if (module instanceof IAssignsJob assignsJob) {

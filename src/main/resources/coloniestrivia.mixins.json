@@ -7,6 +7,7 @@
   "mixins": [
     "AbstractBuildingNearbyPlacementMixin",
     "AbstractBuildingServerMessageMixin",
+    "BuildingEntryTrainingSettingsMixin",
     "CavalryChargeAttackMoveMixin",
     "CavalryChargeNavigationMixin",
     "CavalryChargeTravelMixin",
@@ -34,7 +35,8 @@
     "OpenInventoryMessageMixin",
     "TargetAIAccessor",
     "WhirlwindAttackAnimationMixin",
-    "WorkerBuildingModuleAccessor"
+    "WorkerBuildingModuleAccessor",
+    "WorkerBuildingModuleStudentHiringMixin"
   ],
   "client": [
     "BOWindowOpenMixin",

@@ -1,17 +1,13 @@
 package com.derunation.coloniestrivia.mixin;
 
-import com.derunation.coloniestrivia.ColoniesTrivia;
 import com.derunation.coloniestrivia.combat.CavalryChargeGoal;
 import com.derunation.coloniestrivia.combat.CavalryEquipmentTypes;
 import com.derunation.coloniestrivia.combat.GuardReach;
-import com.derunation.coloniestrivia.logistics.LogisticsService;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import java.util.ArrayList;
 import net.kenji.epic_colonies.gameasset.ai.goal.GatedAnimatedAttackGoal;
 import net.kenji.epic_colonies.gameasset.ai.goal.GatedTargetChasingGoal;
 import net.kenji.epic_colonies.gameasset.patch.base.AbstractExpressiveHumanoidPatch;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.PathfinderMob;
@@ -99,8 +95,6 @@ public abstract class EpicColoniesCavalryMountMixin {
         if (target == null) {
             return false;
         }
-        String category = LogisticsService.epicFightWeaponCategory(
-            citizen.getMainHandItem());
         boolean polearm = CavalryEquipmentTypes.isEpicFightPolearm(
             citizen.getMainHandItem());
         if (!polearm && !isArmed(citizen)) {
@@ -118,20 +112,11 @@ public abstract class EpicColoniesCavalryMountMixin {
     private static void playMountedAttack(HumanoidMobPatch<?> patch) {
         AbstractEntityCitizen citizen = patch.getOriginal() instanceof AbstractEntityCitizen c
             ? c : null;
-        String category = citizen == null
-            ? null : LogisticsService.epicFightWeaponCategory(citizen.getMainHandItem());
         boolean polearm = citizen != null
             && CavalryEquipmentTypes.isEpicFightPolearm(citizen.getMainHandItem());
         AssetAccessor<? extends StaticAnimation> animation = polearm
             ? Animations.SPEAR_MOUNT_ATTACK : Animations.SWORD_MOUNT_ATTACK;
         if (citizen != null) {
-            if (CavalryChargeGoal.isAttackAllowed(citizen)) {
-                ColoniesTrivia.LOGGER.info(
-                    "CT_CHARGE attackLimit entity={} weapon={} category={} maxStrikes={}",
-                    citizen.getId(),
-                    BuiltInRegistries.ITEM.getKey(citizen.getMainHandItem().getItem()),
-                    category, patch.getMaxStrikes(InteractionHand.MAIN_HAND));
-            }
             CavalryChargeGoal.onAttackStarted(citizen, animation);
         }
         patch.playAnimationSynchronized(animation, 0.0F);

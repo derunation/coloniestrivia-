@@ -4,6 +4,7 @@ import com.derunation.coloniestrivia.client.ClientBootstrap;
 import com.derunation.coloniestrivia.combat.CavalryEquipmentTypes;
 import com.derunation.coloniestrivia.combat.CavalryChargeCombat;
 import com.derunation.coloniestrivia.combat.CavalryChargeGoal;
+import com.derunation.coloniestrivia.employment.TrainingStudentHiring;
 import com.derunation.coloniestrivia.formation.FormationService;
 import com.derunation.coloniestrivia.guard.GuardCommandService;
 import com.derunation.coloniestrivia.logistics.LogisticsService;
@@ -58,6 +59,7 @@ public final class ColoniesTrivia {
 
     public ColoniesTrivia(IEventBus modEventBus, ModContainer container) {
         CavalryEquipmentTypes.register(modEventBus);
+        TrainingStudentHiring.init();
         modEventBus.addListener(ColoniesTrivia::registerPayloads);
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
             GuardCommandService.clearAll();
@@ -65,11 +67,9 @@ public final class ColoniesTrivia {
             StockScanService.clearAll();
             LogisticsService.clear();
             CavalryChargeGoal.clearAll();
-            CavalryChargeCombat.clearAll();
         });
         NeoForge.EVENT_BUS.addListener(CavalryChargeCombat::onIncomingDamage);
         NeoForge.EVENT_BUS.addListener(CavalryChargeCombat::onDamagePost);
-        NeoForge.EVENT_BUS.addListener(CavalryChargeCombat::onServerTick);
         NeoForge.EVENT_BUS.addListener(ServerStartedEvent.class, event ->
             LogisticsService.load(event.getServer()));
         NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event ->
@@ -77,7 +77,7 @@ public final class ColoniesTrivia {
         if (FMLEnvironment.dist.isClient()) {
             ClientBootstrap.init(container);
         }
-        LOGGER.info("Colonies Trivia 0.5.11 loaded: common server logic and client map UI are initialized by side.");
+        LOGGER.info("Colonies Trivia 0.6.0 loaded: common server logic and client map UI are initialized by side.");
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
