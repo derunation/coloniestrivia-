@@ -11,6 +11,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -21,8 +22,11 @@ import net.neoforged.neoforge.registries.DeferredRegister;
  * extension in a separate EquipmentTypeEntry leaves the vanilla spear type (and every other job)
  * untouched.
  *
- * <p>The tag is a data-pack extension point; Epic Fight capability category SPEAR is also checked
- * directly, so all modded Epic Fight spears are covered without enumerating every item id.</p>
+ * <p>The tag is a data-pack extension point; Epic Fight capability categories SPEAR and TRIDENT
+ * are also checked directly, so all modded Epic Fight polearms are covered without enumerating
+ * every item id. Epic Fight's base categories are SPEAR and TRIDENT for polearms; Epic Knights'
+ * custom {@code magistuarmory:pike} weapon type itself declares {@code "category": "spear"}, so
+ * pikes/lances/ranseurs are covered by the SPEAR check.</p>
  */
 public final class CavalryEquipmentTypes {
     public static final String PATH = "cavalry_spear";
@@ -38,8 +42,7 @@ public final class CavalryEquipmentTypes {
             .setDisplayName(Component.translatable("coloniestrivia.tooltype.cavalry_spear"))
             .setIsEquipment((stack, type) -> stack.is(TAG)
                 || ModEquipmentTypes.spear.get().checkIsEquipment(stack)
-                || "SPEAR".equalsIgnoreCase(
-                    LogisticsService.epicFightWeaponCategory(stack)))
+                || isEpicFightPolearm(stack))
             .setEquipmentLevel((stack, type) -> ModEquipmentTypes.durabilityBasedLevel(
                 stack, new net.minecraft.world.item.ItemStack(ModItems.spear).getMaxDamage()))
             .build());
@@ -49,6 +52,16 @@ public final class CavalryEquipmentTypes {
 
     public static EquipmentTypeEntry get() {
         return CAVALRY_SPEAR.get();
+    }
+
+    /**
+     * Epic Fight's polearm categories. The vanilla trident and Roman pilum/fascina-style items are
+     * registered under TRIDENT; accepting that category is what makes them selectable as cavalry
+     * weapons and lets them use the mounted polearm attack and charge.
+     */
+    public static boolean isEpicFightPolearm(ItemStack stack) {
+        String category = LogisticsService.epicFightWeaponCategory(stack);
+        return "SPEAR".equalsIgnoreCase(category) || "TRIDENT".equalsIgnoreCase(category);
     }
 
     public static void register(IEventBus modEventBus) {

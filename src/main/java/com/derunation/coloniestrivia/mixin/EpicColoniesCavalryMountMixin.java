@@ -1,13 +1,17 @@
 package com.derunation.coloniestrivia.mixin;
 
-import com.derunation.coloniestrivia.combat.GuardReach;
+import com.derunation.coloniestrivia.ColoniesTrivia;
 import com.derunation.coloniestrivia.combat.CavalryChargeGoal;
+import com.derunation.coloniestrivia.combat.CavalryEquipmentTypes;
+import com.derunation.coloniestrivia.combat.GuardReach;
 import com.derunation.coloniestrivia.logistics.LogisticsService;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import java.util.ArrayList;
 import net.kenji.epic_colonies.gameasset.ai.goal.GatedAnimatedAttackGoal;
 import net.kenji.epic_colonies.gameasset.ai.goal.GatedTargetChasingGoal;
 import net.kenji.epic_colonies.gameasset.patch.base.AbstractExpressiveHumanoidPatch;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.PathfinderMob;
@@ -33,11 +37,12 @@ import yesman.epicfight.world.entity.ai.goal.CombatBehaviors;
  * {@code SWORD_MOUNT_ATTACK} within 1.8 blocks, regardless of the actual weapon.
  *
  * <p>For MineColonies cavalry this replaces the mounted goal with a dynamic version: when the
- * main-hand item is an Epic Fight SPEAR it plays Epic Fight's own {@code SPEAR_MOUNT_ATTACK} and
- * starts the attack at a conservative mounted range while retaining the full weapon collider reach.
- * Every other armed weapon keeps the previous sword-mount animation and 1.8 block range, so
- * ordinary cavalry behavior is unchanged. The item is checked on every attack instead of only
- * when mounting, so a spear equipped by a logistics rule after mounting is picked up correctly.</p>
+ * main-hand item is an Epic Fight SPEAR or TRIDENT polearm it plays Epic Fight's own
+ * {@code SPEAR_MOUNT_ATTACK} and starts the attack at a conservative mounted range while retaining
+ * the full weapon collider reach. Every other armed weapon keeps the previous sword-mount animation
+ * and 1.8 block range, so ordinary cavalry behavior is unchanged. The item is checked on every
+ * attack instead of only when mounting, so a polearm equipped by a logistics rule after mounting
+ * is picked up correctly.</p>
  */
 @Mixin(value = AbstractExpressiveHumanoidPatch.class, remap = false)
 public abstract class EpicColoniesCavalryMountMixin {
@@ -96,15 +101,16 @@ public abstract class EpicColoniesCavalryMountMixin {
         }
         String category = LogisticsService.epicFightWeaponCategory(
             citizen.getMainHandItem());
-        boolean spear = "SPEAR".equalsIgnoreCase(category);
-        if (!spear && !isArmed(citizen)) {
+        boolean polearm = CavalryEquipmentTypes.isEpicFightPolearm(
+            citizen.getMainHandItem());
+        if (!polearm && !isArmed(citizen)) {
             return false;
         }
         if (CavalryChargeGoal.isChargeInProgress(citizen)) {
             // Only the single attack fired in the calculated window is allowed while charging.
             return CavalryChargeGoal.isAttackAllowed(citizen);
         }
-        double reach = spear ? GuardReach.mountedCavalryAttackReach(citizen) : 1.8D;
+        double reach = polearm ? GuardReach.mountedCavalryAttackReach(citizen) : 1.8D;
         double distanceSqr = citizen.distanceToSqr(target);
         return distanceSqr > 0.0D && distanceSqr < reach * reach;
     }
@@ -114,9 +120,18 @@ public abstract class EpicColoniesCavalryMountMixin {
             ? c : null;
         String category = citizen == null
             ? null : LogisticsService.epicFightWeaponCategory(citizen.getMainHandItem());
-        AssetAccessor<? extends StaticAnimation> animation = "SPEAR".equalsIgnoreCase(category)
+        boolean polearm = citizen != null
+            && CavalryEquipmentTypes.isEpicFightPolearm(citizen.getMainHandItem());
+        AssetAccessor<? extends StaticAnimation> animation = polearm
             ? Animations.SPEAR_MOUNT_ATTACK : Animations.SWORD_MOUNT_ATTACK;
         if (citizen != null) {
+            if (CavalryChargeGoal.isAttackAllowed(citizen)) {
+                ColoniesTrivia.LOGGER.info(
+                    "CT_CHARGE attackLimit entity={} weapon={} category={} maxStrikes={}",
+                    citizen.getId(),
+                    BuiltInRegistries.ITEM.getKey(citizen.getMainHandItem().getItem()),
+                    category, patch.getMaxStrikes(InteractionHand.MAIN_HAND));
+            }
             CavalryChargeGoal.onAttackStarted(citizen, animation);
         }
         patch.playAnimationSynchronized(animation, 0.0F);

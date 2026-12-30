@@ -728,8 +728,9 @@ public final class LogisticsService {
             return ModEquipmentTypes.crossbow.get().checkIsEquipment(stack);
         }
         if (LogisticsRules.JOB_CAVALRY.equals(job)) {
-            // The dedicated type is also used by the cavalry AI for inventory checks and Tool
-            // requests, so it accepts the tag, MineColonies' spear and all Epic Fight spear types.
+   // The dedicated type is also used by the cavalry AI for inventory checks and Tool
+   // requests, so it accepts the tag, MineColonies' spear and all Epic Fight polearm
+   // categories (SPEAR and, for the cavalry-only extension, TRIDENT).
             return CavalryEquipmentTypes.get().checkIsEquipment(stack);
         }
         return false;

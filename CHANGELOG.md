@@ -1,5 +1,61 @@
 # Changelog
 
+## 0.5.11 — 2026-12-30
+
+### 中文
+
+根据 0.5.10 的测试日志：
+
+- 速度与伤害分析：
+  - 日志中实际速度约为计划速度的 1.545 倍：计划 8.47 实测 13.09、计划 11.18 实测 17.28、计划 12.09 实测 18.69、计划 14.57 实测 22.52 格/秒。这是坐骑自身 `travel` 中仍叠加了移动输入加速度。
+  - 伤害倍率本身计算正确且始终跟随实测速度：13.09 → ×2.31、17.28 → ×2.73、18.69 → ×2.87、22.52 → 原始 ×3.25 封顶 ×3.0；但由于速度偏高，伤害也明显偏高，许多目标一击死亡，反而看不到击退过程。
+- 修复冲锋速度过高：
+  - 新增 `CavalryChargeTravelMixin`：仅在已提交的直线冲锋期间，在坐骑 `travel` 前清零移动输入 `speed/zza/xxa`，保留冲锋目标写入的位移速度，使实际速度回到按坐骑属性换算的骑乘速度（属性 0.2/0.26/0.28/0.34 对应约 8.47/11.18/12.09/14.57 格/秒）。
+  - 冲锋目标同时加入防御性速度修正：若实测速度仍高于计划速度 2%，按比例下调驱动速度，避免其他模组叠加移动输入导致超速。
+  - 伤害倍率仍按实测速度计算；速度修正后测试马匹的典型倍率会降到约 ×1.85–×2.46，而不再是之前的 ×2.31–×3.0。
+  - 调整 `MoveControl` 的零速目标到冲锋线前方，避免坐骑 AI 把刚经过的位置当作回退目标。
+- 修复命中后被提前拦截：
+  - 0.5.10 日志中许多 `stopped` / `target_moved` 发生在命中后 2–5 tick：目标被击退或死亡后，旧逻辑立即中止了冲锋，马停在目标附近，看起来像“被阻挡”。
+  - 本次在攻击已经触发（`attackTriggered`）之后，不再因目标死亡、目标切换、目标被击退或目标漂移而中止；冲锋继续沿锁定直线冲到目标后方终点。只有坐骑丢失、研究丢失、通道/地面失效等真正影响冲锋的条件才中止。
+  - 到达终点并结束攻击动画后仍进入 40 tick 冷却，随后重新寻找最近的 10–20 格起点，形成“冲锋 → 击退/冲过 → 冷却 → 迂回选新起点 → 再冲锋”的循环。目标丢失时的结束原因拆分为 `target_lost` / `mount_lost`。
+  - 正常到达终点时不再强制把坐骑速度清零，保留惯性继续滑行一小段；只有中途异常终止（失去目标、通道、卡住等）才刹车。
+- Epic Fight 多目标上限核查：
+  - 0.5.10 的 14 次冲锋攻击中，10 次命中 1 个目标、**2 次命中 2 个目标**、2 次未命中。日志中目标 2446 与 2445、4733 与 4717 都是在同一次冲锋攻击中被命中，证明 Epic Fight 的 `max_strikes` 多目标上限确实被应用；我们的代码没有额外的一目标限制。
+  - `CavalryChargeCombat` 对所有由该次冲锋产生的伤害事件生效，不筛选目标数量；限制只来自 Epic Fight `AttackAnimation` / 武器 `max_strikes`。
+  - 新增 `CT_CHARGE attackLimit` 探针，在每次冲锋攻击开始时记录武器 ID、Epic Fight 武器类别与实际 `maxStrikes`，便于确认装备的上限。
+- 扩展长矛/长枪类武器覆盖：
+  - Epic Fight 基础模组的长柄武器类别只有 `SPEAR` 和 `TRIDENT`；Epic Knights 的 `magistuarmory:pike` 是自定义武器类型，其定义本身声明 `"category": "spear"`。
+  - 骑兵装备类型、冲锋门控、骑乘长柄攻击选择现在接受 `SPEAR` 与 `TRIDENT` 两类。原先只接受 `SPEAR`，因此 `minecraft:trident` 以及 Roman Antiquity 的 pilum/fascina 类（`epicfight:trident`，max_strikes 2–3）不会出现在骑兵允许装备中。现在这些也会被纳入。
+  - 骑乘长杆 reach 对齐仅对骑兵额外扩展 `TRIDENT` 类别，避免影响其他兵种。
+  - 装饰性鹰旗（eagle standard）使用的 `epicfight:polearm` 类型不是 Epic Fight 已定义的长柄武器类别，也不属于长枪；没有纳入。
+
+### English
+
+Based on the 0.5.10 test log:
+
+- Speed and damage findings:
+  - Actual speed was about 1.545× the planned speed: planned 8.47 → measured 13.09, 11.18 → 17.28, 12.09 → 18.69, 14.57 → 22.52 blocks/s. The horse's `travel` still added movement-input acceleration.
+  - The damage multiplier itself was correct and followed measured speed: 13.09 → ×2.31, 17.28 → ×2.73, 18.69 → ×2.87, 22.52 → raw ×3.25 capped at ×3.0. The excessive speed also made damage too high and killed most targets in one hit, hiding the knockback.
+- Fixed excessive charge speed:
+  - New `CavalryChargeTravelMixin` zeros the AI movement inputs `speed/zza/xxa` immediately before a committed charge horse's `travel`, while preserving the charge goal's delta movement. This brings actual speed to the mount-attribute speed (0.2/0.26/0.28/0.34 → about 8.47/11.18/12.09/14.57 blocks/s).
+  - Added a defensive trim in the charge goal: if measured speed is still more than 2% above the planned speed, drive speed is reduced proportionally.
+  - Damage still follows measured speed; typical test-horse multipliers should now be ×1.85–×2.46 instead of ×2.31–×3.0.
+  - `MoveControl` now gets a zero-speed target ahead on the charge line instead of at the horse's current position, so the AI no longer turns back toward the position it just left.
+- Fixed the early stop after a hit:
+  - In the 0.5.10 log, many `stopped` / `target_moved` events occurred 2–5 ticks after the hit, when the target was knocked back or died. The old goal aborted immediately, stopping the horse near the target and making it look blocked.
+  - After the attack has started (`attackTriggered`), target death, target switching, target knockback and target drift no longer abort the charge. It continues along the locked straight line to the endpoint behind the target. Only mount loss, research loss, corridor/ground loss and similar conditions abort.
+  - After the endpoint and attack animation, the existing 40-tick cooldown and nearest 10–20-block start search resume, producing a charge → knockback/pass-through → cooldown → wheel-around/new start → charge cycle. Target loss finish reasons are now split into `target_lost` / `mount_lost`.
+  - Normal endpoint completion no longer forces the horse's velocity to zero; it coasts briefly. Only abnormal aborts (lost target/corridor, stuck, etc.) brake the horse.
+- Epic Fight multi-target check:
+  - Of 14 charge attacks in the 0.5.10 log, 10 hit one target, **2 hit two targets**, and 2 missed. Targets 2446+2445 and 4733+4717 were each hit in the same charge attack, proving Epic Fight's `max_strikes` limit is being applied. There is no extra one-target cap in our code.
+  - `CavalryChargeCombat` applies to every damage event produced by that charge attack and does not filter by target count; the limit comes only from Epic Fight's `AttackAnimation` / weapon `max_strikes`.
+  - New `CT_CHARGE attackLimit` probe logs the weapon id, Epic Fight category and effective `maxStrikes` at each charge attack start.
+- Broader polearm coverage:
+  - Epic Fight's base polearm categories are `SPEAR` and `TRIDENT`; Epic Knights' `magistuarmory:pike` is a custom weapon type whose definition declares `"category": "spear"`.
+  - Cavalry equipment, charge gating and mounted polearm attack selection now accept both `SPEAR` and `TRIDENT`. Previously only `SPEAR` was accepted, so `minecraft:trident` and the Roman Antiquity pilum/fascina items (`epicfight:trident`, max_strikes 2–3) were absent from the cavalry allowed-equipment list. They are now included.
+  - Mounted-reach alignment extends `TRIDENT` only for cavalry, avoiding changes to other guard types.
+  - Decorative eagle standards use an undefined `epicfight:polearm` type and are not polearms; they remain excluded.
+
 ## 0.5.10 — 2026-12-30
 
 ### 中文

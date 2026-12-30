@@ -9,6 +9,7 @@
     "AbstractBuildingServerMessageMixin",
     "CavalryChargeAttackMoveMixin",
     "CavalryChargeNavigationMixin",
+    "CavalryChargeTravelMixin",
     "CavalryHorseChargeMixin",
     "ChunkMapAccessor",
     "CitizenTrackingMixin",

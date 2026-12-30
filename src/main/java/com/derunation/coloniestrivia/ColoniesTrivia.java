@@ -77,7 +77,7 @@ public final class ColoniesTrivia {
         if (FMLEnvironment.dist.isClient()) {
             ClientBootstrap.init(container);
         }
-        LOGGER.info("Colonies Trivia 0.5.10 loaded: common server logic and client map UI are initialized by side.");
+        LOGGER.info("Colonies Trivia 0.5.11 loaded: common server logic and client map UI are initialized by side.");
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {

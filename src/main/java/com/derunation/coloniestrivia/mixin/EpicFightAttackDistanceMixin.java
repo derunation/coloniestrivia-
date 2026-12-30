@@ -1,5 +1,6 @@
 package com.derunation.coloniestrivia.mixin;
 
+import com.derunation.coloniestrivia.combat.CavalryEquipmentTypes;
 import com.derunation.coloniestrivia.combat.GuardReach;
 import com.derunation.coloniestrivia.logistics.LogisticsService;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
@@ -49,7 +50,9 @@ public abstract class EpicFightAttackDistanceMixin {
         double bonus = GuardReach.attackDistanceBonus(citizen);
         boolean epicFightSpear = "SPEAR".equalsIgnoreCase(
             LogisticsService.epicFightWeaponCategory(citizen.getMainHandItem()));
-        if (bonus <= 0.0D && !epicFightSpear) {
+        boolean cavalryPolearm = GuardReach.isCavalry(citizen)
+            && CavalryEquipmentTypes.isEpicFightPolearm(citizen.getMainHandItem());
+        if (bonus <= 0.0D && !epicFightSpear && !cavalryPolearm) {
             return;
         }
         // 2.0 + bonus on foot and 2.4 + 1.2 * bonus for cavalry. This matches
