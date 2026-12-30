@@ -4527,8 +4527,25 @@ public final class BuildPlanner {
             }
         } else if (isHiringMode()) {
             assignHireDrop(entry, target, mouseX, mouseY);
+            clearSelectedCitizenAfterDrop(entry, target);
         } else if (mode == Mode.HOUSING) {
             assignHousingDrop(entry, target);
+            clearSelectedCitizenAfterDrop(entry, target);
+        }
+    }
+
+    /**
+     * A citizen dropped onto a building in Hire, Recruit or Housing mode has committed to that
+     * action, so the left-list selection highlight should not stay behind. Popup and redirect flows
+     * already carry their own BuilderChoice and are not affected by clearing the general selection.
+     */
+    private static void clearSelectedCitizenAfterDrop(BuilderChoice entry, MapIcon target) {
+        if (target == null || target.kind() != MapIcon.Kind.HUT
+            || target.colonyId() != entry.colonyId()) {
+            return;
+        }
+        if (sameBuilder(selectedBuilder, entry)) {
+            selectedBuilder = null;
         }
     }
 

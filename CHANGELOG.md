@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.7.2 — 2026-12-31
+
+### 中文
+
+- 在雇佣、征召和住房模式下，把左栏公民拖放到同一殖民地的建筑后，如果该公民仍处于选中状态，会立即解除选中。雇佣弹窗和“需要选择实际工作建筑”的二次选择流程仍使用拖放时保存的公民，不受取消高亮影响。
+- 放错殖民地或拖到非建筑目标时不会清除选中。
+- 版本提升到 0.7.2。
+
+### English
+
+- In Hire, Recruit and Housing modes, dropping a left-list citizen onto a building in the same colony now clears that citizen's selection if it was still selected. Hiring popups and the "choose actual workplace" redirect keep their own captured citizen, so clearing the highlight does not break those flows.
+- Dropping on a building from another colony or on a non-building target leaves the selection unchanged.
+- Version bumped to 0.7.2.
+
 ## 0.7.1 — 2026-12-31
 
 ### 中文
