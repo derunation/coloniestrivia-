@@ -1,0 +1,31 @@
+{
+  "branch": "coloniestrivia:administration",
+  "parentResearch": "coloniestrivia:administration/battlefield_command",
+  "name": "coloniestrivia.research.administration.elite_scouts.name",
+  "subtitle": "coloniestrivia.research.administration.elite_scouts.subtitle",
+  "researchLevel": 5,
+  "sortOrder": 20,
+  "costs": [
+    {
+      "item": "minecraft:bookshelf",
+      "count": 16
+    },
+    {
+      "item": "minecraft:chiseled_bookshelf",
+      "count": 16
+    }
+  ],
+  "requirements": [
+    {
+      "type": "minecolonies:single-building",
+      "building": "minecolonies:barracks",
+      "level": 5
+    }
+  ],
+  "effects": [
+    {
+      "id": "coloniestrivia:effects/elite_scouts",
+      "level": 1
+    }
+  ]
+}

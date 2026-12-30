@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.8.0 — 2026-12-31
+
+### 中文
+
+- 为“同仇敌忾”添加简单日志探针：每当它把编队内另一名卫兵拉入战斗时输出 `CT_FORMATION_AID`，记录被唤醒的卫兵、目标以及卫兵在此之前的状态。
+- 新建研究节点“精锐斥候”：
+  - 描述：`情报就是一切。`
+  - 效果描述：`卫兵等级足够高时，可以学会更强的索敌技巧`
+  - 父节点：“战场指挥”；前置建筑：5 级兵营。
+  - 研究费用：16 个书架、16 个雕纹书架。
+  - 研究门控暂时不启用：卫兵主属性达到 20 就会启用增强索敌，不要求已完成该研究。
+  - 主属性按卫兵职业读取：骑士、扈从、骑兵为适应力；游侠、神射手为敏捷；德鲁伊为魔力。
+- 增强索敌：
+  - 新目标搜索间隔由 80 tick 缩短到 40 tick（包括需要物品或背包已满时的忙碌状态搜索）；原有每 5 tick 的威胁表检查不变。
+  - 搜索阶段视线可穿过门与大门：徒步卫兵可穿过木质/铁质门、栅栏门、活板门和 MineColonies 大门；骑兵仅穿过栅栏门与 MineColonies 大门，不穿过普通门与活板门。
+  - 水平/垂直搜索盒边界相对卫兵位置整体翻倍，任务基础追击/警戒距离也翻倍；攻击距离本身不变。
+  - 只增强索敌阶段；攻击时的实际视线检查、骑兵冲锋逻辑与冲锋寻路均未修改。
+- 版本提升到 0.8.0。
+
+### English
+
+- Added a simple log probe for Shared Enmity: each time it pulls another formation guard into combat, it logs `CT_FORMATION_AID` with the guard, the target and the guard's previous state.
+- Added the "Elite Scouts" research node:
+  - Subtitle: `Intelligence is everything.`
+  - Effect: `Guards of sufficiently high skill learn advanced target-acquisition techniques`
+  - Parent: Battlefield Command; requirement: a level 5 Barracks.
+  - Cost: 16 bookshelves and 16 chiseled bookshelves.
+  - The research gate is intentionally disabled: the enhanced search activates when the guard-job primary skill reaches 20, without requiring the research to be complete.
+  - Primary skills follow the guard type: Adaptability for knights, huscarls and cavalry; Agility for rangers and marksmen; Mana for druids.
+- Enhanced target acquisition:
+  - The nearby-entity scan interval drops from 80 to 40 ticks, including the busy-group scan used while needing an item or while the inventory is full; the existing 5-tick threat-table check is unchanged.
+  - Search line of sight passes through doors and gates: foot guards see through wooden/iron doors, fence gates, trapdoors and MineColonies gates; cavalry only through fence gates and MineColonies gates, not ordinary doors or trapdoors.
+  - The horizontal and vertical search box extents are doubled around the guard, and the base pursuit/guard distance is doubled; attack distance itself is unchanged.
+  - Only the target-acquisition stage is enhanced. Runtime attack visibility, cavalry charge logic and charge pathing are untouched.
+- Version bumped to 0.8.0.
+
 ## 0.7.2 — 2026-12-31
 
 ### 中文

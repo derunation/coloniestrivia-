@@ -7,6 +7,7 @@
   "mixins": [
     "AbstractBuildingNearbyPlacementMixin",
     "AbstractBuildingServerMessageMixin",
+    "AbstractEntityAIGuardEliteScoutMixin",
     "BuildingEntryTrainingSettingsMixin",
     "CavalryChargeAttackMoveMixin",
     "CavalryChargeNavigationMixin",
@@ -16,6 +17,7 @@
     "CitizenTrackingMixin",
     "CompatibilityArmorLevelMixin",
     "DruidCombatAIMixin",
+    "DruidCombatAIEliteScoutMixin",
     "EntityAIMeleeHuscarlShieldMixin",
     "EpicColoniesCavalryMountMixin",
     "EpicColoniesChargeCommitMixin",
@@ -25,6 +27,7 @@
     "FarmFieldPlotResizeMessageMixin",
     "GuardCommandMixin",
     "GuardFightLogisticsMixin",
+    "GuardBusySearchEliteScoutMixin",
     "GuardGearListsAccessor",
     "GuardPatrolAccessor",
     "GuardSleepInvoker",
@@ -35,6 +38,7 @@
     "MobGoalSelectorAccessor",
     "OpenInventoryMessageMixin",
     "TargetAIAccessor",
+    "TargetAIEliteScoutMixin",
     "WhirlwindAttackAnimationMixin",
     "WorkerBuildingModuleAccessor",
     "WorkerBuildingModuleStudentHiringMixin"

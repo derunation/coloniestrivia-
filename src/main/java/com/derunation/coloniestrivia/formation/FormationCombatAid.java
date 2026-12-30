@@ -1,5 +1,6 @@
 package com.derunation.coloniestrivia.formation;
 
+import com.derunation.coloniestrivia.ColoniesTrivia;
 import com.derunation.coloniestrivia.mixin.GuardSleepInvoker;
 import com.minecolonies.api.colony.IColony;
 import com.minecolonies.api.colony.jobs.IJob;
@@ -111,5 +112,9 @@ public final class FormationCombatAid {
         }
         guard.setLastHurtByMob(enemy);
         guard.setTarget(enemy);
+        ColoniesTrivia.LOGGER.info(
+            "CT_FORMATION_AID guard={} guardId={} target={} targetId={} previousState={}",
+            guard.getCitizenData().getName(), guard.getId(), enemy.getName().getString(),
+            enemy.getId(), state);
     }
 }
