@@ -7,6 +7,8 @@
   "mixins": [
     "AbstractBuildingNearbyPlacementMixin",
     "AbstractBuildingServerMessageMixin",
+    "CavalryChargeAttackMoveMixin",
+    "CavalryChargeNavigationMixin",
     "ChunkMapAccessor",
     "CitizenTrackingMixin",
     "CompatibilityArmorLevelMixin",

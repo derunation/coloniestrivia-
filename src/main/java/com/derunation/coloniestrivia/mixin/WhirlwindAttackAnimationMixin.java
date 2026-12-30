@@ -1,6 +1,7 @@
 package com.derunation.coloniestrivia.mixin;
 
 import com.derunation.coloniestrivia.combat.WhirlwindCombat;
+import com.derunation.coloniestrivia.combat.CavalryChargeGoal;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -39,8 +40,9 @@ public abstract class WhirlwindAttackAnimationMixin {
     ) {
         if (entitypatch != null
             && entitypatch.getOriginal() instanceof AbstractEntityCitizen citizen) {
-            WhirlwindCombat.onAttackEnd(citizen,
-                ((AttackAnimation) (Object) this).getAccessor());
+            var animation = ((AttackAnimation) (Object) this).getAccessor();
+            WhirlwindCombat.onAttackEnd(citizen, animation);
+            CavalryChargeGoal.onAttackAnimationEnd(citizen, animation);
         }
     }
 

@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.5.9 — 2026-12-30
+
+### 中文
+
+- 新增第一版模拟骑兵冲锋，绑定旋风研究 `KNIGHT_WHIRLWIND`，只对骑乘状态的骑兵且主手为 Epic Fight `SPEAR` 类别武器生效：
+  - 在目标周围 10–20 格搜索可站立的冲锋起点，并验证起点、穿过目标、再到目标后方约 4 格（3–5 格范围）的直线通道无方块、无液体遮挡；找不到时不进入冲锋，继续原有骑乘攻击。
+  - 使用 MineColonies 的 `EntityNavigationUtils` / 寻路先普通速度到达起点，再临时给坐骑增加 50% 移动速度，沿寻路冲向目标后方终点。
+  - 冲锋期间跳过 MineColonies `AttackMoveAI.move` 的普通移动，并依靠带 `MOVE`/`LOOK` 标志的 Goal 阻止 Epic Fight 的骑乘追击 Goal 抢占导航。
+  - 在 `GuardReach.mountedCavalryAttackReach + 当前坐骑速度(格/秒) × 0.40 秒` 的距离进入唯一一次攻击窗口，复用现有 `SPEAR_MOUNT_ATTACK`。攻击前摇期间拦截 Epic Fight 对骑手导航调用 `stop()`，避免马在命中前被停下。
+  - 本次攻击在命中伤害事件中按实际水平速度放大：倍率 `1 + 速度 / 10`，即 10 格/秒时为 +100%，上限 3 倍伤害；击退使用原版击退 II 强度，每个目标每次冲锋攻击只施加一次，方向沿冲锋方向。
+  - 到达终点且攻击动画结束后进入 40 tick 重试间隔，之后重新搜索新的冲锋起点；目标移动超过 2 格、通道失效、驯服/装备/研究条件丢失、超时或卡住时退出冲锋并恢复普通骑乘 AI。
+  - 新增 `CT_CHARGE` 日志探针：`searchOk` / `searchFail`、`chargeStart`、`movement`、`attackWindow`、`attackStarted`（含速度、伤害倍率、触发距离）、`damage`、`knockbackApplied` / `knockbackSkipped`、`attackAnimationEnd` / `attackBuffExpired`、`finish`（含结束原因）。
+- 修复部署-后勤子模式中等级标题的 Tooltip 扩散到左侧装备栏位：每帧渲染开始时重置 `hoveredTier` 与 `hoveredTierBlocked`。
+
+### English
+
+- Added the first simulated cavalry charge, gated by the Whirlwind research `KNIGHT_WHIRLWIND` and limited to mounted cavalry whose main hand is an Epic Fight `SPEAR`:
+  - Searches a standable start 10–20 blocks around the target and validates an unobstructed straight corridor through the target to a standable endpoint about 4 blocks behind it (3–5 block range). Without a valid corridor it falls back to the normal mounted attack.
+  - Uses MineColonies' `EntityNavigationUtils` pathing to reach the start at normal speed, then temporarily adds 50% mounted movement speed and charges toward the endpoint behind the target.
+  - Skips MineColonies `AttackMoveAI.move` during the charge and uses a `MOVE`/`LOOK` goal to block Epic Fight's mounted chase goal from taking over navigation.
+  - Opens a single attack window at `GuardReach.mountedCavalryAttackReach + current horse speed (blocks/s) × 0.40 s` and reuses the existing `SPEAR_MOUNT_ATTACK`. During the wind-up it suppresses Epic Fight's `navigation.stop()` call so the horse keeps moving through the hit.
+  - Scales this attack's incoming damage by actual horizontal speed: `1 + speed / 10`, e.g. +100% at 10 blocks/s, capped at 3×. Knockback uses vanilla Knockback II strength, applied once per target per charge attack along the charge direction.
+  - After reaching the endpoint and finishing the attack animation, waits a 40-tick retry interval and searches for another charge start. Target drift over 2 blocks, lost corridor/mount/weapon/research, timeout or being stuck aborts the charge and restores normal mounted AI.
+  - Added `CT_CHARGE` probes: `searchOk` / `searchFail`, `chargeStart`, `movement`, `attackWindow`, `attackStarted` (speed, damage multiplier, trigger distance), `damage`, `knockbackApplied` / `knockbackSkipped`, `attackAnimationEnd` / `attackBuffExpired`, and `finish` with its reason.
+- Fixed the logistics tier-header tooltip leaking into the left equipment slot column by resetting `hoveredTier` and `hoveredTierBlocked` at the start of every render frame.
+
 ## 0.5.8 — 2026-12-30
 
 ### 中文

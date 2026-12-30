@@ -706,6 +706,8 @@ public final class LogisticsPanel {
         hoveredItem = null;
         hoveredBuildingType = null;
         hoveredJob = null;
+        hoveredTier = -1;
+        hoveredTierBlocked = 0;
         Layout layout = layout(screen);
         Font font = Minecraft.getInstance().font;
         drawPanel(graphics, layout.leftX, layout.y, layout.leftW, layout.height);

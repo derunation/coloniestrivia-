@@ -1,8 +1,10 @@
 package com.derunation.coloniestrivia.mixin;
 
 import com.derunation.coloniestrivia.combat.GuardReach;
+import com.derunation.coloniestrivia.combat.CavalryChargeGoal;
 import com.derunation.coloniestrivia.logistics.LogisticsService;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
+import java.util.ArrayList;
 import net.kenji.epic_colonies.gameasset.ai.goal.GatedAnimatedAttackGoal;
 import net.kenji.epic_colonies.gameasset.ai.goal.GatedTargetChasingGoal;
 import net.kenji.epic_colonies.gameasset.patch.base.AbstractExpressiveHumanoidPatch;
@@ -10,6 +12,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.animal.horse.AbstractHorse;
+import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.item.DiggerItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.SwordItem;
@@ -18,6 +21,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import yesman.epicfight.api.animation.types.StaticAnimation;
+import yesman.epicfight.api.asset.AssetAccessor;
 import yesman.epicfight.gameasset.Animations;
 import yesman.epicfight.world.capabilities.entitypatch.HumanoidMobPatch;
 import yesman.epicfight.world.entity.ai.goal.CombatBehaviors;
@@ -65,6 +70,19 @@ public abstract class EpicColoniesCavalryMountMixin {
         ((MobGoalSelectorAccessor) mob).coloniestrivia$goalSelector().addGoal(1,
             new GatedTargetChasingGoal(
                 self, mob, 1.0D, true, self::shouldSuppressCombatGoals));
+        // A charge needs its own MOVE/LOOK goal so it can take navigation away from the ordinary
+        // chase goal. The attack goal has no flags and can keep ticking during the charge.
+        var goalSelector = ((MobGoalSelectorAccessor) mob).coloniestrivia$goalSelector();
+        var staleChargeGoals = new ArrayList<Goal>();
+        for (var wrapped : goalSelector.getAvailableGoals()) {
+            if (wrapped.getGoal() instanceof CavalryChargeGoal) {
+                staleChargeGoals.add(wrapped.getGoal());
+            }
+        }
+        for (Goal goal : staleChargeGoals) {
+            goalSelector.removeGoal(goal);
+        }
+        goalSelector.addGoal(0, new CavalryChargeGoal(citizen));
         ci.cancel();
     }
 
@@ -82,16 +100,26 @@ public abstract class EpicColoniesCavalryMountMixin {
         if (!spear && !isArmed(citizen)) {
             return false;
         }
+        if (CavalryChargeGoal.isChargeInProgress(citizen)) {
+            // Only the single attack fired in the calculated window is allowed while charging.
+            return CavalryChargeGoal.isAttackAllowed(citizen);
+        }
         double reach = spear ? GuardReach.mountedCavalryAttackReach(citizen) : 1.8D;
         double distanceSqr = citizen.distanceToSqr(target);
         return distanceSqr > 0.0D && distanceSqr < reach * reach;
     }
 
     private static void playMountedAttack(HumanoidMobPatch<?> patch) {
-        String category = patch.getOriginal() instanceof AbstractEntityCitizen citizen
-            ? LogisticsService.epicFightWeaponCategory(citizen.getMainHandItem()) : null;
-        patch.playAnimationSynchronized("SPEAR".equalsIgnoreCase(category)
-            ? Animations.SPEAR_MOUNT_ATTACK : Animations.SWORD_MOUNT_ATTACK, 0.0F);
+        AbstractEntityCitizen citizen = patch.getOriginal() instanceof AbstractEntityCitizen c
+            ? c : null;
+        String category = citizen == null
+            ? null : LogisticsService.epicFightWeaponCategory(citizen.getMainHandItem());
+        AssetAccessor<? extends StaticAnimation> animation = "SPEAR".equalsIgnoreCase(category)
+            ? Animations.SPEAR_MOUNT_ATTACK : Animations.SWORD_MOUNT_ATTACK;
+        if (citizen != null) {
+            CavalryChargeGoal.onAttackStarted(citizen, animation);
+        }
+        patch.playAnimationSynchronized(animation, 0.0F);
     }
 
     /** Mirrors the armed check Epic Fight's mounted humanoid AI applies when mounting. */
