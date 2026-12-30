@@ -205,6 +205,7 @@ public final class BuildPlanner {
 
     private static Mode mode;
     private static Mode lastPlanningMode = Mode.UPGRADE;
+    private static Mode lastDefenseMode = Mode.DEPLOY;
     private static boolean deployGuardSelection;
     private static MapScreen owner;
     private static final Map<MarkerKey, MapIcon> selected = new LinkedHashMap<>();
@@ -722,9 +723,10 @@ public final class BuildPlanner {
             && ResearchAccess.isUnlockedInAnyManagedColony(ResearchAccess.CONSCRIPTION);
     }
 
-    /** Logistics equipment is temporarily unlocked together with Art of War. */
+    /** Standardized Armor unlocks the Logistics sub-mode under Defense. */
     public static boolean isLogisticsUnlocked() {
-        return isDefenseUnlocked();
+        return isDefenseUnlocked()
+            && ResearchAccess.isUnlockedInAnyManagedColony(ResearchAccess.STANDARDIZED_ARMOR);
     }
 
     /** Information Filtering unlocks the hut PRIMARY/FULL/OFF switch and the planner icon filter. */
@@ -1182,10 +1184,18 @@ public final class BuildPlanner {
     }
 
     private static void enterDefense(MapScreen screen) {
-        if (!isSandTableUnlocked() || !isDefenseUnlocked() || !isModeUnlocked(Mode.DEPLOY)) {
+        if (!isSandTableUnlocked() || !isDefenseUnlocked()) {
             return;
         }
-        beginMode(screen, Mode.DEPLOY);
+        Mode desired = lastDefenseMode == null || !isDefenseSubmode(lastDefenseMode)
+            ? Mode.DEPLOY : lastDefenseMode;
+        if (!isModeUnlocked(desired)) {
+            desired = Mode.DEPLOY;
+        }
+        if (!isModeUnlocked(desired)) {
+            return;
+        }
+        beginMode(screen, desired);
     }
 
     private static void beginMode(MapScreen screen, Mode newMode) {
@@ -1251,7 +1261,9 @@ public final class BuildPlanner {
 
     private static void exit() {
         if (mode != null) {
-            if (!isDefenseSubmode(mode)) {
+            if (isDefenseSubmode(mode)) {
+                lastDefenseMode = mode;
+            } else {
                 lastPlanningMode = mode;
             }
         }

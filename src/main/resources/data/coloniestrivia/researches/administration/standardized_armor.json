@@ -1,0 +1,39 @@
+{
+  "branch": "coloniestrivia:administration",
+  "parentResearch": "coloniestrivia:administration/art_of_war",
+  "name": "coloniestrivia.research.administration.standardized_armor.name",
+  "subtitle": "coloniestrivia.research.administration.standardized_armor.subtitle",
+  "researchLevel": 5,
+  "sortOrder": 18,
+  "costs": [
+    {
+      "item": "minecraft:iron_helmet",
+      "count": 1
+    },
+    {
+      "item": "minecraft:iron_chestplate",
+      "count": 1
+    },
+    {
+      "item": "minecraft:iron_leggings",
+      "count": 1
+    },
+    {
+      "item": "minecraft:iron_boots",
+      "count": 1
+    }
+  ],
+  "requirements": [
+    {
+      "type": "minecolonies:single-building",
+      "building": "minecolonies:barrackstower",
+      "level": 5
+    }
+  ],
+  "effects": [
+    {
+      "id": "coloniestrivia:effects/standardized_armor",
+      "level": 1
+    }
+  ]
+}

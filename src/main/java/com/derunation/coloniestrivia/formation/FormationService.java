@@ -17,6 +17,7 @@ import com.minecolonies.api.colony.IColonyManager;
 import com.minecolonies.api.colony.buildings.IBuilding;
 import com.minecolonies.api.colony.jobs.IJob;
 import com.minecolonies.api.colony.permissions.Action;
+import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import com.minecolonies.api.items.ModItems;
 import com.minecolonies.core.colony.buildings.AbstractBuildingGuards;
 import java.io.IOException;
@@ -348,6 +349,58 @@ public final class FormationService {
         list.sort(Comparator.comparingInt((GuardEntry guard) -> guardRank(guard.jobPath()))
             .thenComparing(GuardEntry::name, String.CASE_INSENSITIVE_ORDER));
         return list;
+    }
+
+    /**
+     * Returns the live guards of each formation, grouped per formation. The store is loaded on
+     * demand so server-side formation combat effects still work after a restart even if no player
+     * has opened the formation UI yet.
+     */
+    public static List<List<AbstractEntityCitizen>> liveGuardGroups(MinecraftServer server) {
+        if (server == null) {
+            return List.of();
+        }
+        ensureLoaded(server);
+        List<List<AbstractEntityCitizen>> groups = new ArrayList<>();
+        for (Formation formation : FORMATIONS) {
+            LinkedHashSet<AbstractEntityCitizen> guards = new LinkedHashSet<>();
+            for (Member member : formation.members) {
+                ResourceLocation dimension;
+                try {
+                    dimension = ResourceLocation.parse(member.dimension);
+                } catch (RuntimeException exception) {
+                    continue;
+                }
+                ServerLevel level = levelOf(server, dimension);
+                if (level == null) {
+                    continue;
+                }
+                IColony colony = IColonyManager.getInstance()
+                    .getColonyByPosFromWorld(level, member.pos);
+                if (colony == null) {
+                    continue;
+                }
+                IBuilding building = colony.getServerBuildingManager().getBuilding(member.pos);
+                if (!(building instanceof AbstractBuildingGuards)) {
+                    continue;
+                }
+                for (ICitizenData citizen : building.getAllAssignedCitizen()) {
+                    if (citizen == null) {
+                        continue;
+                    }
+                    IJob<?> job = citizen.getJob();
+                    if (job == null || job.getJobRegistryEntry() == null
+                        || guardRank(job.getJobRegistryEntry().getKey()) > 5) {
+                        continue;
+                    }
+                    citizen.getEntity().ifPresent(guards::add);
+                }
+            }
+            if (!guards.isEmpty()) {
+                groups.add(new ArrayList<>(guards));
+            }
+        }
+        return groups;
     }
 
     private static int guardRank(String path) {

@@ -4,6 +4,7 @@ import com.derunation.coloniestrivia.ColoniesTrivia;
 import com.derunation.coloniestrivia.mixin.WorkerBuildingModuleAccessor;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
+import com.minecolonies.api.colony.IColonyView;
 import com.minecolonies.api.colony.buildings.IBuilding;
 import com.minecolonies.api.colony.buildings.modules.settings.ISettingKey;
 import com.minecolonies.api.colony.jobs.IJob;
@@ -24,20 +25,19 @@ import net.minecraft.resources.ResourceLocation;
  * Socrates training settings and the student-first automatic hiring used by archery ranges and
  * combat academies.
  *
- * <p>The research is data-driven and appears in the research tree, but this version deliberately
- * does not gate the settings page or automatic hiring on its completion. Flip
- * {@link #SOCRATES_GATING_ENABLED} to true once the research should become a real prerequisite;
- * the settings module should then also be hidden or disabled when the check fails.</p>
+ * <p>Socrates is now a real prerequisite: the settings tab is hidden by
+ * {@link TrainingSettingsModuleView} and the student-first auto hire is skipped until the colony
+ * has completed the research. Ordinary automatic hiring is unaffected while the gate is closed.</p>
  */
 public final class TrainingStudentHiring {
     public static final ResourceLocation SOCRATES_RESEARCH =
         ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/socrates");
 
     /**
-     * Future research gate. Keep false for the test build so every training building can use the
-     * complete settings page without completing Socrates first.
+     * Research gate. True since 0.7.0: Socrates controls both the settings tab and student-first
+     * automatic hiring. Kept as a constant so the gate can still be disabled for diagnostics.
      */
-    public static final boolean SOCRATES_GATING_ENABLED = false;
+    public static final boolean SOCRATES_GATING_ENABLED = true;
 
     public static final ISettingKey<BoolSetting> HIRE_STUDENTS =
         new SettingKey<>(BoolSetting.class,
@@ -57,7 +57,7 @@ public final class TrainingStudentHiring {
                 module.with(MINIMUM_INTELLIGENCE, new IntSetting(0));
                 return module;
             },
-            () -> SettingsModuleView::new
+            () -> TrainingSettingsModuleView::new
         );
 
     private TrainingStudentHiring() {
@@ -115,6 +115,16 @@ public final class TrainingStudentHiring {
             return true;
         }
         return colony != null && colony.getResearchManager() != null
+            && colony.getResearchManager().getResearchTree().isComplete(SOCRATES_RESEARCH);
+    }
+
+    /** Client-side mirror used by the settings view to hide its tab before Socrates is complete. */
+    public static boolean isResearchGateOpen(IColonyView colony) {
+        if (!SOCRATES_GATING_ENABLED) {
+            return true;
+        }
+        return colony != null && colony.getResearchManager() != null
+            && colony.getResearchManager().getResearchTree() != null
             && colony.getResearchManager().getResearchTree().isComplete(SOCRATES_RESEARCH);
     }
 

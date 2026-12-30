@@ -187,12 +187,14 @@ public final class LogisticsPanel {
         IColonyView here = IColonyManager.getInstance()
             .getColonyView(minecraft.level, minecraft.player.blockPosition());
         if (manageable(here, minecraft.player)
-            && ResearchAccess.isResearchComplete(here, ResearchAccess.ART_OF_WAR)) {
+            && ResearchAccess.isResearchComplete(here, ResearchAccess.ART_OF_WAR)
+            && ResearchAccess.isResearchComplete(here, ResearchAccess.STANDARDIZED_ARMOR)) {
             return here;
         }
         for (IColonyView candidate : IColonyManager.getInstance().getColonyViews(minecraft.level)) {
             if (manageable(candidate, minecraft.player)
-                && ResearchAccess.isResearchComplete(candidate, ResearchAccess.ART_OF_WAR)) {
+                && ResearchAccess.isResearchComplete(candidate, ResearchAccess.ART_OF_WAR)
+                && ResearchAccess.isResearchComplete(candidate, ResearchAccess.STANDARDIZED_ARMOR)) {
                 return candidate;
             }
         }

@@ -6,6 +6,7 @@ import com.derunation.coloniestrivia.combat.CavalryChargeCombat;
 import com.derunation.coloniestrivia.combat.CavalryChargeGoal;
 import com.derunation.coloniestrivia.employment.TrainingStudentHiring;
 import com.derunation.coloniestrivia.formation.FormationService;
+import com.derunation.coloniestrivia.formation.FormationCombatAid;
 import com.derunation.coloniestrivia.guard.GuardCommandService;
 import com.derunation.coloniestrivia.logistics.LogisticsService;
 import com.derunation.coloniestrivia.network.RemoteBuildingRequestMessage;
@@ -74,10 +75,12 @@ public final class ColoniesTrivia {
             LogisticsService.load(event.getServer()));
         NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event ->
             StockScanService.tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event ->
+            FormationCombatAid.tick(event.getServer()));
         if (FMLEnvironment.dist.isClient()) {
             ClientBootstrap.init(container);
         }
-        LOGGER.info("Colonies Trivia 0.6.0 loaded: common server logic and client map UI are initialized by side.");
+        LOGGER.info("Colonies Trivia 0.7.0 loaded: common server logic and client map UI are initialized by side.");
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {

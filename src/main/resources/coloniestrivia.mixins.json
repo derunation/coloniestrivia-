@@ -27,6 +27,7 @@
     "GuardFightLogisticsMixin",
     "GuardGearListsAccessor",
     "GuardPatrolAccessor",
+    "GuardSleepInvoker",
     "GuardToolRequestSuppressMixin",
     "GuardWorkerAccessor",
     "JobCavalryWeaponMixin",

@@ -73,6 +73,10 @@ public final class LogisticsService {
     }
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final ResourceLocation ART_OF_WAR_RESEARCH =
+        ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/art_of_war");
+    private static final ResourceLocation STANDARDIZED_ARMOR_RESEARCH =
+        ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/standardized_armor");
     private static final Map<String, Map<String, Rule>> CONFIG = new ConcurrentHashMap<>();
     private static final Map<Object, Snapshot> CACHE =
         Collections.synchronizedMap(new WeakHashMap<>());
@@ -208,8 +212,8 @@ public final class LogisticsService {
         }
         var researchTree = colony.getResearchManager() == null ? null
             : colony.getResearchManager().getResearchTree();
-        if (researchTree == null || !researchTree.isComplete(
-            ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/art_of_war"))) {
+        if (researchTree == null || !researchTree.isComplete(ART_OF_WAR_RESEARCH)
+            || !researchTree.isComplete(STANDARDIZED_ARMOR_RESEARCH)) {
             sendState(player, colonyId, "coloniestrivia.logistics.error.research");
             return;
         }
@@ -403,6 +407,12 @@ public final class LogisticsService {
         if (data == null || data.getColony() == null || data.getJob() == null
             || data.getJob().getJobRegistryEntry() == null
             || !(data.getWorkBuilding() instanceof AbstractBuildingGuards building)) {
+            return Map.of();
+        }
+        var researchManager = data.getColony().getResearchManager();
+        var researchTree = researchManager == null ? null : researchManager.getResearchTree();
+        if (researchTree == null || !researchTree.isComplete(ART_OF_WAR_RESEARCH)
+            || !researchTree.isComplete(STANDARDIZED_ARMOR_RESEARCH)) {
             return Map.of();
         }
         String buildingType = building.getBuildingType() == null ? ""

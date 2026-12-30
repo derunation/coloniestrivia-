@@ -1,0 +1,27 @@
+{
+  "branch": "coloniestrivia:administration",
+  "parentResearch": "coloniestrivia:administration/formation_training",
+  "name": "coloniestrivia.research.administration.shared_enmity.name",
+  "subtitle": "coloniestrivia.research.administration.shared_enmity.subtitle",
+  "researchLevel": 5,
+  "sortOrder": 19,
+  "costs": [
+    {
+      "item": "minecolonies:scroll_guard_help",
+      "count": 16
+    }
+  ],
+  "requirements": [
+    {
+      "type": "minecolonies:single-building",
+      "building": "minecolonies:combatacademy",
+      "level": 5
+    }
+  ],
+  "effects": [
+    {
+      "id": "coloniestrivia:effects/shared_enmity",
+      "level": 1
+    }
+  ]
+}

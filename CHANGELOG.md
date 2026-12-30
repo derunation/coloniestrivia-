@@ -1,5 +1,55 @@
 # Changelog
 
+## 0.7.0 — 2026-12-31
+
+### 中文
+
+- 苏格拉底门控正式启用：
+  - 未完成“苏格拉底”研究时，靶场和战斗学院的“设置”页签不再显示；完成研究后才出现。
+  - 学生优先自动雇佣同时检查研究完成状态；未完成时不会自动把图书馆学生转为训练兵，普通无业公民自动雇佣继续照常工作。
+  - 门控常量 `TrainingStudentHiring.SOCRATES_GATING_ENABLED` 现为 `true`，设置页由客户端设置模块视图按同一研究状态隐藏。
+- 防卫模式恢复子模式：
+  - 从“防卫”进入部署模式时，会自动恢复上次退出时所在的防卫子模式（部署、征召或后勤）；如果该子模式当前未解锁（例如尚未完成制式盔甲），则回退到部署模式。
+  - 行为与规划模式记忆上次升级/维修/雇佣/住房子模式一致。
+- 新增研究“制式盔甲”：
+  - 父节点：战争艺术。前置建筑：5 级兵营塔。研究等级 5，排序值 18。
+  - 研究费用：铁头盔、铁胸甲、铁护腿、铁靴各 1 件。
+  - 描述：“不，你不用花钱买它。”；效果：“解锁后勤模式，统一调度卫兵装备”。
+  - 后勤模式门控立即启用：客户端模式按钮、后勤面板的殖民地筛选和服务端请求校验都要求先完成“制式盔甲”（并保留“战争艺术”前置检查）。
+  - 已保存的后勤装备规则不会删除，但在研究完成前不会实际作用于卫兵；完成研究后自动恢复生效。
+  - 后勤错误文本更新为提示完成“制式盔甲”。
+- 新增研究“同仇敌忾”：
+  - 父节点：编队训练。前置建筑：5 级战斗学院。研究等级 5，排序值 19。
+  - 研究费用：16 个卫兵求援卷轴（`minecolonies:scroll_guard_help`）。
+  - 描述：“岂曰无衣，与子同袍。”；英文描述使用维吉尔《埃涅阿斯纪》1.198 的战友诗句 `O socii, neque enim ignari sumus ante malorum.`（“啊，伙伴们，我们并非不知先前的苦难。”）。
+  - 效果：“同一编队中的卫兵会互相帮助”。服务端每 5 tick 检查编队：只要编队内有一名卫兵拥有存活目标，同编队、同维度、尚未拥有存活目标的其他卫兵就会通过仇恨表和状态机获得同一敌人并进入战斗；睡眠中的编队卫兵会被唤醒，正在低血撤退/恢复的卫兵不会被强行拉回战斗。
+  - 本研究的实际效果暂不启用研究门控：`FormationCombatAid.GATING_ENABLED = false`，研究节点可显示和完成，效果保持开启。未来启用时按每个接收卫兵所属殖民地的研究完成状态判定，以兼容跨殖民地编队。
+- 版本提升到 0.7.0。
+
+### English
+
+- Socrates research gate is now enabled:
+  - The Archery Range and Combat Academy Settings tab is hidden until the colony completes Socrates and appears afterwards.
+  - Student-first automatic hiring also checks the research; until it is complete, library students are not moved to trainee jobs, while ordinary jobless-citizen auto hire still works.
+  - `TrainingStudentHiring.SOCRATES_GATING_ENABLED` is now `true`; a client-side training settings view hides the tab using the same research id.
+- Defense sub-mode memory:
+  - Entering Defense from the map restores the Defense sub-mode used when the planner was last exited (Deploy, Recruit or Logistics). If that sub-mode is currently locked, the planner falls back to Deploy.
+  - This mirrors the existing Planning memory of the last Upgrade/Repair/Hire/Housing page.
+- New research "Standardized Armor":
+  - Parent: The Art of War. Requirement: level 5 Barracks Tower. Research level 5, sort order 18.
+  - Cost: one iron helmet, chestplate, leggings and boots each.
+  - Description: "No, you don't have to pay for it." Effect: "Unlocks Logistics mode for coordinated guard equipment."
+  - The Logistics gate starts immediately: the client mode button, the colony selection in the Logistics panel and the server request check require Standardized Armor in addition to the existing Art of War requirement.
+  - Saved logistics rules are preserved but do not affect guards until the research is complete; they become active automatically afterwards.
+  - The logistics error text now names Standardized Armor.
+- New research "Shared Enmity":
+  - Parent: Formation Training. Requirement: level 5 Combat Academy. Research level 5, sort order 19.
+  - Cost: 16 `minecolonies:scroll_guard_help`.
+  - Description: "岂曰无衣，与子同袍。" (a Book of Songs line about sharing a battle robe with comrades). English uses Virgil, Aeneid 1.198: `O socii, neque enim ignari sumus ante malorum.` ("O comrades, for we are not ignorant of former hardships.")
+  - Effect: "Guards in the same formation help one another." Every 5 server ticks, if one guard in a formation has a live target, every other live guard in the same formation and dimension that lacks a live target acquires the same enemy through the threat table and combat state machine. Sleeping formation guards are woken; guards in low-health flee/regenerate states are not forcibly pulled back into combat.
+  - The effect is intentionally left ungated for now: `FormationCombatAid.GATING_ENABLED = false`; the research node still displays and completes. When enabled later, the check uses each receiving guard's own colony so mixed-colony formations remain coherent.
+- Version bumped to 0.7.0.
+
 ## 0.6.0 — 2026-12-30
 
 ### 中文
