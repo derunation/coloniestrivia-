@@ -3,7 +3,7 @@
   "parentResearch": "coloniestrivia:administration/art_of_war",
   "name": "coloniestrivia.research.administration.standardized_armor.name",
   "subtitle": "coloniestrivia.research.administration.standardized_armor.subtitle",
-  "researchLevel": 5,
+  "researchLevel": 4,
   "sortOrder": 18,
   "costs": [
     {

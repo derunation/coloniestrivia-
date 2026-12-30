@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.7.1 — 2026-12-31
+
+### 中文
+
+- 修复“制式盔甲”在研究页面不可见：
+  - 0.7.0 将该研究的 `researchLevel` 写为 5，而父节点“战争艺术”为 3 级。MineColonies 要求子研究等级必须正好比父节点高 1，因此日志记录了 `Parent cannot be set multiple levels deep` 并将该节点从研究树移除。
+  - 现已将“制式盔甲”的研究等级改为 4，使其成为“战争艺术”的直接子节点；研究费用、5 级兵营塔前置、效果和后续后勤门控均保持不变。
+- 更新“苏格拉底”描述：
+  - 英文：`Pax optima rerum`（西利乌斯·伊塔利库斯《布匿战争》11.592，“和平是万物之至善”）。
+  - 中文按之前确定的规则使用该谚语的中译：“和平是万物之至善。”
+- 版本提升到 0.7.1。
+
+### English
+
+- Fixed "Standardized Armor" missing from the research page:
+  - 0.7.0 used `researchLevel` 5 while its parent "The Art of War" is depth 3. MineColonies requires a direct child to be exactly one level deeper, logged `Parent cannot be set multiple levels deep`, and removed the node from the tree.
+  - The research level is now 4, making it a direct child of The Art of War. Costs, the level 5 Barracks Tower requirement, the effect and the Logistics gate are unchanged.
+- Updated the Socrates description:
+  - English: `Pax optima rerum` (Silius Italicus, Punica 11.592, "Peace is the best of things").
+  - Chinese follows the previously agreed rule and uses the proverb's Chinese translation: "和平是万物之至善。"
+- Version bumped to 0.7.1.
+
 ## 0.7.0 — 2026-12-31
 
 ### 中文
