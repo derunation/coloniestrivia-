@@ -9,18 +9,14 @@ import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import com.minecolonies.api.research.util.ResearchConstants;
 import com.minecolonies.core.entity.other.cavalry.CavalryHorseEntity;
 import com.minecolonies.core.entity.pathfinding.navigation.EntityNavigationUtils;
-import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.WeakHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.ai.attributes.AttributeInstance;
-import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.level.Level;
@@ -32,11 +28,12 @@ import net.minecraft.world.phys.Vec3;
 /**
  * First-pass simulated cavalry charge. A mounted cavalryman searches for a reachable straight
  * corridor from 10-20 blocks in front of the target to a point 3-5 blocks behind it. If found,
- * normal combat movement is replaced by a short MineColonies-navigation approach and charge.
+ * normal combat movement is replaced by a MineColonies-navigation approach followed by a
+ * straight-line charge driven directly at the mount's own speed.
  *
  * <p>This is deliberately a visual/physics approximation: the Epic Fight mount attack animation
- * has no root motion, so the horse's normal navigation supplies the charge movement. The charge is
- * gated by the Whirlwind research.</p>
+ * has no root motion, so the charge goal supplies the charge movement. The charge is gated by the
+ * Whirlwind research.</p>
  */
 public final class CavalryChargeGoal extends Goal {
     private static final double[] START_RADII = {10.0D, 14.0D, 18.0D, 20.0D};
@@ -46,21 +43,31 @@ public final class CavalryChargeGoal extends Goal {
     private static final double END_ARRIVAL = 1.6D;
     private static final double MIN_CHARGE_DISTANCE_MARGIN = 0.6D;
     private static final double TARGET_DRIFT_TOLERANCE = 2.0D;
-    private static final double CHARGE_SPEED_BONUS = 0.5D;
-    private static final double ATTACK_LEAD_SECONDS = 0.40D;
+    /**
+     * The measured contact delay of SPEAR_MOUNT_ATTACK in the 0.5.9 test logs was ~0.60 s. The
+     * charge goal starts the attack this much earlier (scaled by the actual mount speed).
+     */
+    private static final double ATTACK_LEAD_SECONDS = 0.60D;
+    /**
+     * Vanilla ridden-horse ground speed in blocks/second per point of MOVEMENT_SPEED. For a
+     * player-ridden horse the attribute itself is the travel speed input; at 20 TPS and normal
+     * ground friction that gives roughly attribute * 43 blocks/second. This is not the much slower
+     * AI MoveControl walking pace.
+     */
+    private static final double MOUNTED_SPEED_BPS_FACTOR = 43.0D;
     private static final double DAMAGE_BONUS_PER_SPEED = 0.10D;
     private static final double MAX_DAMAGE_MULTIPLIER = 3.0D;
+    private static final double MAX_MEASURED_SPEED_BPS = 30.0D;
     /** Vanilla knockback strength for Knockback II (enchantment level * 0.5). */
-    private static final double KNOCKBACK_STRENGTH = 1.0D;
+    public static final double KNOCKBACK_STRENGTH = 1.0D;
     private static final long ATTACK_BUFF_TICKS = 100L;
     private static final long SEARCH_INTERVAL = 20L;
     private static final long RETRY_COOLDOWN = 40L;
-    private static final long APPROACH_TIMEOUT = 160L;
+    private static final long MIN_APPROACH_TIMEOUT = 120L;
+    private static final long MAX_APPROACH_TIMEOUT = 600L;
     private static final long CHARGE_TIMEOUT = 200L;
     private static final long VALIDATE_INTERVAL = 10L;
     private static final long PROBE_INTERVAL = 20L;
-    private static final ResourceLocation SPEED_MODIFIER_ID =
-        ResourceLocation.fromNamespaceAndPath(ColoniesTrivia.MODID, "cavalry_charge_speed");
     private static final WeakHashMap<AbstractEntityCitizen, CavalryChargeGoal> ACTIVE =
         new WeakHashMap<>();
     private static final WeakHashMap<AbstractEntityCitizen, Long> LAST_FINISHED =
@@ -76,16 +83,24 @@ public final class CavalryChargeGoal extends Goal {
     private BlockPos endPos;
     private Stage stage = Stage.IDLE;
     private boolean ended;
-    private boolean speedApplied;
     private boolean attackAllowed;
     private boolean attackTriggered;
     private boolean endReached;
+    private boolean stunBlockedLogged;
+    private double plannedChargeSpeedBps;
+    private double measuredSpeedBps;
+    private double lastHorseX;
+    private double lastHorseZ;
+    private double chargeDirectionX;
+    private double chargeDirectionZ;
+    private float chargeHeadingYaw;
     private long nextSearchTick;
     private long nextValidateTick;
     private long nextSearchLogTick;
     private long stageStartTick;
     private long lastProgressTick;
     private long lastLogTick;
+    private long approachTimeoutTicks;
     private double lastDistanceToEnd;
 
     private enum Stage {
@@ -157,10 +172,21 @@ public final class CavalryChargeGoal extends Goal {
         this.endPos = geometry.end();
         this.stage = Stage.APPROACH;
         this.ended = false;
-        this.speedApplied = false;
         this.attackAllowed = false;
         this.attackTriggered = false;
         this.endReached = false;
+        this.stunBlockedLogged = false;
+        this.plannedChargeSpeedBps = 0.0D;
+        this.measuredSpeedBps = 0.0D;
+        this.lastHorseX = horse.getX();
+        this.lastHorseZ = horse.getZ();
+        this.chargeDirectionX = 1.0D;
+        this.chargeDirectionZ = 0.0D;
+        double startDistance = Math.sqrt(citizen.distanceToSqr(
+            startPos.getX() + 0.5D, startPos.getY(), startPos.getZ() + 0.5D));
+        this.approachTimeoutTicks = Mth.clamp(
+            (long)Math.ceil((startDistance + 4.0D) / 0.75D * 20.0D),
+            MIN_APPROACH_TIMEOUT, MAX_APPROACH_TIMEOUT);
         this.stageStartTick = now;
         this.lastProgressTick = now;
         this.lastLogTick = now - PROBE_INTERVAL;
@@ -177,13 +203,15 @@ public final class CavalryChargeGoal extends Goal {
     @Override
     public boolean canContinueToUse() {
         return !ended && mounted() && validTarget(citizen.getTarget())
-            && !combatSuppressed(citizen);
+            && (stage == Stage.CHARGE || !combatSuppressed(citizen));
     }
 
     @Override
     public void start() {
         // State and probes were prepared in canUse() so the mounted attack condition can already
         // see that a charge is in progress.
+        lastHorseX = horse.getX();
+        lastHorseZ = horse.getZ();
     }
 
     @Override
@@ -192,6 +220,7 @@ public final class CavalryChargeGoal extends Goal {
             return;
         }
         long now = citizen.level().getGameTime();
+        updateMeasuredSpeed();
         if (!mounted() || !validTarget(citizen.getTarget()) || citizen.getTarget() != target) {
             finish("target_or_mount_lost", now);
             return;
@@ -200,7 +229,7 @@ public final class CavalryChargeGoal extends Goal {
             finish("research_lost", now);
             return;
         }
-        if (combatSuppressed(citizen)) {
+        if (stage != Stage.CHARGE && combatSuppressed(citizen)) {
             finish("combat_suppressed", now);
             return;
         }
@@ -211,7 +240,10 @@ public final class CavalryChargeGoal extends Goal {
         }
         if (now >= nextValidateTick) {
             nextValidateTick = now + VALIDATE_INTERVAL;
-            if (!clearCorridor(citizen.level(), startPos, endPos, citizen)) {
+            boolean clear = stage == Stage.CHARGE
+                ? clearCorridorFrom(citizen.level(), horse.position(), endPos, citizen)
+                : clearCorridor(citizen.level(), startPos, endPos, citizen);
+            if (!clear) {
                 finish("corridor_lost", now);
                 return;
             }
@@ -225,7 +257,7 @@ public final class CavalryChargeGoal extends Goal {
     }
 
     private void tickApproach(long now) {
-        if (now - stageStartTick > APPROACH_TIMEOUT) {
+        if (now - stageStartTick > approachTimeoutTicks) {
             finish("approach_timeout", now);
             return;
         }
@@ -238,14 +270,18 @@ public final class CavalryChargeGoal extends Goal {
             stageStartTick = now;
             lastProgressTick = now;
             lastDistanceToEnd = horizontalDistance(endPos);
-            applySpeed();
+            stopNavigationForCharge();
+            plannedChargeSpeedBps = mountedSpeedBlocksPerSecond();
             ColoniesTrivia.LOGGER.info(
                 "CT_CHARGE chargeStart entity={} target={} start={} end={} targetDistance={} "
-                    + "speedBps={} mountedReach={} triggerDistance={} attackLead={}",
+                    + "approachSpeedBps={} horseAttr={} plannedSpeedBps={} "
+                    + "chargeDir=({},{}) mountedReach={} triggerDistance={} attackLead={}",
                 label(), target.getId(), startPos, endPos,
-                round(citizen.distanceTo(target)), round(horseSpeedBlocksPerSecond()),
+                round(horizontalDistanceToTarget()), round(measuredSpeedBps),
+                round(horseAttributeSpeed()), round(plannedChargeSpeedBps),
+                round(chargeDirectionX), round(chargeDirectionZ),
                 round(GuardReach.mountedCavalryAttackReach(citizen)),
-                round(triggerDistance(horseSpeedBlocksPerSecond())), ATTACK_LEAD_SECONDS);
+                round(triggerDistance(plannedChargeSpeedBps)), ATTACK_LEAD_SECONDS);
         } else {
             EntityNavigationUtils.walkToPos(citizen, startPos, 1, false, 1.0D);
         }
@@ -257,16 +293,18 @@ public final class CavalryChargeGoal extends Goal {
             finish("charge_timeout", now);
             return;
         }
-        double speedBps = horseSpeedBlocksPerSecond();
-        double targetDistance = citizen.distanceTo(target);
+        double speedBps = measuredSpeedBps;
+        double targetDistance = horizontalDistanceToTarget();
         double trigger = triggerDistance(speedBps);
         if (!attackTriggered && !attackAllowed && targetDistance <= trigger
             && Math.abs(horse.getY() - target.getY()) < citizen.getEyeHeight()) {
             attackAllowed = true;
             ColoniesTrivia.LOGGER.info(
                 "CT_CHARGE attackWindow entity={} target={} targetDistance={} speedBps={} "
-                    + "mountedReach={} triggerDistance={} attackLead={} horsePos={} targetPos={}",
+                    + "plannedSpeedBps={} mountedReach={} triggerDistance={} attackLead={} "
+                    + "horsePos={} targetPos={}",
                 label(), target.getId(), round(targetDistance), round(speedBps),
+                round(plannedChargeSpeedBps),
                 round(GuardReach.mountedCavalryAttackReach(citizen)), round(trigger),
                 ATTACK_LEAD_SECONDS, horse.blockPosition(), target.blockPosition());
         }
@@ -288,7 +326,7 @@ public final class CavalryChargeGoal extends Goal {
             logMovement(now, "attack_recovery");
             return;
         }
-        EntityNavigationUtils.walkToPos(citizen, endPos, 1, false, 1.0D);
+        driveStraight(plannedChargeSpeedBps);
 
         if (distanceToEnd < lastDistanceToEnd - 0.05D) {
             lastDistanceToEnd = distanceToEnd;
@@ -305,23 +343,36 @@ public final class CavalryChargeGoal extends Goal {
             return;
         }
         lastLogTick = now;
-        double speedBps = horseSpeedBlocksPerSecond();
+        double speedBps = measuredSpeedBps;
         ColoniesTrivia.LOGGER.info(
             "CT_CHARGE movement phase={} entity={} target={} targetDistance={} speedBps={} "
-                + "triggerDistance={} start={} end={} endDistance={} navDone={} attacking={} "
-                + "horsePos={}",
-            phase, label(), target.getId(), round(citizen.distanceTo(target)),
-            round(speedBps), round(triggerDistance(speedBps)), startPos, endPos,
+                + "plannedSpeedBps={} horseAttr={} triggerDistance={} start={} end={} "
+                + "endDistance={} navDone={} attacking={} horsePos={} chargeDir=({},{}) yaw={}",
+            phase, label(), target.getId(), round(horizontalDistanceToTarget()),
+            round(speedBps), round(plannedChargeSpeedBps), round(horseAttributeSpeed()),
+            round(triggerDistance(speedBps)), startPos, endPos,
             round(horizontalDistance(endPos)), citizen.getNavigation().isDone(),
-            attackTriggered, horse.blockPosition());
+            attackTriggered, horse.blockPosition(),
+            round(chargeDirectionX), round(chargeDirectionZ), round(horse.getYRot()));
     }
 
     private boolean refreshEndpoint() {
-        BlockPos fresh = findBehindEndpoint(citizen.level(), startPos, target);
-        if (fresh == null || !clearCorridor(citizen.level(), startPos, fresh, citizen)) {
+        Vec3 from = horse.position();
+        BlockPos fresh = findBehindEndpoint(citizen.level(), from, target);
+        if (fresh == null || !clearCorridorFrom(citizen.level(), from, fresh, citizen)) {
             return false;
         }
         this.endPos = fresh;
+        double dx = (fresh.getX() + 0.5D) - horse.getX();
+        double dz = (fresh.getZ() + 0.5D) - horse.getZ();
+        double length = Math.sqrt(dx * dx + dz * dz);
+        if (length < 0.001D) {
+            return false;
+        }
+        this.chargeDirectionX = dx / length;
+        this.chargeDirectionZ = dz / length;
+        this.chargeHeadingYaw = (float)(
+            Mth.atan2(chargeDirectionZ, chargeDirectionX) * (180.0F / Math.PI)) - 90.0F;
         return true;
     }
 
@@ -329,34 +380,60 @@ public final class CavalryChargeGoal extends Goal {
         return GuardReach.mountedCavalryAttackReach(citizen) + speedBps * ATTACK_LEAD_SECONDS;
     }
 
-    private double horseSpeedBlocksPerSecond() {
-        return horse == null ? 0.0D : horse.getDeltaMovement().horizontalDistance() * 20.0D;
+    private void updateMeasuredSpeed() {
+        if (horse == null) {
+            measuredSpeedBps = 0.0D;
+            return;
+        }
+        double dx = horse.getX() - lastHorseX;
+        double dz = horse.getZ() - lastHorseZ;
+        measuredSpeedBps = Math.min(
+            MAX_MEASURED_SPEED_BPS, Math.sqrt(dx * dx + dz * dz) * 20.0D);
+        lastHorseX = horse.getX();
+        lastHorseZ = horse.getZ();
     }
 
-    private void applySpeed() {
-        if (horse == null || speedApplied) {
-            return;
-        }
-        AttributeInstance speed = horse.getAttribute(Attributes.MOVEMENT_SPEED);
-        if (speed == null) {
-            return;
-        }
-        speed.removeModifier(SPEED_MODIFIER_ID);
-        speed.addTransientModifier(new AttributeModifier(
-            SPEED_MODIFIER_ID, CHARGE_SPEED_BONUS, AttributeModifier.Operation.ADD_MULTIPLIED_BASE));
-        speedApplied = true;
+    private double horseAttributeSpeed() {
+        return horse == null ? 0.0D : horse.getAttributeValue(Attributes.MOVEMENT_SPEED);
     }
 
-    private void removeSpeed() {
-        if (!speedApplied || horse == null) {
-            speedApplied = false;
+    private double mountedSpeedBlocksPerSecond() {
+        return horseAttributeSpeed() * MOUNTED_SPEED_BPS_FACTOR;
+    }
+
+    private void driveStraight(double speedBps) {
+        if (horse == null || speedBps <= 0.0D) {
             return;
         }
-        AttributeInstance speed = horse.getAttribute(Attributes.MOVEMENT_SPEED);
-        if (speed != null) {
-            speed.removeModifier(SPEED_MODIFIER_ID);
+        double blocksPerTick = speedBps / 20.0D;
+        horse.setYRot(chargeHeadingYaw);
+        horse.yBodyRot = chargeHeadingYaw;
+        horse.yHeadRot = chargeHeadingYaw;
+        // Clear any wanted position left by navigation / a previous attack AI. The horse's own
+        // MoveControl will otherwise keep steering toward the old path node while we drive it.
+        horse.getMoveControl().setWantedPosition(
+            horse.getX(), horse.getY(), horse.getZ(), 0.0D);
+        Vec3 motion = horse.getDeltaMovement();
+        horse.setDeltaMovement(
+            chargeDirectionX * blocksPerTick, motion.y, chargeDirectionZ * blocksPerTick);
+        horse.hasImpulse = true;
+        horse.hurtMarked = true;
+    }
+
+    private void stopNavigationForCharge() {
+        citizen.getNavigation().stop();
+        if (horse != null) {
+            horse.getNavigation().stop();
         }
-        speedApplied = false;
+    }
+
+    private double horizontalDistanceToTarget() {
+        if (target == null) {
+            return -1.0D;
+        }
+        double dx = citizen.getX() - target.getX();
+        double dz = citizen.getZ() - target.getZ();
+        return Math.sqrt(dx * dx + dz * dz);
     }
 
     private void finish(String reason, long now) {
@@ -364,16 +441,19 @@ public final class CavalryChargeGoal extends Goal {
             return;
         }
         ended = true;
-        removeSpeed();
+        if (horse != null) {
+            Vec3 motion = horse.getDeltaMovement();
+            horse.setDeltaMovement(0.0D, motion.y, 0.0D);
+        }
         ACTIVE.remove(citizen, this);
         LAST_FINISHED.put(citizen, now);
         ColoniesTrivia.LOGGER.info(
             "CT_CHARGE finish reason={} entity={} target={} targetDistance={} speedBps={} "
-                + "start={} end={} attackTriggered={} elapsed={}",
+                + "plannedSpeedBps={} start={} end={} attackTriggered={} elapsed={}",
             reason, label(), target == null ? -1 : target.getId(),
-            target == null ? -1.0D : round(citizen.distanceTo(target)),
-            round(horseSpeedBlocksPerSecond()), startPos, endPos, attackTriggered,
-            now - stageStartTick);
+            target == null ? -1.0D : round(horizontalDistanceToTarget()),
+            round(measuredSpeedBps), round(plannedChargeSpeedBps), startPos, endPos,
+            attackTriggered, now - stageStartTick);
     }
 
     @Override
@@ -381,7 +461,6 @@ public final class CavalryChargeGoal extends Goal {
         if (!ended) {
             finish("stopped", citizen.level().getGameTime());
         }
-        removeSpeed();
         ACTIVE.remove(citizen, this);
         stage = Stage.IDLE;
         ended = true;
@@ -420,8 +499,10 @@ public final class CavalryChargeGoal extends Goal {
     }
 
     private boolean isNear(BlockPos pos, double distance) {
-        return citizen.distanceToSqr(pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D)
-            <= distance * distance;
+        double dx = citizen.getX() - (pos.getX() + 0.5D);
+        double dz = citizen.getZ() - (pos.getZ() + 0.5D);
+        return dx * dx + dz * dz <= distance * distance
+            && Math.abs(citizen.getY() - pos.getY()) <= 2.0D;
     }
 
     private double horizontalDistance(BlockPos pos) {
@@ -452,6 +533,8 @@ public final class CavalryChargeGoal extends Goal {
         Level level, LivingEntity target, AbstractEntityCitizen context
     ) {
         int startY = target.blockPosition().getY();
+        Geometry best = null;
+        double bestDistanceSqr = Double.MAX_VALUE;
         for (double radius : START_RADII) {
             for (int index = 0; index < ANGLES; index++) {
                 double angle = (Math.PI * 2.0D * index) / ANGLES;
@@ -465,15 +548,25 @@ public final class CavalryChargeGoal extends Goal {
                 if (end == null || !clearCorridor(level, start, end, context)) {
                     continue;
                 }
-                return new Geometry(start, end);
+                double distanceSqr = context.distanceToSqr(
+                    start.getX() + 0.5D, start.getY(), start.getZ() + 0.5D);
+                if (distanceSqr < bestDistanceSqr) {
+                    bestDistanceSqr = distanceSqr;
+                    best = new Geometry(start, end);
+                }
             }
         }
-        return null;
+        return best;
     }
 
     private static BlockPos findBehindEndpoint(Level level, BlockPos start, LivingEntity target) {
-        double dx = target.getX() - (start.getX() + 0.5D);
-        double dz = target.getZ() - (start.getZ() + 0.5D);
+        return findBehindEndpoint(
+            level, new Vec3(start.getX() + 0.5D, start.getY(), start.getZ() + 0.5D), target);
+    }
+
+    private static BlockPos findBehindEndpoint(Level level, Vec3 from, LivingEntity target) {
+        double dx = target.getX() - from.x;
+        double dz = target.getZ() - from.z;
         double length = Math.sqrt(dx * dx + dz * dz);
         if (length < 0.001D) {
             return null;
@@ -513,7 +606,14 @@ public final class CavalryChargeGoal extends Goal {
     private static boolean clearCorridor(
         Level level, BlockPos start, BlockPos end, AbstractEntityCitizen context
     ) {
-        Vec3 a = new Vec3(start.getX() + 0.5D, start.getY(), start.getZ() + 0.5D);
+        return clearCorridorFrom(
+            level, new Vec3(start.getX() + 0.5D, start.getY(), start.getZ() + 0.5D),
+            end, context);
+    }
+
+    private static boolean clearCorridorFrom(
+        Level level, Vec3 a, BlockPos end, AbstractEntityCitizen context
+    ) {
         Vec3 b = new Vec3(end.getX() + 0.5D, end.getY(), end.getZ() + 0.5D);
         Vec3 direction = new Vec3(b.x - a.x, 0.0D, b.z - a.z).normalize();
         Vec3 side = new Vec3(-direction.z, 0.0D, direction.x);
@@ -528,18 +628,81 @@ public final class CavalryChargeGoal extends Goal {
                 }
             }
         }
+        return hasGroundSupport(level, a, b);
+    }
+
+    /**
+     * Direct charge movement does not use the pathfinder, so every sampled point must still have
+     * solid support underneath. This rejects cliffs, holes and most drops that a navigation path
+     * would otherwise avoid.
+     */
+    private static boolean hasGroundSupport(Level level, Vec3 a, Vec3 b) {
+        double dx = b.x - a.x;
+        double dz = b.z - a.z;
+        double length = Math.sqrt(dx * dx + dz * dz);
+        int steps = Math.max(1, (int)Math.ceil(length / 0.75D));
+        for (int i = 0; i <= steps; i++) {
+            double t = (double)i / steps;
+            Vec3 point = a.add(dx * t, (b.y - a.y) * t, dz * t);
+            BlockPos sample = BlockPos.containing(point.x, point.y, point.z);
+            BlockPos below = sample.below();
+            BlockState belowState = level.getBlockState(below);
+            if (belowState.getFluidState().isEmpty()
+                && belowState.isFaceSturdy(level, below, Direction.UP)
+                && level.getFluidState(sample).isEmpty()) {
+                continue;
+            }
+            return false;
+        }
         return true;
     }
 
     public static boolean isChargeInProgress(AbstractEntityCitizen citizen) {
+        if (!serverCitizen(citizen)) {
+            return false;
+        }
         CavalryChargeGoal goal = ACTIVE.get(citizen);
         return goal != null && !goal.ended && goal.stage != Stage.IDLE;
     }
 
     public static boolean isAttackAllowed(AbstractEntityCitizen citizen) {
+        if (!serverCitizen(citizen)) {
+            return false;
+        }
         CavalryChargeGoal goal = ACTIVE.get(citizen);
         return goal != null && !goal.ended && goal.stage == Stage.CHARGE
             && goal.attackAllowed && !goal.attackTriggered;
+    }
+
+    /** True for the whole committed charge: approach, charge, hit and attack recovery. */
+    public static boolean isChargeProtected(AbstractEntityCitizen citizen) {
+        return isChargeInProgress(citizen);
+    }
+
+    /**
+     * True once the horse has actually started the straight charge. During this short window the
+     * charge ignores a damage-driven GUARD_FLEE / GUARD_REGEN goal switch so the stroke finishes.
+     */
+    public static boolean isChargeCommitted(AbstractEntityCitizen citizen) {
+        if (!serverCitizen(citizen)) {
+            return false;
+        }
+        CavalryChargeGoal goal = ACTIVE.get(citizen);
+        return goal != null && !goal.ended && goal.stage == Stage.CHARGE;
+    }
+
+    /** Logs once per charge when Epic Fight's hit/stun animation was suppressed. */
+    public static void onStunBlocked(AbstractEntityCitizen citizen, Object stunType) {
+        if (!serverCitizen(citizen)) {
+            return;
+        }
+        CavalryChargeGoal goal = ACTIVE.get(citizen);
+        if (goal != null && !goal.stunBlockedLogged) {
+            goal.stunBlockedLogged = true;
+            ColoniesTrivia.LOGGER.info(
+                "CT_CHARGE stunBlocked entity={} stunType={} (charge super-armor)",
+                goal.label(), stunType);
+        }
     }
 
     /** True while the charge-triggered attack animation still owns damage/knockback state. */
@@ -553,37 +716,42 @@ public final class CavalryChargeGoal extends Goal {
      * charge finishes while the attack animation is still playing.
      */
     public static void onAttackStarted(AbstractEntityCitizen citizen, Object animation) {
+        if (!serverCitizen(citizen)) {
+            return;
+        }
         CavalryChargeGoal goal = ACTIVE.get(citizen);
         if (goal == null || goal.ended || goal.attackTriggered || !goal.attackAllowed) {
             return;
         }
         goal.attackTriggered = true;
         goal.attackAllowed = false;
-        double speedBps = goal.horseSpeedBlocksPerSecond();
+        double speedBps = goal.measuredSpeedBps;
         double rawMultiplier = 1.0D + speedBps * DAMAGE_BONUS_PER_SPEED;
         double multiplier = Math.min(MAX_DAMAGE_MULTIPLIER, rawMultiplier);
-        Vec3 direction = horizontalDirection(goal.startPos, goal.endPos);
+        Vec3 direction = new Vec3(goal.chargeDirectionX, 0.0D, goal.chargeDirectionZ);
         long now = citizen.level().getGameTime();
         ATTACKS.put(citizen, new ChargeAttack(
             animation, speedBps, multiplier, direction, now));
         ColoniesTrivia.LOGGER.info(
             "CT_CHARGE attackStarted entity={} target={} targetDistance={} speedBps={} "
-                + "damageMultiplier={} rawMultiplier={} capped={} knockbackStrength={} "
-                + "knockbackDir=({},{}) start={} end={} mountedReach={} triggerDistance={}",
+                + "plannedSpeedBps={} horseAttr={} damageMultiplier={} rawMultiplier={} "
+                + "capped={} knockbackStrength={} knockbackDir=({},{}) start={} end={} "
+                + "mountedReach={} triggerDistance={} attackLead={}",
             goal.label(), goal.target == null ? -1 : goal.target.getId(),
-            goal.target == null ? -1.0D : round(goal.citizen.distanceTo(goal.target)),
-            round(speedBps), round(multiplier), round(rawMultiplier),
+            round(goal.horizontalDistanceToTarget()),
+            round(speedBps), round(goal.plannedChargeSpeedBps),
+            round(goal.horseAttributeSpeed()), round(multiplier), round(rawMultiplier),
             rawMultiplier > MAX_DAMAGE_MULTIPLIER, KNOCKBACK_STRENGTH,
             round(direction.x), round(direction.z), goal.startPos, goal.endPos,
             round(GuardReach.mountedCavalryAttackReach(goal.citizen)),
-            round(goal.triggerDistance(speedBps)));
+            round(goal.triggerDistance(speedBps)), ATTACK_LEAD_SECONDS);
     }
 
     /**
      * Returns the active charge-attack snapshot, expiring it if the animation-end hook was missed.
      */
     public static ChargeAttack activeAttack(AbstractEntityCitizen citizen) {
-        if (citizen == null || citizen.level() == null) {
+        if (!serverCitizen(citizen)) {
             return null;
         }
         ChargeAttack attack = ATTACKS.get(citizen);
@@ -619,24 +787,12 @@ public final class CavalryChargeGoal extends Goal {
             citizen.level().getGameTime() - attack.startedAt);
     }
 
-    private static Vec3 horizontalDirection(BlockPos from, BlockPos to) {
-        if (from == null || to == null) {
-            return new Vec3(1.0D, 0.0D, 0.0D);
-        }
-        double dx = (to.getX() + 0.5D) - (from.getX() + 0.5D);
-        double dz = (to.getZ() + 0.5D) - (from.getZ() + 0.5D);
-        double length = Math.sqrt(dx * dx + dz * dz);
-        if (length < 0.001D) {
-            return new Vec3(1.0D, 0.0D, 0.0D);
-        }
-        return new Vec3(dx / length, 0.0D, dz / length);
+    private static boolean serverCitizen(AbstractEntityCitizen citizen) {
+        return citizen != null && citizen.level() != null && !citizen.level().isClientSide();
     }
 
     /** Clears cross-world runtime state; called when the integrated/dedicated server stops. */
     public static void clearAll() {
-        for (CavalryChargeGoal goal : new ArrayList<>(ACTIVE.values())) {
-            goal.removeSpeed();
-        }
         ACTIVE.clear();
         LAST_FINISHED.clear();
         ATTACKS.clear();

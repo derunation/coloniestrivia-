@@ -65,9 +65,11 @@ public final class ColoniesTrivia {
             StockScanService.clearAll();
             LogisticsService.clear();
             CavalryChargeGoal.clearAll();
+            CavalryChargeCombat.clearAll();
         });
         NeoForge.EVENT_BUS.addListener(CavalryChargeCombat::onIncomingDamage);
         NeoForge.EVENT_BUS.addListener(CavalryChargeCombat::onDamagePost);
+        NeoForge.EVENT_BUS.addListener(CavalryChargeCombat::onServerTick);
         NeoForge.EVENT_BUS.addListener(ServerStartedEvent.class, event ->
             LogisticsService.load(event.getServer()));
         NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event ->
@@ -75,7 +77,7 @@ public final class ColoniesTrivia {
         if (FMLEnvironment.dist.isClient()) {
             ClientBootstrap.init(container);
         }
-        LOGGER.info("Colonies Trivia 0.5.9 loaded: common server logic and client map UI are initialized by side.");
+        LOGGER.info("Colonies Trivia 0.5.10 loaded: common server logic and client map UI are initialized by side.");
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {

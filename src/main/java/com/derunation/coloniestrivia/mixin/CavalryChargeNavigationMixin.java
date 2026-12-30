@@ -4,27 +4,31 @@ import com.derunation.coloniestrivia.combat.CavalryChargeGoal;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import com.minecolonies.core.entity.pathfinding.navigation.AbstractAdvancedPathNavigate;
 import com.minecolonies.core.entity.pathfinding.navigation.MinecoloniesAdvancedPathNavigate;
+import com.minecolonies.core.entity.pathfinding.pathjobs.AbstractPathJob;
+import com.minecolonies.core.entity.pathfinding.pathresults.PathResult;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Mob;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Epic Fight's AttackAnimation calls the rider's navigation.stop() while it turns toward a target
- * during the attack wind-up. Vanilla Mob.getMoveControl() redirects the rider's movement control
- * to the horse, so that stop call would halt the charge exactly before the hit. Suppress only
- * that stop while the single charge-triggered attack animation is active.
+ * The charge drives the horse directly from the goal, so the rider's MineColonies navigation must
+ * stay out of the way for the committed charge. Blocking setPathJob prevents a damage-driven flee
+ * or regen goal from creating a new path during the charge.
  */
 @Mixin(value = MinecoloniesAdvancedPathNavigate.class, remap = false)
 public abstract class CavalryChargeNavigationMixin {
-    @Inject(method = "stop", at = @At("HEAD"), cancellable = true, remap = false)
-    private void coloniestrivia$keepChargeNavigation(CallbackInfo ci) {
+    @Inject(method = "setPathJob", at = @At("HEAD"), cancellable = true, remap = false)
+    private void coloniestrivia$blockNavigationDuringDirectCharge(
+        AbstractPathJob job, BlockPos destination, double speedFactor, boolean safeDestination,
+        CallbackInfoReturnable<PathResult<?>> cir
+    ) {
         Mob entity = ((AbstractAdvancedPathNavigate) (Object) this).getOurEntity();
         if (entity instanceof AbstractEntityCitizen citizen
-            && CavalryChargeGoal.isChargeInProgress(citizen)
-            && CavalryChargeGoal.isChargeAttackActive(citizen)) {
-            ci.cancel();
+            && CavalryChargeGoal.isChargeCommitted(citizen)) {
+            cir.setReturnValue(null);
         }
     }
 }

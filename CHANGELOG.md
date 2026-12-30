@@ -1,5 +1,57 @@
 # Changelog
 
+## 0.5.10 — 2026-12-30
+
+### 中文
+
+根据 0.5.9 的两次测试日志修复：
+
+- 日志显示正常接近时马速只有约 0.91 格/秒、冲锋时约 2.06 格/秒；测试马匹的 `MOVEMENT_SPEED` 属性实际为 0.196976，正常骑乘应约 8–9 格/秒。确认 MineColonies 的 AI 行走控制没有发挥坐骑速度。
+- 取消固定的 50% 速度修饰符。进入 `CHARGE` 阶段后不再让 MineColonies 导航跟随路径，而是锁定已校验的直线方向，直接按坐骑属性换算的骑乘速度驱动马匹：
+  - `冲锋目标速度 = 坐骑 MOVEMENT_SPEED × 43.0 格/秒`；测试马匹约 **8.47 格/秒**。
+  - 持续锁定朝向和直线方向，避免逐格寻路导致的不停转向；逐 tick 驱动直到到达目标后方终点。
+  - 起始接近仍使用 MineColonies 寻路，但改为在所有有效候选中选择**离骑兵最近**的起点；接近超时改为按到起点距离计算（120–600 tick）。
+  - 直线通道检查增加地面支撑采样，防止直线冲锋冲下缺口或悬崖。
+  - `CHARGE` 开始后阻止 MineColonies 导航新建路径，避免受击退避/回复状态重新抢占坐骑控制。
+- 根据日志中 `SPEAR_MOUNT_ATTACK` 约 0.60 秒的实际接触延迟，将攻击提前常量从 0.40 秒改为 0.60 秒；触发距离仍按实际速度动态计算 `2.4 + 速度 × 0.60`。
+- 速度伤害现在使用实际位移测得的冲锋速度。测试马匹约 8.47 格/秒时倍率约为 **×1.85**（0.5.9 日志中只有 ×1.21）；10 格/秒仍为 +100%，上限 3 倍。
+- 增加冲锋防打断：
+  - 冲锋期间伤害照常结算，但骑手不会进入 Epic Fight 的受击/硬直动画（可选 `EpicFightChargeStunMixin`）；首次拦截会记录 `CT_CHARGE stunBlocked`。
+  - 冲锋期间马匹保持 `isReadyForCombat()` 为真，避免受击导致 MineColonies 中途强制下马；马匹战斗冷却仍会累积，可能在冲锋结束后才因伤退战。
+  - 进入直线冲锋段后，即使守卫因受伤切换到 `GUARD_FLEE` / `GUARD_REGEN`，本次冲锋仍完成并允许触发那一次冲锋攻击（可选 `EpicColoniesChargeCommitMixin`）；接近阶段仍允许中止冲锋后撤退。
+- 修复击退不可见：0.5.9 中攻击先给目标施加 Epic Fight 硬直，`cancelKnockback` 随后取消了原版 `LivingKnockBackEvent`，导致 `knockbackApplied` 有日志但速度没有变化。现在直接写入与原版击退 II 相同的速度冲量，不再经过会被取消的击退事件；仍尊重目标的击退抗性，每个目标每次冲锋只施加一次。
+- 修复静态冲锋状态被客户端同 ID 实体访问的问题：0.5.9 日志中 `attackAnimationEnd` 出现在 Render thread（实体名为 `91/?`）。现在所有静态状态查询都限定在服务端，客户端动画结束回调不会再清除服务端的攻击加成/击退状态。
+- `CT_CHARGE` 新增/完善的探针：
+  - `chargeStart` / `movement` / `attackStarted` 增加 `horseAttr`、`plannedSpeedBps`（目标速度）与 `speedBps`（按位移实测速度）、`chargeDir`、`yaw`。
+  - `knockbackApplied` 增加实际强度、击退抗性、施加后的速度向量。
+  - 新增 `knockbackResult`：击退 10 tick 后记录目标实际位移。
+  - 新增 `stunBlocked`：记录被冲锋霸体拦截的硬直。
+
+### English
+
+Based on the two 0.5.9 test logs:
+
+- Logs showed ~0.91 blocks/s while approaching and ~2.06 blocks/s during the charge, while the test horse's real `MOVEMENT_SPEED` was 0.196976 (normal ridden speed roughly 8–9 blocks/s). MineColonies' AI walking control was not using the mount's speed.
+- Removed the fixed 50% speed modifier. During `CHARGE` the goal no longer follows the MineColonies path; it locks the validated straight direction and drives the horse directly at the mount's own ridden speed:
+  - `charge target speed = horse MOVEMENT_SPEED × 43.0 blocks/s`; about **8.47 blocks/s** for the test horse.
+  - Heading and direction stay locked for the whole charge, removing the constant turning from grid path following.
+  - The approach still uses MineColonies pathing, but now picks the **nearest** valid start to the rider; the approach timeout is now distance-based (120–600 ticks).
+  - Corridor validation now samples ground support as well, preventing straight charges across holes or off cliffs.
+  - Once `CHARGE` begins, new MineColonies navigation paths are blocked so a damage-driven flee/regen goal cannot retake control of the horse.
+- The attack lead constant changed from 0.40 s to 0.60 s based on the measured `SPEAR_MOUNT_ATTACK` contact delay in the logs; trigger distance remains speed-scaled: `2.4 + speed × 0.60`.
+- Speed damage now uses measured actual charge speed. At ~8.47 blocks/s the test horse gets about **×1.85** (0.5.9 logged only ×1.21); 10 blocks/s is still +100%, capped at 3×.
+- Added charge interruption protection:
+  - Damage still applies, but the charging rider cannot enter Epic Fight's hit/stun animation (optional `EpicFightChargeStunMixin`); the first suppression logs `CT_CHARGE stunBlocked`.
+  - The horse stays `isReadyForCombat()` during the charge so damage cannot force a mid-charge dismount. Combat cooldown still accumulates and the horse may become unavailable after the charge.
+  - Once the straight charge has started, a damage-driven `GUARD_FLEE` / `GUARD_REGEN` switch no longer suppresses the single charge attack (optional `EpicColoniesChargeCommitMixin`). The approach stage can still abort and retreat before commitment.
+- Fixed invisible knockback: in 0.5.9 the hit applied Epic Fight's stun first, and its `cancelKnockback` then cancelled the vanilla `LivingKnockBackEvent`, leaving the speed unchanged despite `knockbackApplied` logs. The charge now writes the same velocity impulse as vanilla Knockback II directly, bypassing that cancellable event, while still respecting knockback resistance and applying it once per target.
+- Fixed cross-side access to static charge state: 0.5.9 logged `attackAnimationEnd` on the Render thread with entity name `91/?`. Static state is now server-side only, so client-side animation callbacks cannot clear the server's attack bonus/knockback state.
+- Improved/added `CT_CHARGE` probes:
+  - `chargeStart` / `movement` / `attackStarted` now include `horseAttr`, `plannedSpeedBps` and measured `speedBps`, `chargeDir`, and `yaw`.
+  - `knockbackApplied` now logs effective strength, resistance, and resulting velocity.
+  - New `knockbackResult` logs the target's actual displacement 10 ticks after the impulse.
+  - New `stunBlocked` records a hit/stun suppressed by charge super-armor.
+
 ## 0.5.9 — 2026-12-30
 
 ### 中文

@@ -24,9 +24,11 @@ public final class ColoniesTriviaMixinPlugin implements IMixinConfigPlugin {
         boolean epicFightTarget = mixinClassName != null
             && (mixinClassName.endsWith(".EpicFightGuardReachMixin")
                 || mixinClassName.endsWith(".EpicFightAttackDistanceMixin")
+                || mixinClassName.endsWith(".EpicFightChargeStunMixin")
                 || mixinClassName.endsWith(".WhirlwindAttackAnimationMixin"));
         boolean epicColoniesTarget = mixinClassName != null
-            && mixinClassName.endsWith(".EpicColoniesCavalryMountMixin");
+            && (mixinClassName.endsWith(".EpicColoniesCavalryMountMixin")
+                || mixinClassName.endsWith(".EpicColoniesChargeCommitMixin"));
         if (epicFightTarget || epicColoniesTarget) {
             ModList modList = ModList.get();
             boolean modListReady = modList != null;
