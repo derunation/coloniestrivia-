@@ -30,11 +30,12 @@ import net.minecraft.world.item.ItemStack;
 /**
  * The centered Troop Composition middle menu opened from Recruit's AUTO button.
  *
- * <p>The page occupies the middle column between Recruit's left and right menus and uses the same
- * center-column geometry as the Logistics sub-mode. One row represents a building type and edits
- * apply to every selected building of that type. Each row has a slot dropdown for every permanent
- * guard slot of that type. The three group thresholds and the Hire trainees checkbox are page-wide
- * and are applied to every listed building on Confirm.</p>
+ * <p>The page fills the horizontal space between Recruit's left and right menus and uses the shared
+ * side-panel maximum height. One group represents a building type (marked with its building icon)
+ * and edits apply to every selected building of that type. Its guard slots are stacked vertically,
+ * each dropdown filling the middle menu's inner width, with scrolling when all groups do not fit.
+ * The three group thresholds and the Hire trainees checkbox are page-wide and are applied to every
+ * listed building on Confirm.</p>
  */
 public final class TroopCompositionPanel {
     private static final int BG = 0xE6101024;
@@ -49,8 +50,10 @@ public final class TroopCompositionPanel {
     private static final int ERROR = 0xFFFF6A6A;
     private static final int ROW_HEIGHT = 22;
     private static final int OPTION_HEIGHT = 14;
-    private static final int ICON_COLUMN = 22;
-    private static final int SLOT_GAP = 4;
+    private static final int GROUP_HEADER_HEIGHT = 18;
+    private static final int SCROLLBAR_WIDTH = 4;
+    private static final int SCROLLBAR_GAP = 2;
+    private static final int SCROLL_STEP = ROW_HEIGHT;
     private static final int THRESHOLD_HEIGHT = 14;
     private static final int CHECKBOX_SIZE = 12;
     private static final int PANEL_GAP = 6;
@@ -75,14 +78,15 @@ public final class TroopCompositionPanel {
 
     private record Layout(
         int x, int y, int w, int h, int margin, int titleY, int thresholdTitleY,
-        int controlsY, int rowsTop, int confirmX, int cancelX, int buttonY,
-        int buttonW, int buttonH, int slotStartX, int slotW
+        int controlsY, int rowsTop, int rowsBottom, int confirmX, int cancelX,
+        int buttonY, int buttonW, int buttonH
     ) {
     }
 
     private record ThresholdLayout(
-        int boxY, int boxW, int[] labelX, int[] labelW, int[] boxX,
-        int checkX, int checkLabelX, int checkLabelW
+        int height, int boxW, int[] labelX, int[] labelY, int[] labelW,
+        int[] boxX, int[] boxY, int checkX, int checkY,
+        int checkLabelX, int checkLabelW
     ) {
     }
 
@@ -101,6 +105,8 @@ public final class TroopCompositionPanel {
     private static String errorKey = "";
     private static int dropdownRow = -1;
     private static int dropdownSlot = -1;
+    private static int scroll;
+    private static boolean draggingScrollbar;
     private static EditBox knightThresholdBox;
     private static EditBox archerThresholdBox;
     private static EditBox druidThresholdBox;
@@ -180,6 +186,8 @@ public final class TroopCompositionPanel {
         errorKey = "";
         dropdownRow = -1;
         dropdownSlot = -1;
+        scroll = 0;
+        draggingScrollbar = false;
         editingBox = null;
         ensureBoxes();
         setThresholds(0, 0, 0);
@@ -204,6 +212,8 @@ public final class TroopCompositionPanel {
         draft.clear();
         dropdownRow = -1;
         dropdownSlot = -1;
+        scroll = 0;
+        draggingScrollbar = false;
         editingBox = null;
         if (knightThresholdBox != null) {
             knightThresholdBox.setFocused(false);
@@ -384,26 +394,25 @@ public final class TroopCompositionPanel {
     }
 
     private static Layout layout(MapScreen screen) {
-        int[] center = LogisticsPanel.centerPanelBounds(screen);
         int[] edges = BuildPlanner.troopCompositionSideBounds(screen);
         int left = edges[0] + PANEL_GAP;
         int right = edges[1] - PANEL_GAP;
-        int available = Math.max(0, right - left);
-        int w = Math.max(200, Math.min(center[2], available));
-        int x = left + Math.max(0, (available - w) / 2);
-        int y = center[1];
-        int h = center[3];
+        int x = left;
+        int w = Math.max(0, right - left);
+        int y = BuildPlanner.sidePanelTop();
+        int h = BuildPlanner.sidePanelMaxHeight(screen);
         int margin = 8;
-        int buttonW = Math.min(92, Math.max(54, (w - margin * 2) / 5));
+        int buttonW = Math.max(24, Math.min(92, (w - margin * 2 - 6) / 2));
         int buttonH = 14;
-        int buttonY = y + h - 25;
-        int slotStartX = x + margin + ICON_COLUMN + 4;
-        int slotArea = x + w - margin - slotStartX;
-        int slotW = Math.max(28, (slotArea - SLOT_GAP * 4) / 5);
+        int buttonY = y + h - 23;
+        int controlsY = y + 35;
+        ThresholdLayout thresholds = thresholdLayout(x + margin, controlsY,
+            Math.max(0, w - margin * 2), font());
+        int rowsTop = controlsY + thresholds.height() + 6;
+        int rowsBottom = buttonY - 16;
         return new Layout(
-            x, y, w, h, margin, y + 7, y + 24, y + 37, y + 60,
-            x + margin, x + margin + buttonW + 6, buttonY, buttonW, buttonH,
-            slotStartX, slotW
+            x, y, w, h, margin, y + 6, y + 22, controlsY, rowsTop, rowsBottom,
+            x + margin, x + margin + buttonW + 6, buttonY, buttonW, buttonH
         );
     }
 
@@ -411,64 +420,55 @@ public final class TroopCompositionPanel {
         return Minecraft.getInstance().font;
     }
 
-    private static ThresholdLayout thresholdLayout(Layout layout, Font font) {
+    private static ThresholdLayout thresholdLayout(
+        int startX, int startY, int avail, Font font
+    ) {
         int[] labelW = new int[3];
-        int labelTotal = 0;
-        for (int i = 0; i < 3; i++) {
-            labelW[i] = font.width(Component.translatable(THRESHOLD_LABEL_KEYS[i]).getString());
-            labelTotal += labelW[i];
-        }
-        int checkLabelW = font.width(
-            Component.translatable("coloniestrivia.troop.hire_trainees").getString());
-        int boxW = 38;
-        int innerGap = 3;
-        int groupGap = 6;
-        int beforeCheck = 8;
-        int checkGap = 3;
-        int avail = layout.w() - layout.margin() * 2;
-        int fixed = 3 * (boxW + innerGap) + 2 * groupGap + beforeCheck
-            + CHECKBOX_SIZE + checkGap;
-        if (fixed + labelTotal + checkLabelW > avail) {
-            groupGap = 4;
-            beforeCheck = 6;
-            fixed = 3 * (boxW + innerGap) + 2 * groupGap + beforeCheck
-                + CHECKBOX_SIZE + checkGap;
-        }
-        if (fixed + labelTotal + checkLabelW > avail) {
-            int overflow = fixed + labelTotal + checkLabelW - avail;
-            boxW = Math.max(22, boxW - (overflow + 2) / 3);
-            fixed = 3 * (boxW + innerGap) + 2 * groupGap + beforeCheck
-                + CHECKBOX_SIZE + checkGap;
-        }
-        if (fixed + labelTotal + checkLabelW > avail) {
-            int budget = Math.max(0, avail - fixed);
-            int naturalTotal = labelTotal + checkLabelW;
-            if (naturalTotal > 0) {
-                for (int i = 0; i < 3; i++) {
-                    labelW[i] = Math.max(0, (int) ((long) labelW[i] * budget / naturalTotal));
-                }
-                checkLabelW = Math.max(0, (int) ((long) checkLabelW * budget / naturalTotal));
-            }
-        }
+        int[] labelY = new int[3];
         int[] labelX = new int[3];
         int[] boxX = new int[3];
-        int cursor = layout.x() + layout.margin();
+        int[] boxY = new int[3];
+        int innerGap = 3;
+        int itemGap = 6;
+        int lineGap = 3;
+        int boxW = Math.min(38, Math.max(18, avail - innerGap));
+        int cursor = startX;
+        int lineY = startY;
+        boolean lineEmpty = true;
         for (int i = 0; i < 3; i++) {
-            labelX[i] = cursor;
-            cursor += labelW[i] + innerGap;
-            boxX[i] = cursor;
-            cursor += boxW;
-            if (i < 2) {
-                cursor += groupGap;
+            String label = Component.translatable(THRESHOLD_LABEL_KEYS[i]).getString();
+            int natural = font.width(label);
+            labelW[i] = Math.min(natural, Math.max(0, avail - innerGap - boxW));
+            int itemWidth = labelW[i] + innerGap + boxW;
+            if (!lineEmpty && cursor + itemWidth > startX + avail) {
+                cursor = startX;
+                lineY += THRESHOLD_HEIGHT + lineGap;
+                lineEmpty = true;
             }
+            labelX[i] = cursor;
+            labelY[i] = lineY;
+            boxX[i] = cursor + labelW[i] + innerGap;
+            boxY[i] = lineY;
+            cursor = boxX[i] + boxW + itemGap;
+            lineEmpty = false;
         }
-        cursor += beforeCheck;
+        String checkText = Component.translatable("coloniestrivia.troop.hire_trainees").getString();
+        int checkLabelW = Math.min(font.width(checkText),
+            Math.max(0, avail - CHECKBOX_SIZE - innerGap));
+        int checkboxWidth = CHECKBOX_SIZE + innerGap + checkLabelW;
+        if (!lineEmpty && cursor + checkboxWidth > startX + avail) {
+            cursor = startX;
+            lineY += THRESHOLD_HEIGHT + lineGap;
+        }
         int checkX = cursor;
-        int checkLabelX = checkX + CHECKBOX_SIZE + checkGap;
-        checkLabelW = Math.max(0, Math.min(checkLabelW,
-            layout.x() + layout.w() - layout.margin() - checkLabelX));
-        return new ThresholdLayout(layout.controlsY(), boxW, labelX, labelW, boxX,
-            checkX, checkLabelX, checkLabelW);
+        int checkLabelX = checkX + CHECKBOX_SIZE + innerGap;
+        return new ThresholdLayout(lineY + THRESHOLD_HEIGHT - startY, boxW,
+            labelX, labelY, labelW, boxX, boxY, checkX, lineY, checkLabelX, checkLabelW);
+    }
+
+    private static ThresholdLayout thresholdLayout(Layout layout, Font font) {
+        return thresholdLayout(layout.x() + layout.margin(), layout.controlsY(),
+            Math.max(0, layout.w() - layout.margin() * 2), font);
     }
 
     private static void drawPanel(GuiGraphics graphics, Layout layout) {
@@ -488,12 +488,72 @@ public final class TroopCompositionPanel {
         return mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
     }
 
-    private static int slotX(Layout layout, int slot) {
-        return layout.slotStartX() + slot * (layout.slotW() + SLOT_GAP);
+    private static int contentHeight() {
+        int total = 0;
+        for (TypeRow row : typeRows) {
+            total += GROUP_HEADER_HEIGHT + row.maxSlots() * ROW_HEIGHT;
+        }
+        return total;
     }
 
-    private static int rowY(Layout layout, int row) {
-        return layout.rowsTop() + row * ROW_HEIGHT;
+    private static int listHeight(Layout layout) {
+        return Math.max(0, layout.rowsBottom() - layout.rowsTop());
+    }
+
+    private static int maxScroll(Layout layout) {
+        return Math.max(0, contentHeight() - listHeight(layout));
+    }
+
+    private static void clampScroll(Layout layout) {
+        scroll = Math.max(0, Math.min(scroll, maxScroll(layout)));
+    }
+
+    private static int groupTop(Layout layout, int index) {
+        int top = layout.rowsTop() - scroll;
+        for (int i = 0; i < index && i < typeRows.size(); i++) {
+            top += GROUP_HEADER_HEIGHT + typeRows.get(i).maxSlots() * ROW_HEIGHT;
+        }
+        return top;
+    }
+
+    private static boolean scrollable(Layout layout) {
+        return maxScroll(layout) > 0;
+    }
+
+    private static int scrollbarSpace(Layout layout) {
+        return scrollable(layout) ? SCROLLBAR_GAP + SCROLLBAR_WIDTH : 0;
+    }
+
+    private static int slotLeft(Layout layout) {
+        return layout.x() + layout.margin();
+    }
+
+    private static int slotWidth(Layout layout) {
+        return Math.max(1, layout.w() - layout.margin() * 2 - scrollbarSpace(layout));
+    }
+
+    private static int scrollbarTrackX(Layout layout) {
+        return layout.x() + layout.w() - layout.margin() - SCROLLBAR_WIDTH;
+    }
+
+    private static int scrollThumbHeight(Layout layout) {
+        int view = listHeight(layout);
+        int total = Math.max(1, contentHeight());
+        return Math.max(12, Math.min(view, view * view / total));
+    }
+
+    private static void scrollFromMouse(Layout layout, double mouseY) {
+        int max = maxScroll(layout);
+        if (max <= 0) {
+            scroll = 0;
+            return;
+        }
+        int view = listHeight(layout);
+        int thumb = scrollThumbHeight(layout);
+        int travel = Math.max(1, view - thumb);
+        double fraction = (mouseY - layout.rowsTop() - thumb / 2.0D) / travel;
+        fraction = Math.max(0.0D, Math.min(1.0D, fraction));
+        scroll = (int) Math.round(fraction * max);
     }
 
     private static String jobLabel(String job) {
@@ -522,10 +582,15 @@ public final class TroopCompositionPanel {
         Font font = font();
         Layout layout = layout(screen);
         drawPanel(graphics, layout);
-        graphics.drawCenteredString(font, Component.translatable("coloniestrivia.troop.title"),
+        String title = font.plainSubstrByWidth(
+            Component.translatable("coloniestrivia.troop.title").getString(),
+            Math.max(0, layout.w() - layout.margin() * 2));
+        graphics.drawCenteredString(font, Component.literal(title),
             layout.x() + layout.w() / 2, layout.titleY(), TEXT);
-        graphics.drawString(font,
+        String thresholdTitle = font.plainSubstrByWidth(
             Component.translatable("coloniestrivia.troop.threshold.title").getString(),
+            Math.max(0, layout.w() - layout.margin() * 2));
+        graphics.drawString(font, thresholdTitle,
             layout.x() + layout.margin(), layout.thresholdTitleY(), HINT, false);
 
         ThresholdLayout th = thresholdLayout(layout, font);
@@ -535,17 +600,18 @@ public final class TroopCompositionPanel {
                 String label = font.plainSubstrByWidth(
                     Component.translatable(THRESHOLD_LABEL_KEYS[i]).getString(),
                     th.labelW()[i]);
-                graphics.drawString(font, label, th.labelX()[i], th.boxY() + 3, TEXT, false);
+                graphics.drawString(font, label, th.labelX()[i], th.labelY()[i] + 3,
+                    TEXT, false);
             }
             EditBox box = boxes[i];
             box.setX(th.boxX()[i]);
-            box.setY(th.boxY());
+            box.setY(th.boxY()[i]);
             box.setWidth(th.boxW());
             box.setHeight(THRESHOLD_HEIGHT);
             box.setFocused(box == editingBox);
             box.render(graphics, mouseX, mouseY, partialTick);
         }
-        int checkTop = th.boxY() + 1;
+        int checkTop = th.checkY() + 1;
         graphics.fill(th.checkX(), checkTop, th.checkX() + CHECKBOX_SIZE,
             checkTop + CHECKBOX_SIZE, ROW);
         drawBorder(graphics, th.checkX(), checkTop, CHECKBOX_SIZE, CHECKBOX_SIZE, BORDER);
@@ -556,11 +622,12 @@ public final class TroopCompositionPanel {
             String checkText = font.plainSubstrByWidth(
                 Component.translatable("coloniestrivia.troop.hire_trainees").getString(),
                 th.checkLabelW());
-            graphics.drawString(font, checkText, th.checkLabelX(), th.boxY() + 3, TEXT, false);
+            graphics.drawString(font, checkText, th.checkLabelX(), th.checkY() + 3,
+                TEXT, false);
         }
         if (dropdownRow < 0) {
             for (int i = 0; i < 3; i++) {
-                if (inRect(mouseX, mouseY, th.boxX()[i], th.boxY(), th.boxW(),
+                if (inRect(mouseX, mouseY, th.boxX()[i], th.boxY()[i], th.boxW(),
                     THRESHOLD_HEIGHT)) {
                     screen.setTooltipForNextRenderPass(
                         Component.translatable(THRESHOLD_TOOLTIP_KEYS[i]));
@@ -572,7 +639,7 @@ public final class TroopCompositionPanel {
         if (!error.isEmpty()) {
             graphics.drawString(font,
                 font.plainSubstrByWidth(error, layout.w() - layout.margin() * 2),
-                layout.x() + layout.margin(), layout.y() + layout.h() - 42, ERROR, false);
+                layout.x() + layout.margin(), layout.rowsBottom() + 4, ERROR, false);
         }
 
         if (loading) {
@@ -584,31 +651,51 @@ public final class TroopCompositionPanel {
                 Component.translatable("coloniestrivia.troop.empty"),
                 layout.x() + layout.w() / 2, layout.rowsTop() + 20, HINT);
         } else {
+            clampScroll(layout);
+            int slotX = slotLeft(layout);
+            int slotW = slotWidth(layout);
+            boolean clip = layout.w() > 2 && layout.rowsBottom() > layout.rowsTop();
+            if (clip) {
+                graphics.enableScissor(layout.x() + 1, layout.rowsTop(),
+                    layout.x() + layout.w() - 1, layout.rowsBottom());
+            }
             for (int i = 0; i < typeRows.size(); i++) {
                 TypeRow row = typeRows.get(i);
-                int rowTop = rowY(layout, i);
-                int iconX = layout.x() + layout.margin();
-                int iconY = rowTop + (ROW_HEIGHT - 16) / 2;
+                int groupTop = groupTop(layout, i);
+                int iconY = groupTop + (GROUP_HEADER_HEIGHT - 16) / 2;
                 if (!row.icon().isEmpty()) {
-                    graphics.renderItem(row.icon(), iconX, iconY);
+                    graphics.renderItem(row.icon(), slotX, iconY);
                 }
-                if (dropdownRow < 0 && inRect(mouseX, mouseY, iconX, rowTop,
-                    ICON_COLUMN, ROW_HEIGHT)) {
+                if (dropdownRow < 0 && inRect(mouseX, mouseY, slotX, iconY, 16, 16)
+                    && mouseY >= layout.rowsTop() && mouseY < layout.rowsBottom()) {
                     screen.setTooltipForNextRenderPass(row.name());
                 }
                 List<String> slots = currentSlots(row);
                 for (int slot = 0; slot < row.maxSlots(); slot++) {
-                    int bx = slotX(layout, slot);
-                    int by = rowTop + 3;
+                    int by = groupTop + GROUP_HEADER_HEIGHT + slot * ROW_HEIGHT + 3;
                     boolean dropdown = dropdownRow == i && dropdownSlot == slot;
-                    boolean hovered = inRect(mouseX, mouseY, bx, by, layout.slotW(), 16);
-                    graphics.fill(bx, by, bx + layout.slotW(), by + 16,
+                    boolean hovered = inRect(mouseX, mouseY, slotX, by, slotW, 16);
+                    graphics.fill(slotX, by, slotX + slotW, by + 16,
                         dropdown ? SELECTED : hovered ? HOVER : ROW);
-                    drawBorder(graphics, bx, by, layout.slotW(), 16, BORDER);
+                    drawBorder(graphics, slotX, by, slotW, 16, BORDER);
                     String value = font.plainSubstrByWidth(
-                        jobLabel(slots.get(slot)), layout.slotW() - 4);
-                    graphics.drawString(font, value, bx + 2, by + 4, TEXT, false);
+                        jobLabel(slots.get(slot)), Math.max(0, slotW - 4));
+                    graphics.drawString(font, value, slotX + 2, by + 4, TEXT, false);
                 }
+            }
+            if (clip) {
+                graphics.disableScissor();
+            }
+            if (scrollable(layout)) {
+                int trackX = scrollbarTrackX(layout);
+                graphics.fill(trackX, layout.rowsTop(), trackX + SCROLLBAR_WIDTH,
+                    layout.rowsBottom(), ROW);
+                int view = listHeight(layout);
+                int thumbH = scrollThumbHeight(layout);
+                int thumbY = layout.rowsTop() + (int) Math.round(
+                    (view - thumbH) * (scroll / (double) maxScroll(layout)));
+                graphics.fill(trackX, thumbY, trackX + SCROLLBAR_WIDTH,
+                    thumbY + thumbH, HINT);
             }
         }
 
@@ -660,8 +747,11 @@ public final class TroopCompositionPanel {
 
     private static int[] dropdownBounds(MapScreen screen, int rowIndex, int slot) {
         Layout layout = layout(screen);
-        int bx = slotX(layout, slot);
-        int by = rowY(layout, rowIndex) + 3 + 16;
+        clampScroll(layout);
+        int bx = slotLeft(layout);
+        int anchorY = groupTop(layout, rowIndex) + GROUP_HEADER_HEIGHT
+            + slot * ROW_HEIGHT + 3;
+        int by = anchorY + 16;
         Font font = font();
         int width = 80;
         for (String option : optionsFor(rowIndex)) {
@@ -672,7 +762,7 @@ public final class TroopCompositionPanel {
         int x = Math.max(4, Math.min(bx, screen.width - width - 4));
         int y = by;
         if (y + height > screen.height - 4) {
-            y = rowY(layout, rowIndex) + 3 - height;
+            y = anchorY - height;
         }
         return new int[]{x, y, width, height};
     }
@@ -708,6 +798,7 @@ public final class TroopCompositionPanel {
             return false;
         }
         Layout layout = layout(screen);
+        clampScroll(layout);
         if (button != 0) {
             return true;
         }
@@ -741,9 +832,9 @@ public final class TroopCompositionPanel {
             return true;
         }
         ThresholdLayout th = thresholdLayout(layout, font());
-        if (inRect(mouseX, mouseY, th.checkX(), th.boxY(), CHECKBOX_SIZE, THRESHOLD_HEIGHT)
+        if (inRect(mouseX, mouseY, th.checkX(), th.checkY(), CHECKBOX_SIZE, THRESHOLD_HEIGHT)
             || (th.checkLabelW() > 0 && inRect(mouseX, mouseY, th.checkLabelX(),
-                th.boxY(), th.checkLabelW(), THRESHOLD_HEIGHT))) {
+                th.checkY(), th.checkLabelW(), THRESHOLD_HEIGHT))) {
             editingBox = null;
             for (EditBox box : new EditBox[]{
                 knightThresholdBox, archerThresholdBox, druidThresholdBox}) {
@@ -754,7 +845,7 @@ public final class TroopCompositionPanel {
         }
         EditBox[] boxes = {knightThresholdBox, archerThresholdBox, druidThresholdBox};
         for (int i = 0; i < 3; i++) {
-            if (inRect(mouseX, mouseY, th.boxX()[i], th.boxY(), th.boxW(),
+            if (inRect(mouseX, mouseY, th.boxX()[i], th.boxY()[i], th.boxW(),
                 THRESHOLD_HEIGHT)) {
                 editingBox = boxes[i];
                 for (EditBox box : boxes) {
@@ -768,24 +859,61 @@ public final class TroopCompositionPanel {
         for (EditBox box : boxes) {
             box.setFocused(false);
         }
-        if (inRect(mouseX, mouseY, layout.x() + layout.margin(), layout.rowsTop(),
-            layout.w() - 2 * layout.margin(), Math.max(0,
-                layout.buttonY() - layout.rowsTop()))) {
+        if (scrollable(layout) && inRect(mouseX, mouseY,
+            scrollbarTrackX(layout) - 2, layout.rowsTop(),
+            SCROLLBAR_WIDTH + 4, listHeight(layout))) {
+            draggingScrollbar = true;
+            scrollFromMouse(layout, mouseY);
+            return true;
+        }
+        int listX = layout.x() + layout.margin();
+        int listW = layout.w() - layout.margin() * 2;
+        if (listW > 0 && mouseX >= listX && mouseX < listX + listW
+            && mouseY >= layout.rowsTop() && mouseY < layout.rowsBottom()) {
+            int slotX = slotLeft(layout);
+            int slotW = slotWidth(layout);
             for (int i = 0; i < typeRows.size(); i++) {
-                int rowTop = rowY(layout, i);
-                if (mouseY < rowTop || mouseY >= rowTop + ROW_HEIGHT) {
-                    continue;
-                }
                 TypeRow row = typeRows.get(i);
+                int groupTop = groupTop(layout, i);
                 for (int slot = 0; slot < row.maxSlots(); slot++) {
-                    int bx = slotX(layout, slot);
-                    if (inRect(mouseX, mouseY, bx, rowTop + 3, layout.slotW(), 16)) {
+                    int by = groupTop + GROUP_HEADER_HEIGHT + slot * ROW_HEIGHT + 3;
+                    if (inRect(mouseX, mouseY, slotX, by, slotW, 16)) {
                         dropdownRow = i;
                         dropdownSlot = slot;
                         return true;
                     }
                 }
             }
+        }
+        return true;
+    }
+
+    /** Dragging the composition scrollbar; all drags are consumed while the page is open. */
+    public static boolean mouseDragged(
+        MapScreen screen, double mouseX, double mouseY, int button
+    ) {
+        if (!open) {
+            return false;
+        }
+        if (draggingScrollbar && button == 0) {
+            Layout layout = layout(screen);
+            clampScroll(layout);
+            scrollFromMouse(layout, mouseY);
+        }
+        return true;
+    }
+
+    public static boolean mouseReleased(
+        MapScreen screen, double mouseX, double mouseY, int button
+    ) {
+        if (!open) {
+            return false;
+        }
+        if (draggingScrollbar && button == 0) {
+            Layout layout = layout(screen);
+            clampScroll(layout);
+            scrollFromMouse(layout, mouseY);
+            draggingScrollbar = false;
         }
         return true;
     }
@@ -847,7 +975,22 @@ public final class TroopCompositionPanel {
     public static boolean mouseScrolled(
         MapScreen screen, double mouseX, double mouseY, double scrollY
     ) {
-        return open;
+        if (!open) {
+            return false;
+        }
+        Layout layout = layout(screen);
+        clampScroll(layout);
+        if (!loading && scrollY != 0.0D && inRect(mouseX, mouseY,
+            layout.x(), layout.rowsTop(), layout.w(), listHeight(layout))) {
+            int max = maxScroll(layout);
+            if (max > 0) {
+                scroll = Math.max(0, Math.min(max,
+                    scroll + (scrollY > 0.0D ? -SCROLL_STEP : SCROLL_STEP)));
+                dropdownRow = -1;
+                dropdownSlot = -1;
+            }
+        }
+        return true;
     }
 
     public static boolean handleKeyPressed(int key, int scanCode, int modifiers) {

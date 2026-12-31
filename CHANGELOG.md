@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.9.2 — 2027-01-01
+
+### 中文
+
+- 兵种配比中间菜单的宽度现在填满征召模式左右菜单之间的剩余空间：左缘紧接左侧菜单，右缘始终停在右侧菜单左侧（各留 6 像素间隔）；右侧菜单变宽时中间菜单自动变窄，不再与右侧菜单重合。
+- 建筑类型分组继续用建筑图标表示；每个类型的岗位下拉框改为纵向排列，每个下拉框占满中间菜单内容区宽度（仅扣除滚动条）。列表内容超过可用高度时显示滚动条，可用鼠标滚轮或拖动滚动条滚动。
+- 中间菜单过窄时，阈值区和“雇佣学徒”会自动换行以保持完整标签和顺序；宽度足够时仍保持“近战组 [输入框] 远程组 [输入框] 德鲁伊 [输入框] [复选框] 雇佣学徒”的单行格式。
+- 统一同屏菜单的最大高度为规划器右侧建筑菜单的最大高度（包含顶部按钮栏、内边距和整行取整）：适用于右侧建筑菜单、左侧建筑/编队菜单、后勤三栏、兵种配比中栏及库存日报面板；小型弹窗（建筑选择、编队管理等）不在调整范围。
+- 版本提升到 0.9.2。
+
+### English
+
+- The Troop Composition middle menu now fills the remaining horizontal space between Recruit's left and right menus: its left edge follows the left menu and its right edge always stops before the right menu (6 px gaps). When the right menu grows wider, the middle menu narrows automatically instead of overlapping it.
+- Building-type groups keep their building icon. Each type's job dropdowns are now stacked vertically, with every dropdown filling the middle menu's content width (except for the scrollbar). When the groups exceed the available height, a scrollbar appears and the list can be scrolled by wheel or by dragging the scrollbar.
+- When the middle menu is very narrow, the thresholds row and the Hire trainees option wrap automatically so their labels and order stay intact; at wider sizes they keep the specified single-line format.
+- The maximum height of same-screen menus is now unified to the planner's right-hand building menu maximum (including its top button bar, padding and whole-row rounding). This applies to the right building menu, the left building/formation menus, all three Logistics columns, the Troop Composition middle menu and the stock report panel. Small popups (hut picker, formation dialogs, etc.) are unchanged.
+- Version bumped to 0.9.2.
+
 ## 0.9.1 — 2026-12-31
 
 ### 中文

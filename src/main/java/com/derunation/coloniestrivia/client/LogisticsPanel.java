@@ -627,7 +627,7 @@ public final class LogisticsPanel {
 
     private static Layout layout(MapScreen screen) {
         int y = PANEL_Y;
-        int height = Math.max(120, screen.height - 16 - y);
+        int height = Math.max(120, BuildPlanner.sidePanelMaxHeight(screen));
         int total = Math.max(200, screen.width - MARGIN * 2 - GAP * 2);
         int side = Math.max(100, Math.min(280, total / 5));
         if (total - side * 2 < 260) {
@@ -638,12 +638,6 @@ public final class LogisticsPanel {
         int centerX = leftX + side + GAP;
         int rightX = centerX + center + GAP;
         return new Layout(leftX, centerX, rightX, y, height, side, center, side, GAP);
-    }
-
-    /** Center column bounds, shared with the Recruit troop-composition middle menu. */
-    public static int[] centerPanelBounds(MapScreen screen) {
-        Layout layout = layout(screen);
-        return new int[]{layout.centerX, layout.y, layout.centerW, layout.height};
     }
 
     private static CenterMetrics centerMetrics(Layout layout) {

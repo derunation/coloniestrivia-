@@ -130,7 +130,7 @@ public final class StockView {
     }
 
     private static int panelHeight(MapScreen screen) {
-        return Math.max(96, screen.height - PANEL_Y - PANEL_BOTTOM_MARGIN);
+        return Math.max(96, BuildPlanner.sidePanelMaxHeight(screen));
     }
 
     private static int rowsTop() {

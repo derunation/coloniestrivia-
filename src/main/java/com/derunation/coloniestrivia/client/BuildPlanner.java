@@ -1808,8 +1808,9 @@ public final class BuildPlanner {
                 width = Math.max(width, Math.min(220, font.width(row.groupTitle()) + PADDING * 2 + 10));
             }
         }
-        int available = screen.height - PANEL_TOP - 16 - PADDING * 2 - BUILDER_TITLE_HEIGHT;
-        int maxRows = Math.max(1, available / BUILDER_ROW_HEIGHT);
+        int maxRows = Math.max(1,
+            (sidePanelMaxHeight(screen) - PADDING * 2 - BUILDER_TITLE_HEIGHT)
+                / BUILDER_ROW_HEIGHT);
         int totalRows = builders.isEmpty() ? 1 : menuRows.size();
         boolean scrollable = totalRows > maxRows;
         int visibleRows = Math.max(1, Math.min(maxRows, totalRows));
@@ -2302,7 +2303,7 @@ public final class BuildPlanner {
             contentHeight += row.height();
         }
         int maxContentHeight = Math.max(20,
-            screen.height - PANEL_TOP - 16 - PADDING * 2 - BUILDER_TITLE_HEIGHT);
+            sidePanelMaxHeight(screen) - PADDING * 2 - BUILDER_TITLE_HEIGHT);
         boolean scrollable = contentHeight > maxContentHeight;
         int scrollbarSpace = scrollable ? SCROLLBAR_GAP + SCROLLBAR_WIDTH + 2 : 0;
         width += scrollbarSpace;
@@ -3444,6 +3445,22 @@ public final class BuildPlanner {
         return new int[]{leftEdge, right.x};
     }
 
+    /** Top y shared by every side panel in the planner modes. */
+    public static int sidePanelTop() {
+        return PANEL_TOP;
+    }
+
+    /**
+     * Maximum height shared by every same-screen side panel. It is the right-hand building menu's
+     * vertical budget: top task bar, panel padding and whole rows beneath the upper screen margin.
+     */
+    public static int sidePanelMaxHeight(MapScreen screen) {
+        int topHeight = TOP_BUTTON_HEIGHT + TOP_BUTTON_GAP;
+        int available = screen.height - PANEL_TOP - 16 - PADDING * 2 - topHeight;
+        int maxRows = Math.max(1, available / ROW_HEIGHT);
+        return PADDING * 2 + topHeight + maxRows * ROW_HEIGHT;
+    }
+
     private static boolean inside(MenuLayout layout, double mouseX, double mouseY) {
         return mouseX >= layout.x && mouseX < layout.x + layout.width
             && mouseY >= layout.y && mouseY < layout.y + layout.height;
@@ -4075,6 +4092,9 @@ public final class BuildPlanner {
         if (!isActive() || owner != screen) {
             return false;
         }
+        if (mode == Mode.RECRUIT && TroopCompositionPanel.isOpen()) {
+            return TroopCompositionPanel.mouseDragged(screen, mouseX, mouseY, button);
+        }
         if (formationDialogOpen()) {
             return true;
         }
@@ -4123,6 +4143,9 @@ public final class BuildPlanner {
     public static boolean mouseReleased(MapScreen screen, double mouseX, double mouseY, int button) {
         if (!isActive() || owner != screen) {
             return false;
+        }
+        if (mode == Mode.RECRUIT && TroopCompositionPanel.isOpen()) {
+            return TroopCompositionPanel.mouseReleased(screen, mouseX, mouseY, button);
         }
         if (formationDialogOpen()) {
             return true;
