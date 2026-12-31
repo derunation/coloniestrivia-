@@ -859,7 +859,7 @@ public final class BuildPlanner {
                 && (recruitFillOnly
                     ? (isHiringOpen(building)
                         || (isTrainingBuilding(building) && building.getBuildingLevel() > 0))
-                    : !isTrainingBuilding(building) && isGuardStaffed(building));
+                    : isGuardBuilding(building) && !isTrainingBuilding(building));
             case HOUSING -> marker.kind() == MapIcon.Kind.HUT && building instanceof LivingBuildingView;
             case LOGISTICS -> false;
             case UPGRADE -> switch (marker.kind()) {
@@ -922,6 +922,18 @@ public final class BuildPlanner {
 
     private static boolean isStable(IBuildingView building) {
         return building != null && building.getBuildingType() == ModBuildings.stable.get();
+    }
+
+    /** Buildings which permanently employ guard jobs (their staffing is irrelevant here). */
+    private static boolean isGuardBuilding(IBuildingView building) {
+        if (building == null || building.getBuildingType() == null) {
+            return false;
+        }
+        var type = building.getBuildingType();
+        return type == ModBuildings.barracksTower.get()
+            || type == ModBuildings.guardTower.get()
+            || type == ModBuildings.gateHouse.get()
+            || type == ModBuildings.stable.get();
     }
 
     private static boolean isMilitaryBuilding(IBuildingView building) {
@@ -1824,7 +1836,9 @@ public final class BuildPlanner {
             return new BuilderLayout(4, PANEL_TOP, width, collapsedHeight, rowsTop, 0,
                 false, trackX, 0);
         }
-        int height = PADDING * 2 + BUILDER_TITLE_HEIGHT + visibleRows * BUILDER_ROW_HEIGHT;
+        int height = scrollable
+            ? sidePanelMaxHeight(screen)
+            : PADDING * 2 + BUILDER_TITLE_HEIGHT + visibleRows * BUILDER_ROW_HEIGHT;
         int trackHeight = visibleRows * BUILDER_ROW_HEIGHT;
         return new BuilderLayout(4, PANEL_TOP, width, height, rowsTop, visibleRows,
             scrollable, trackX, trackHeight);

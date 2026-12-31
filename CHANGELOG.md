@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.9.3 — 2027-01-01
+
+### 中文
+
+- 修正征召模式“整编”过滤：现在显示所有设有卫兵岗位的建筑（兵营塔、哨塔、门房、马厩），无论当前是否有人上岗、是否满员；仍排除靶场、战斗学院和兵营等训练或非卫兵岗位建筑。“补缺”规则不变。
+- 修正各模式同屏菜单的高度：左侧“可用公民”等列表的 18 像素行高按整行取整后，最大高度比共享上限少最多 17 像素。列表需要滚动时，面板高度现在直接采用共享最大高度，与中间和右侧面板一致；内容不足时仍按内容高度显示。
+- 版本提升到 0.9.3。
+
+### English
+
+- Fixed the Recruit "Reorganize" filter: it now shows every building with guard job slots (Barracks Tower, Guard Tower, Gatehouse and Stable), regardless of current staffing or whether the building is full. Archery, Combat Academy and Barracks (training or non-guard-slot buildings) remain excluded. "Fill" is unchanged.
+- Fixed same-screen menu heights: the left "available citizens" and similar lists use 18 px rows, so rounding to whole rows could leave their maximum height up to 17 px below the shared limit. When the list needs to scroll, the panel height now uses the shared maximum directly, matching the middle and right panels. Shorter content still uses its natural height.
+- Version bumped to 0.9.3.
+
 ## 0.9.2 — 2027-01-01
 
 ### 中文
