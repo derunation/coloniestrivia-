@@ -28,6 +28,7 @@
     "GuardCommandMixin",
     "GuardFightLogisticsMixin",
     "GuardBusySearchEliteScoutMixin",
+    "GuardCompositionHiringMixin",
     "GuardGearListsAccessor",
     "GuardPatrolAccessor",
     "GuardSleepInvoker",

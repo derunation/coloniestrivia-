@@ -8,6 +8,7 @@ import com.derunation.coloniestrivia.employment.TrainingStudentHiring;
 import com.derunation.coloniestrivia.formation.FormationService;
 import com.derunation.coloniestrivia.formation.FormationCombatAid;
 import com.derunation.coloniestrivia.guard.GuardCommandService;
+import com.derunation.coloniestrivia.guard.TroopCompositionService;
 import com.derunation.coloniestrivia.logistics.LogisticsService;
 import com.derunation.coloniestrivia.network.RemoteBuildingRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteBuildingResponseMessage;
@@ -25,6 +26,8 @@ import com.derunation.coloniestrivia.network.RemoteGuardDefenseLineMessage;
 import com.derunation.coloniestrivia.network.RemoteGuardFollowMessage;
 import com.derunation.coloniestrivia.network.RemoteLogisticsRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteLogisticsStateMessage;
+import com.derunation.coloniestrivia.network.RemoteTroopCompositionRequestMessage;
+import com.derunation.coloniestrivia.network.RemoteTroopCompositionStateMessage;
 import com.derunation.coloniestrivia.network.RemoteDeployStateRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteDeployStateResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteRepairStatusRequestMessage;
@@ -67,12 +70,15 @@ public final class ColoniesTrivia {
             FormationService.reset();
             StockScanService.clearAll();
             LogisticsService.clear();
+            TroopCompositionService.clear();
             CavalryChargeGoal.clearAll();
         });
         NeoForge.EVENT_BUS.addListener(CavalryChargeCombat::onIncomingDamage);
         NeoForge.EVENT_BUS.addListener(CavalryChargeCombat::onDamagePost);
-        NeoForge.EVENT_BUS.addListener(ServerStartedEvent.class, event ->
-            LogisticsService.load(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(ServerStartedEvent.class, event -> {
+            LogisticsService.load(event.getServer());
+            TroopCompositionService.load(event.getServer());
+        });
         NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event ->
             StockScanService.tick(event.getServer()));
         NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event ->
@@ -80,7 +86,7 @@ public final class ColoniesTrivia {
         if (FMLEnvironment.dist.isClient()) {
             ClientBootstrap.init(container);
         }
-        LOGGER.info("Colonies Trivia 0.8.2 loaded: common server logic and client map UI are initialized by side.");
+        LOGGER.info("Colonies Trivia 0.9.0 loaded: common server logic and client map UI are initialized by side.");
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
@@ -112,5 +118,7 @@ public final class ColoniesTrivia {
         RemoteStockResponseMessage.TYPE.register(registrar);
         RemoteLogisticsRequestMessage.TYPE.register(registrar);
         RemoteLogisticsStateMessage.TYPE.register(registrar);
+        RemoteTroopCompositionRequestMessage.TYPE.register(registrar);
+        RemoteTroopCompositionStateMessage.TYPE.register(registrar);
     }
 }

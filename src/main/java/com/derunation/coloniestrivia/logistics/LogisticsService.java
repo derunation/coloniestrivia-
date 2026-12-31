@@ -718,7 +718,8 @@ public final class LogisticsService {
             if (Boolean.TRUE.equals(twoHanded(stack))) {
                 return false;
             }
-            return ModEquipmentTypes.sword.get().checkIsEquipment(stack);
+            return ModEquipmentTypes.sword.get().checkIsEquipment(stack)
+                || isSingleHandedTrident(stack);
         }
         if (LogisticsRules.JOB_HUSCARL.equals(job)) {
             if (!ItemStackUtils.doesItemServeAsWeapon(stack)) {
@@ -744,6 +745,19 @@ public final class LogisticsService {
             return CavalryEquipmentTypes.get().checkIsEquipment(stack);
         }
         return false;
+    }
+
+    /**
+     * Epic Fight's TRIDENT category uses TridentCapability, whose style is always ONE_HAND.
+     * Vanilla tridents and the Roman Antiquity pilum/fascina compatibility items therefore belong
+     * to the knight's single-hand weapon pool. Ordinary one-handed sword/pike checks are unchanged.
+     */
+    public static boolean isSingleHandedTrident(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return false;
+        }
+        return "TRIDENT".equalsIgnoreCase(epicFightWeaponCategory(stack))
+            && !Boolean.TRUE.equals(twoHanded(stack));
     }
 
     public static boolean isAllowedForSlot(String job, String slot, ItemStack stack) {

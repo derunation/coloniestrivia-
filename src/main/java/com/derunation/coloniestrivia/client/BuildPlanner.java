@@ -611,6 +611,9 @@ public final class BuildPlanner {
         if (!isActive() || owner != screen) {
             return false;
         }
+        if (mode == Mode.RECRUIT && TroopCompositionPanel.isOpen()) {
+            return true;
+        }
         if (mode == Mode.LOGISTICS) {
             return LogisticsPanel.isOver(screen, mouseX, mouseY);
         }
@@ -1232,6 +1235,7 @@ public final class BuildPlanner {
         if (mode == newMode || newMode == null || !isModeUnlocked(newMode)) {
             return;
         }
+        TroopCompositionPanel.close();
         mode = newMode;
         owner = screen;
         clearSelection();
@@ -1260,6 +1264,7 @@ public final class BuildPlanner {
     }
 
     private static void exit() {
+        TroopCompositionPanel.close();
         if (mode != null) {
             if (isDefenseSubmode(mode)) {
                 lastDefenseMode = mode;
@@ -2733,6 +2738,10 @@ public final class BuildPlanner {
         if (!isSandTableUnlocked()) {
             return false;
         }
+        if (isActive() && mode == Mode.RECRUIT
+            && TroopCompositionPanel.handleKeyPressed(key, scanCode, modifiers)) {
+            return true;
+        }
         if (isActive() && mode == Mode.LOGISTICS
             && LogisticsPanel.handleKeyPressed(key, scanCode, modifiers)) {
             return true;
@@ -2776,6 +2785,10 @@ public final class BuildPlanner {
     public static boolean handleCharTyped(char character, int modifiers) {
         if (!isSandTableUnlocked()) {
             return false;
+        }
+        if (isActive() && mode == Mode.RECRUIT
+            && TroopCompositionPanel.handleCharTyped(character, modifiers)) {
+            return true;
         }
         if (isActive() && mode == Mode.LOGISTICS
             && LogisticsPanel.handleCharTyped(character, modifiers)) {
@@ -3655,6 +3668,16 @@ public final class BuildPlanner {
             hoveredBuilderArrow = false;
             return;
         }
+        if (mode == Mode.RECRUIT && TroopCompositionPanel.isOpen()) {
+            hoveredMarker = null;
+            hoveredRow = -1;
+            hoveredDelete = false;
+            hoveredArrow = false;
+            hoveredVisibility = false;
+            hoveredBuilder = -1;
+            hoveredBuilderArrow = false;
+            return;
+        }
         hoveredBuilder = -1;
         hoveredBuilderArrow = false;
         hoveredFormationIndex = -1;
@@ -3778,6 +3801,10 @@ public final class BuildPlanner {
         if (!isActive()) {
             return false;
         }
+        if (mode == Mode.RECRUIT && TroopCompositionPanel.isOpen()) {
+            capturedPress = false;
+            return TroopCompositionPanel.mouseClicked(screen, mouseX, mouseY, button);
+        }
         if (hiringPopup != null) {
             if (button == 0) {
                 int index = hiringPopupOptionAt(screen, hiringPopup, mouseX, mouseY);
@@ -3880,7 +3907,11 @@ public final class BuildPlanner {
                 if (!topModes.isEmpty() && mouseY < layout.rowsTop) {
                     int topIndex = topButtonIndex(layout, topModes.size(), mouseX, mouseY);
                     if (topIndex >= 0) {
-                        applyBatchMode(topModes.get(topIndex));
+                        if (mode == Mode.RECRUIT && topModes.get(topIndex) == HiringMode.AUTO) {
+                            TroopCompositionPanel.open(currentEntries());
+                        } else {
+                            applyBatchMode(topModes.get(topIndex));
+                        }
                         return true;
                     }
                 }
@@ -4261,6 +4292,10 @@ public final class BuildPlanner {
             return false;
         }
         if (formationDialogOpen()) {
+            return true;
+        }
+        if (mode == Mode.RECRUIT && TroopCompositionPanel.mouseScrolled(
+            screen, mouseX, mouseY, scrollY)) {
             return true;
         }
         if (mode == Mode.LOGISTICS) {
@@ -6294,6 +6329,10 @@ public final class BuildPlanner {
                     screen.setTooltipForNextRenderPass(researchNotice);
                 }
                 renderFormationDialog(screen, graphics, mouseX, mouseY);
+                if (mode == Mode.RECRUIT && TroopCompositionPanel.isOpen()) {
+                    TroopCompositionPanel.render(
+                        screen, graphics, mouseX, mouseY, partialTick);
+                }
             }
         }
         graphics.flush();

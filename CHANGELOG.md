@@ -1,5 +1,61 @@
 # Changelog
 
+## 0.9.0 — 2026-12-31
+
+### 中文
+
+- 后勤：骑士的后勤主手规则现将 Epic Fight 武器类别为 `TRIDENT` 且非双手的物品纳入可选范围；覆盖原版三叉戟，以及 `lets_forge_bronze_and_iron` 的青铜/铁 Fascina、青铜/铁 Pilum。原有的剑类判定保持不变，其他职业规则不变，首领侍卫仍不接受这些三叉戟类武器。
+- 新增研究节点“兵种配比”：
+  - 副标题：`我要重新集结部队！`；效果：`设置殖民地的兵种构成`。
+  - 父节点：“征兵制”；研究等级 5；前置：5 级靶场；费用：16 个雕刻南瓜、16 个干草块。
+  - 请求中的 `carved_pumplin` 拼写已按真实物品 ID 修正为 `minecraft:carved_pumpkin`。
+  - 研究门控暂不启用：研究节点与效果已经存在，但当前不会阻止使用配比页面或自动补员。
+- 征召模式顶部的“自动”按钮不再直接批量设置雇佣模式，改为打开居中的兵种配比页面；其他模式与按钮行为不变。
+- 兵种配比页面：
+  - 只列出当前选中且拥有卫兵岗位的建筑，可来自多个殖民地：兵营塔、哨塔、门房和马厩；不列出靶场、战斗学院或兵营。
+  - 每栋建筑按最高等级的容量固定显示岗位数：兵营塔 5、哨塔 1、门房 2、马厩 5（仅骑兵，不含马厩管理员）。每个岗位可选该建筑允许的卫兵职业或“自动”。
+  - 当前等级容量不足时，只启用按顺序靠前的岗位；其余设置仍会保存，待升级后生效。
+  - 页面共用三个最低主属性阈值和一个“雇佣学徒”复选框，确认后应用到当前列出的全部建筑：
+    - 骑士组（骑士、首领侍卫、骑兵）最低适应力；
+    - 弓箭手组（弓箭手、神射手）最低敏捷；
+    - 德鲁伊组（德鲁伊）最低魔力。
+  - 在该页保存时，模组会把建筑卫兵模块的雇佣模式设为 AUTO，并按复选框同步 MineColonies 的 HIRE_TRAINEE。选择“自动”的岗位留给原生自动雇佣；具体岗位由模组补员。混合配置时具体岗位优先补齐并保留所需名额，剩余名额才可由原生招募填充。
+  - 具体岗位补员只填补空缺，不改动已在岗卫兵；满员时即使存在职业错配，也不会主动解雇或转岗。
+  - 候选规则：
+    - 无业成年公民和学生可进入任意具体卫兵岗位；
+    - 骑士学徒只能转入骑士组的骑士、首领侍卫、骑兵；弓箭手学徒只能转入弓箭手组的弓箭手、神射手；德鲁伊没有对应学徒；学徒不得跨组；
+    - 学徒仅在建筑实际启用 HIRE_TRAINEE 时纳入候选，学生和无业公民不受此限；
+    - 按目标岗位组的主属性等级从高到低选取达到阈值的候选。
+  - 规则按建筑、按殖民地保存在存档根目录的 `coloniestrivia-troop-composition.json`，服务器启动时加载；管理需要殖民地成员身份和 ACCESS_HUTS 权限。跨殖民地选择时按殖民地分别读取与保存。
+- 版本提升到 0.9.0。
+
+### English
+
+- Logistics: the knight's logistics main-hand rule now accepts items whose Epic Fight weapon category is `TRIDENT` and which are not two-handed. This covers the vanilla trident and the bronze/iron Fascina and bronze/iron Pilum from `lets_forge_bronze_and_iron`. The existing sword check is unchanged, other jobs' rules are unchanged, and the huscarl still does not accept these trident-category weapons.
+- Added the "Troop Composition" research node:
+  - Subtitle: `I want to regroup the troops!`; effect: `Set the colony's troop composition`.
+  - Parent: Conscription; research level 5; requirement: a level 5 Archery; cost: 16 carved pumpkins and 16 hay bales.
+  - The requested `carved_pumplin` spelling was corrected to the real item ID `minecraft:carved_pumpkin`.
+  - Research gating is disabled for now: the node and effect exist, but they do not yet block the composition page or automatic replenishment.
+- The AUTO button at the top of Recruit mode no longer applies a hiring mode directly in bulk. It opens the centered Troop Composition page; all other modes and buttons keep their existing behavior.
+- Troop Composition page:
+  - Lists only the currently selected buildings that have guard slots, across colonies if applicable: Barracks Towers, Guard Towers, Gatehouses and Stables. Archery buildings, Combat Academies and Barracks are not listed.
+  - Each building shows a fixed number of slots for its maximum-level capacity: Barracks Tower 5, Guard Tower 1, Gatehouse 2, Stable 5 (cavalry only, excluding the stablehand). Each slot can be set to an allowed guard job for that building or to Auto.
+  - When the current level provides fewer slots, only the leading slots are active; the remaining settings are saved and take effect after an upgrade.
+  - One shared set of three minimum primary-skill thresholds and one "Hire trainees" checkbox apply to every listed building on Confirm:
+    - Knight group (knight, huscarl, cavalry): minimum Adaptability;
+    - Archer group (archer, marksman): minimum Agility;
+    - Druid group (druid): minimum Mana.
+  - Saving the page sets the building guard modules' hiring mode to AUTO and synchronizes MineColonies' HIRE_TRAINEE with the checkbox. Auto slots are left to native automatic hiring; specific slots are maintained by this mod. With mixed settings, specific slots are filled first and their places are reserved before remaining places may be filled by native hiring.
+  - Specific-slot replenishment only fills vacancies and never changes an already employed guard. When the building is full, mismatched jobs are not dismissed or transferred.
+  - Candidate rules:
+    - Unemployed adult citizens and students are eligible for any specific guard job;
+    - A knight trainee may only move to the knight group's knight, huscarl or cavalry; an archer trainee may only move to the archer group's archer or marksman; there is no druid trainee; trainees may not cross groups;
+    - Trainees are eligible only while the building's actual HIRE_TRAINEE setting is enabled; students and unemployed citizens are not restricted by it;
+    - Candidates meeting the threshold are chosen by highest primary-skill level for the target slot's group.
+  - Rules are stored per building and per colony in `coloniestrivia-troop-composition.json` at the world root and loaded on server start. Managing them requires colony membership and ACCESS_HUTS. When selections span colonies, each colony is loaded and saved separately.
+- Version bumped to 0.9.0.
+
 ## 0.8.2 — 2026-12-31
 
 ### 中文

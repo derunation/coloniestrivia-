@@ -1,0 +1,31 @@
+{
+  "branch": "coloniestrivia:administration",
+  "parentResearch": "coloniestrivia:administration/conscription",
+  "name": "coloniestrivia.research.administration.troop_composition.name",
+  "subtitle": "coloniestrivia.research.administration.troop_composition.subtitle",
+  "researchLevel": 5,
+  "sortOrder": 22,
+  "costs": [
+    {
+      "item": "minecraft:carved_pumpkin",
+      "count": 16
+    },
+    {
+      "item": "minecraft:hay_block",
+      "count": 16
+    }
+  ],
+  "requirements": [
+    {
+      "type": "minecolonies:single-building",
+      "building": "minecolonies:archery",
+      "level": 5
+    }
+  ],
+  "effects": [
+    {
+      "id": "coloniestrivia:effects/troop_composition",
+      "level": 1
+    }
+  ]
+}

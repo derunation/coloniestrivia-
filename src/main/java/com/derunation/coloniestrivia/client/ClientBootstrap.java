@@ -9,6 +9,7 @@ import com.derunation.coloniestrivia.network.RemoteDeployStateResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteFarmFieldResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteFormationStateMessage;
 import com.derunation.coloniestrivia.network.RemoteLogisticsStateMessage;
+import com.derunation.coloniestrivia.network.RemoteTroopCompositionStateMessage;
 import com.derunation.coloniestrivia.network.RemotePlantationFieldResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteRepairStatusResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteSlotsResponseMessage;
@@ -66,6 +67,9 @@ public final class ClientBootstrap {
             StockView.handleResponse(message);
         } else if (raw instanceof RemoteLogisticsStateMessage message) {
             LogisticsPanel.handleState(message.colonyId(), message.error(), message.entries());
+        } else if (raw instanceof RemoteTroopCompositionStateMessage message) {
+            TroopCompositionPanel.handleState(
+                message.colonyId(), message.error(), message.entries());
         }
     }
 }
