@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.9.1 — 2026-12-31
+
+### 中文
+
+- 征召子模式：
+  - 右上角的“装饰：开/关”按钮在征召模式下替换为“模式：补缺/整编”按钮；其它模式下仍是装饰开关。
+  - 补缺：建筑图标过滤保持原来的规则，即有招募空缺的军事建筑以及已建成的训练建筑。
+  - 整编：显示所有实际雇佣了至少一名卫兵的建筑，包括已经满员而没有空缺的建筑；靶场、战斗学院等训练建筑不显示。进入征召模式时默认为补缺。
+  - 切换补缺/整编会关闭已打开的兵种配比页面，避免旧的选择范围继续生效。
+- 兵种配比页面：
+  - 改为与后勤子模式中间栏同宽同高，位于征召模式左右两侧菜单之间，不再使用覆盖全屏的居中弹窗。
+  - 阈值区域改为：第一行“主属性阈值”，第二行依次为“近战组 [输入框] 远程组 [输入框] 德鲁伊 [输入框] [复选框] 雇佣学徒”。
+  - 三个输入框的悬停提示分别为：选择骑士、首领侍卫、骑兵需要的最低适应力值；选择弓箭手、神射手需要的最低敏捷值；选择德鲁伊需要的最低魔力值。
+  - 下方列表取消“建筑”和“岗位1、岗位2……”表头，改为每种建筑类型一行，并以建筑图标代替建筑名称。
+  - 同一类型的所有选中建筑共用一行设置；在其中修改任意岗位会覆盖选择范围内该类型的所有建筑。若这些建筑原先的配置不同，页面显示该类型中第一栋有已保存规则的建筑的配置。
+- 版本提升到 0.9.1。
+
+### English
+
+- Recruit sub-mode:
+  - The top-right "Decor: On/Off" button is replaced by a "Mode: Fill/Reorganize" button in Recruit mode; other modes keep the decoration toggle.
+  - Fill keeps the existing map icon filter: military buildings with vacancies and completed training buildings.
+  - Reorganize shows every building that actually employs at least one guard, including full buildings without vacancies; training buildings such as Archery and the Combat Academy are hidden. Fill is the default when entering Recruit mode.
+  - Switching between Fill and Reorganize closes an open Troop Composition page so that the old selection scope is no longer used.
+- Troop Composition page:
+  - Now uses the Logistics sub-mode center column's width and height and sits between Recruit's left and right menus instead of being a full-screen centered dialog.
+  - The thresholds section now has "Primary skill thresholds" on the first line and "Melee [input] Ranged [input] Druid [input] [checkbox] Hire trainees" on the second.
+  - Hovering the three inputs shows the minimum primary skill needed to choose the corresponding jobs: Adaptability for Knight, Huscarl and Cavalry; Agility for Archer and Marksman; Mana for Druid.
+  - The "Building" and "Slot 1, Slot 2, ..." header is removed. Each building type now has one row identified by its building icon instead of its name.
+  - All selected buildings of the same type share one row; editing a slot applies to every selected building of that type. If their previous rules differed, the row shows the configuration of the first building of that type with saved rules.
+- Version bumped to 0.9.1.
+
 ## 0.9.0 — 2026-12-31
 
 ### 中文

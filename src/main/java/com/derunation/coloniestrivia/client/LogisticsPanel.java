@@ -640,6 +640,12 @@ public final class LogisticsPanel {
         return new Layout(leftX, centerX, rightX, y, height, side, center, side, GAP);
     }
 
+    /** Center column bounds, shared with the Recruit troop-composition middle menu. */
+    public static int[] centerPanelBounds(MapScreen screen) {
+        Layout layout = layout(screen);
+        return new int[]{layout.centerX, layout.y, layout.centerW, layout.height};
+    }
+
     private static CenterMetrics centerMetrics(Layout layout) {
         int x = layout.centerX;
         int y = layout.y;

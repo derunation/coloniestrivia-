@@ -21,6 +21,8 @@
   "coloniestrivia.map.citizens.off": "公民：关",
   "coloniestrivia.map.decorations.on": "装饰：开",
   "coloniestrivia.map.decorations.off": "装饰：关",
+  "coloniestrivia.recruit.mode.fill": "模式：补缺",
+  "coloniestrivia.recruit.mode.roster": "模式：整编",
   "coloniestrivia.picker.title": "选择小屋",
   "coloniestrivia.map.build": "建造",
   "coloniestrivia.map.plan": "规划",
@@ -281,13 +283,15 @@
   ,"coloniestrivia.research.administration.troop_composition.subtitle": "我要重新集结部队！"
   ,"coloniestrivia.research.effects.troop_composition.name": "设置殖民地的兵种构成"
   ,"coloniestrivia.troop.title": "兵种配比"
-  ,"coloniestrivia.troop.building": "建筑"
-  ,"coloniestrivia.troop.threshold.knight": "骑士组最低适应力"
-  ,"coloniestrivia.troop.threshold.archer": "弓箭手组最低敏捷"
-  ,"coloniestrivia.troop.threshold.druid": "德鲁伊组最低魔力"
-  ,"coloniestrivia.troop.hire_trainees": "雇佣学徒（对列出的所有建筑生效）"
+  ,"coloniestrivia.troop.threshold.title": "主属性阈值"
+  ,"coloniestrivia.troop.threshold.knight": "近战组"
+  ,"coloniestrivia.troop.threshold.archer": "远程组"
+  ,"coloniestrivia.troop.threshold.druid": "德鲁伊"
+  ,"coloniestrivia.troop.threshold.knight.tooltip": "选择骑士、首领侍卫、骑兵需要的最低适应力值"
+  ,"coloniestrivia.troop.threshold.archer.tooltip": "选择弓箭手、神射手需要的最低敏捷值"
+  ,"coloniestrivia.troop.threshold.druid.tooltip": "选择德鲁伊需要的最低魔力值"
+  ,"coloniestrivia.troop.hire_trainees": "雇佣学徒"
   ,"coloniestrivia.troop.auto": "自动"
-  ,"coloniestrivia.troop.slot": "岗位%s"
   ,"coloniestrivia.troop.confirm": "确认"
   ,"coloniestrivia.troop.cancel": "取消"
   ,"coloniestrivia.troop.empty": "当前没有选中的卫兵建筑"

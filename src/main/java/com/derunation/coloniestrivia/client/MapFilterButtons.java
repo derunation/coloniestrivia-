@@ -60,6 +60,10 @@ public final class MapFilterButtons {
                                 BuildPlanner.toggleDeploySelection();
                                 return;
                             }
+                            if (BuildPlanner.isRecruitMode()) {
+                                BuildPlanner.toggleRecruitDisplayMode();
+                                return;
+                            }
                             int layer = layerOf(current);
                             MapIconFilters.toggleDecorations(layer);
                             if (MapIconFilters.showDecorations(layer)) {
@@ -111,6 +115,11 @@ public final class MapFilterButtons {
 
     /** The Deploy selection label can be wider than the ordinary decoration button. */
     private static int decorationsWidth(MapScreen screen) {
+        if (BuildPlanner.isRecruitMode()) {
+            return Math.max(BUTTON_WIDTH,
+                Math.min(120, Minecraft.getInstance().font.width(
+                    BuildPlanner.recruitModeLabel()) + 8));
+        }
         if (!BuildPlanner.isDeployMode()) {
             return BUTTON_WIDTH;
         }
@@ -122,8 +131,10 @@ public final class MapFilterButtons {
         int layer = layerOf(screen);
         buttons.citizens.setMessage(citizensLabel(layer));
         buttons.huts.setMessage(BuildPlanner.isActive() ? iconModeLabel(layer) : hutsLabel(layer));
-        buttons.decorations.setMessage(BuildPlanner.isDeployMode()
-            ? BuildPlanner.deploySelectionLabel() : decorationsLabel(layer));
+        buttons.decorations.setMessage(BuildPlanner.isRecruitMode()
+            ? BuildPlanner.recruitModeLabel()
+            : BuildPlanner.isDeployMode()
+                ? BuildPlanner.deploySelectionLabel() : decorationsLabel(layer));
 
         // Diorama builds its top row right-to-left at width 64 with a 2 px gap:
         // settings = width - 64, waypoints = width - 130, maps = width - 196.

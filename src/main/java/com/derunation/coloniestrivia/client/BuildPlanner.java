@@ -207,6 +207,7 @@ public final class BuildPlanner {
     private static Mode lastPlanningMode = Mode.UPGRADE;
     private static Mode lastDefenseMode = Mode.DEPLOY;
     private static boolean deployGuardSelection;
+    private static boolean recruitFillOnly = true;
     private static MapScreen owner;
     private static final Map<MarkerKey, MapIcon> selected = new LinkedHashMap<>();
     private static MarkerKey focused;
@@ -769,6 +770,27 @@ public final class BuildPlanner {
         return isActive() && mode == Mode.DEPLOY;
     }
 
+    /** Label of the button which replaces the decoration toggle in Recruit mode. */
+    public static Component recruitModeLabel() {
+        return Component.translatable(recruitFillOnly
+            ? "coloniestrivia.recruit.mode.fill"
+            : "coloniestrivia.recruit.mode.roster");
+    }
+
+    /**
+     * Switches Recruit between the existing vacancy/training filter (Fill) and all guard buildings
+     * which actually employ at least one guard (Reorganize; full buildings are included). The
+     * composition page is scoped to the selection, so close it when that scope's filter changes.
+     */
+    public static void toggleRecruitDisplayMode() {
+        if (mode != Mode.RECRUIT) {
+            return;
+        }
+        recruitFillOnly = !recruitFillOnly;
+        TroopCompositionPanel.close();
+        clampScroll();
+    }
+
     public static boolean isDeployGuardCitizen(int colonyId, int citizenId) {
         if (mode != Mode.DEPLOY) {
             return true;
@@ -834,8 +856,10 @@ public final class BuildPlanner {
             case HIRE -> marker.kind() == MapIcon.Kind.HUT && isHiringOpen(building)
                 && (!isMilitaryBuilding(building) || isStable(building));
             case RECRUIT -> marker.kind() == MapIcon.Kind.HUT && isMilitaryBuilding(building)
-                && (isHiringOpen(building)
-                    || (isTrainingBuilding(building) && building.getBuildingLevel() > 0));
+                && (recruitFillOnly
+                    ? (isHiringOpen(building)
+                        || (isTrainingBuilding(building) && building.getBuildingLevel() > 0))
+                    : !isTrainingBuilding(building) && isGuardStaffed(building));
             case HOUSING -> marker.kind() == MapIcon.Kind.HUT && building instanceof LivingBuildingView;
             case LOGISTICS -> false;
             case UPGRADE -> switch (marker.kind()) {
@@ -1202,7 +1226,11 @@ public final class BuildPlanner {
     }
 
     private static void beginMode(MapScreen screen, Mode newMode) {
+        TroopCompositionPanel.close();
         mode = newMode;
+        if (newMode == Mode.RECRUIT) {
+            recruitFillOnly = true;
+        }
         owner = screen;
         clearSelection();
         draggingScrollbar = false;
@@ -1236,6 +1264,9 @@ public final class BuildPlanner {
             return;
         }
         TroopCompositionPanel.close();
+        if (newMode == Mode.RECRUIT) {
+            recruitFillOnly = true;
+        }
         mode = newMode;
         owner = screen;
         clearSelection();
@@ -3402,6 +3433,17 @@ public final class BuildPlanner {
         );
     }
 
+    /** Horizontal edges of the two Recruit side menus which flank the composition middle menu. */
+    public static int[] troopCompositionSideBounds(MapScreen screen) {
+        int leftEdge = 4;
+        if (leftMenuVisible()) {
+            BuilderLayout builders = builderLayout(screen, builderChoices());
+            leftEdge = Math.max(leftEdge, builders.x() + builders.width());
+        }
+        MenuLayout right = menuLayout(screen, currentEntries());
+        return new int[]{leftEdge, right.x};
+    }
+
     private static boolean inside(MenuLayout layout, double mouseX, double mouseY) {
         return mouseX >= layout.x && mouseX < layout.x + layout.width
             && mouseY >= layout.y && mouseY < layout.y + layout.height;
@@ -3799,6 +3841,10 @@ public final class BuildPlanner {
             }
         }
         if (!isActive()) {
+            return false;
+        }
+        if (mode == Mode.RECRUIT && MapFilterButtons.isOver(screen, mouseX, mouseY)) {
+            capturedPress = false;
             return false;
         }
         if (mode == Mode.RECRUIT && TroopCompositionPanel.isOpen()) {

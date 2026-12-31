@@ -21,6 +21,8 @@
   "coloniestrivia.map.citizens.off": "Citizens: Off",
   "coloniestrivia.map.decorations.on": "Decor: On",
   "coloniestrivia.map.decorations.off": "Decor: Off",
+  "coloniestrivia.recruit.mode.fill": "Mode: Fill",
+  "coloniestrivia.recruit.mode.roster": "Mode: Reorganize",
   "coloniestrivia.picker.title": "Choose a building",
   "coloniestrivia.map.build": "Build",
   "coloniestrivia.map.plan": "Plan",
@@ -281,13 +283,15 @@
   ,"coloniestrivia.research.administration.troop_composition.subtitle": "I want to regroup the troops!"
   ,"coloniestrivia.research.effects.troop_composition.name": "Set the colony's troop composition"
   ,"coloniestrivia.troop.title": "Troop Composition"
-  ,"coloniestrivia.troop.building": "Building"
-  ,"coloniestrivia.troop.threshold.knight": "Knight group min Adaptability"
-  ,"coloniestrivia.troop.threshold.archer": "Archer group min Agility"
-  ,"coloniestrivia.troop.threshold.druid": "Druid group min Mana"
-  ,"coloniestrivia.troop.hire_trainees": "Hire trainees (applies to all listed buildings)"
+  ,"coloniestrivia.troop.threshold.title": "Primary skill thresholds"
+  ,"coloniestrivia.troop.threshold.knight": "Melee"
+  ,"coloniestrivia.troop.threshold.archer": "Ranged"
+  ,"coloniestrivia.troop.threshold.druid": "Druid"
+  ,"coloniestrivia.troop.threshold.knight.tooltip": "Minimum Adaptability required for Knight, Huscarl and Cavalry"
+  ,"coloniestrivia.troop.threshold.archer.tooltip": "Minimum Agility required for Archer and Marksman"
+  ,"coloniestrivia.troop.threshold.druid.tooltip": "Minimum Mana required for Druid"
+  ,"coloniestrivia.troop.hire_trainees": "Hire trainees"
   ,"coloniestrivia.troop.auto": "Auto"
-  ,"coloniestrivia.troop.slot": "Slot %s"
   ,"coloniestrivia.troop.confirm": "Confirm"
   ,"coloniestrivia.troop.cancel": "Cancel"
   ,"coloniestrivia.troop.empty": "No selected guard buildings"
