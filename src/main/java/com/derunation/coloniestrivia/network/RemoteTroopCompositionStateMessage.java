@@ -11,7 +11,10 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
-/** Server sends the saved troop composition entries of a colony to the client page. */
+/**
+ * Server sends the saved troop composition entries of a colony. {@code overview} messages only
+ * refresh the client map cache; {@code preview} messages answer a conflict check.
+ */
 public final class RemoteTroopCompositionStateMessage extends AbstractClientPlayMessage {
     public static final PlayMessageType<RemoteTroopCompositionStateMessage> TYPE =
         PlayMessageType.forClient(
@@ -22,14 +25,21 @@ public final class RemoteTroopCompositionStateMessage extends AbstractClientPlay
 
     private final int colonyId;
     private final String error;
+    private final int conflictCount;
+    private final boolean preview;
+    private final boolean overview;
     private final List<Entry> entries;
 
     public RemoteTroopCompositionStateMessage(
-        int colonyId, String error, List<Entry> entries
+        int colonyId, String error, int conflictCount, boolean preview, boolean overview,
+        List<Entry> entries
     ) {
         super(TYPE);
         this.colonyId = colonyId;
         this.error = error == null ? "" : error;
+        this.conflictCount = Math.max(0, conflictCount);
+        this.preview = preview;
+        this.overview = overview;
         this.entries = entries == null ? List.of() : List.copyOf(entries);
     }
 
@@ -39,6 +49,9 @@ public final class RemoteTroopCompositionStateMessage extends AbstractClientPlay
         super(buf, type);
         this.colonyId = buf.readVarInt();
         this.error = buf.readUtf(256);
+        this.conflictCount = Math.max(0, buf.readVarInt());
+        this.preview = buf.readBoolean();
+        this.overview = buf.readBoolean();
         int count = Math.min(Math.max(0, buf.readVarInt()), MAX_ENTRIES);
         List<Entry> decoded = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
@@ -59,6 +72,9 @@ public final class RemoteTroopCompositionStateMessage extends AbstractClientPlay
     protected void toBytes(RegistryFriendlyByteBuf buf) {
         buf.writeVarInt(this.colonyId);
         buf.writeUtf(this.error, 256);
+        buf.writeVarInt(this.conflictCount);
+        buf.writeBoolean(this.preview);
+        buf.writeBoolean(this.overview);
         int count = Math.min(this.entries.size(), MAX_ENTRIES);
         buf.writeVarInt(count);
         for (int i = 0; i < count; i++) {
@@ -87,6 +103,18 @@ public final class RemoteTroopCompositionStateMessage extends AbstractClientPlay
 
     public String error() {
         return this.error;
+    }
+
+    public int conflictCount() {
+        return this.conflictCount;
+    }
+
+    public boolean preview() {
+        return this.preview;
+    }
+
+    public boolean overview() {
+        return this.overview;
     }
 
     public List<Entry> entries() {

@@ -227,6 +227,7 @@ public final class HutPicker {
             ItemStack icon = entry.icon();
             if (!icon.isEmpty()) {
                 graphics.renderItem(icon, contentX, rowY + 2);
+                TroopCompositionClient.renderMarker(graphics, entry.marker(), contentX, rowY + 2);
             }
             graphics.drawString(
                 font, entry.label(),

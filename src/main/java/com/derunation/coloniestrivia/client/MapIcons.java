@@ -290,6 +290,7 @@ public final class MapIcons {
         pose.translate(icon.x() - icon.half(), icon.y() - icon.half(), 0.0F);
         pose.scale(scale, scale, 1.0F);
         graphics.renderItem(stack, 0, 0);
+        TroopCompositionClient.renderMarker(graphics, icon.marker(), 0, 0);
         pose.popPose();
     }
 

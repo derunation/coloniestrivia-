@@ -40,6 +40,7 @@ import com.derunation.coloniestrivia.network.RemoteSlotsResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteStockRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteStockResponseMessage;
 import com.derunation.coloniestrivia.stock.StockScanService;
+import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 import net.neoforged.bus.api.IEventBus;
@@ -49,6 +50,7 @@ import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -78,6 +80,14 @@ public final class ColoniesTrivia {
         NeoForge.EVENT_BUS.addListener(ServerStartedEvent.class, event -> {
             LogisticsService.load(event.getServer());
             TroopCompositionService.load(event.getServer());
+            for (ServerPlayer player : event.getServer().getPlayerList().getPlayers()) {
+                TroopCompositionService.syncOverview(player);
+            }
+        });
+        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedInEvent.class, event -> {
+            if (event.getEntity() instanceof ServerPlayer player) {
+                TroopCompositionService.syncOverview(player);
+            }
         });
         NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event ->
             StockScanService.tick(event.getServer()));
@@ -86,7 +96,7 @@ public final class ColoniesTrivia {
         if (FMLEnvironment.dist.isClient()) {
             ClientBootstrap.init(container);
         }
-        LOGGER.info("Colonies Trivia 0.9.3 loaded: common server logic and client map UI are initialized by side.");
+        LOGGER.info("Colonies Trivia 0.9.4 loaded: common server logic and client map UI are initialized by side.");
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {

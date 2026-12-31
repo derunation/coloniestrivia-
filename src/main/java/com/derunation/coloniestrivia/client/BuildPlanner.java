@@ -4815,9 +4815,15 @@ public final class BuildPlanner {
             pupil.addCitizen(citizen);
             return;
         }
+        var troopPlan = mode == Mode.RECRUIT ? TroopCompositionClient.rule(target) : null;
+        Set<String> troopDeficits = troopPlan == null ? null
+            : TroopCompositionClient.deficitJobs(building, troopPlan);
         if (isStable(building)) {
             ResourceLocation preferredJob = mode == Mode.RECRUIT
                 ? ModJobs.CAVALRY_ID : ModJobs.STABLEMASTER_ID;
+            if (troopDeficits != null && !troopDeficits.contains(preferredJob.toString())) {
+                return;
+            }
             IAssignmentModuleView preferred = openAssignmentModule(building, preferredJob);
             if (preferred != null) {
                 preferred.addCitizen(citizen);
@@ -4833,6 +4839,10 @@ public final class BuildPlanner {
                 continue;
             }
             if (!includesJobInHiringMode(building, module.getJobEntry().getKey())) {
+                continue;
+            }
+            if (troopDeficits != null
+                && !troopDeficits.contains(module.getJobEntry().getKey().toString())) {
                 continue;
             }
             if (ModJobs.PUPIL_ID.equals(module.getJobEntry().getKey())) {
@@ -6502,6 +6512,7 @@ public final class BuildPlanner {
                 int contentX = x + PADDING;
                 if (!marker.icon().isEmpty()) {
                     graphics.renderItem(marker.icon(), contentX, rowY + 2);
+                    TroopCompositionClient.renderMarker(graphics, marker, contentX, rowY + 2);
                 }
                 int textX = contentX + ICON_SIZE + ICON_GAP;
                 int maxTextWidth = Math.max(8, arrowX(layout) - textX - 2);

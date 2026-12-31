@@ -54,6 +54,7 @@ public final class TroopCompositionPanel {
     private static final int SCROLLBAR_WIDTH = 4;
     private static final int SCROLLBAR_GAP = 2;
     private static final int SCROLL_STEP = ROW_HEIGHT;
+    private static final int POPUP_LEFT_INDENT = 20;
     private static final int THRESHOLD_HEIGHT = 14;
     private static final int CHECKBOX_SIZE = 12;
     private static final int PANEL_GAP = 6;
@@ -90,6 +91,12 @@ public final class TroopCompositionPanel {
     ) {
     }
 
+    private record DismissDialogLayout(
+        int x, int y, int w, int h, int buttonY, int buttonW, int buttonH,
+        int yesX, int noX
+    ) {
+    }
+
     private static boolean open;
     private static final Set<Integer> colonyIds = new LinkedHashSet<>();
     private static final Set<Integer> loadingColonies = new HashSet<>();
@@ -100,6 +107,11 @@ public final class TroopCompositionPanel {
     private static final Map<String, List<String>> draft = new HashMap<>();
     private static boolean loading;
     private static boolean saving;
+    private static boolean previewing;
+    private static boolean awaitingDismissalChoice;
+    private static int previewConflictCount;
+    private static final Set<Integer> previewColonies = new HashSet<>();
+    private static final Map<Integer, List<Entry>> pendingSave = new LinkedHashMap<>();
     private static boolean hireTrainees;
     private static boolean defaultHireTrainees = true;
     private static String errorKey = "";
@@ -194,7 +206,8 @@ public final class TroopCompositionPanel {
         if (loading) {
             loadingColonies.addAll(colonyIds);
             for (int id : colonyIds) {
-                new RemoteTroopCompositionRequestMessage(id, false, List.of()).sendToServer();
+                new RemoteTroopCompositionRequestMessage(
+                    id, TroopCompositionService.ACTION_LOAD, List.of()).sendToServer();
             }
         }
     }
@@ -203,8 +216,13 @@ public final class TroopCompositionPanel {
         open = false;
         loading = false;
         saving = false;
+        previewing = false;
+        awaitingDismissalChoice = false;
+        previewConflictCount = 0;
         loadingColonies.clear();
         savingColonies.clear();
+        previewColonies.clear();
+        pendingSave.clear();
         loadedByColony.clear();
         colonyIds.clear();
         buildingRefs = List.of();
@@ -280,8 +298,34 @@ public final class TroopCompositionPanel {
         druidThresholdBox.setValue(Integer.toString(druid));
     }
 
-    public static void handleState(int stateColonyId, String error, List<Entry> entries) {
+    public static void handleState(
+        int stateColonyId, String error, List<Entry> entries, boolean preview, int conflictCount
+    ) {
         if (!open) {
+            return;
+        }
+        if (previewing && previewColonies.remove(stateColonyId)) {
+            if (error != null && !error.isEmpty()) {
+                previewing = false;
+                previewColonies.clear();
+                pendingSave.clear();
+                previewConflictCount = 0;
+                errorKey = error;
+                return;
+            }
+            previewConflictCount += Math.max(0, conflictCount);
+            if (!previewColonies.isEmpty()) {
+                return;
+            }
+            previewing = false;
+            if (previewConflictCount > 0) {
+                awaitingDismissalChoice = true;
+                return;
+            }
+            startSave(TroopCompositionService.ACTION_SAVE);
+            return;
+        }
+        if (preview || awaitingDismissalChoice) {
             return;
         }
         if (loadingColonies.remove(stateColonyId)) {
@@ -315,6 +359,35 @@ public final class TroopCompositionPanel {
                 }
             }
         }
+    }
+
+    private static void startSave(int action) {
+        if (pendingSave.isEmpty()) {
+            return;
+        }
+        Map<Integer, List<Entry>> groups = new LinkedHashMap<>(pendingSave);
+        pendingSave.clear();
+        savingColonies.clear();
+        savingColonies.addAll(groups.keySet());
+        previewing = false;
+        awaitingDismissalChoice = false;
+        previewConflictCount = 0;
+        previewColonies.clear();
+        saving = true;
+        errorKey = "";
+        for (Map.Entry<Integer, List<Entry>> group : groups.entrySet()) {
+            new RemoteTroopCompositionRequestMessage(
+                group.getKey(), action, group.getValue()).sendToServer();
+        }
+    }
+
+    private static void chooseDismissal(boolean dismiss) {
+        if (!awaitingDismissalChoice) {
+            return;
+        }
+        awaitingDismissalChoice = false;
+        startSave(dismiss ? TroopCompositionService.ACTION_SAVE_DISMISS
+            : TroopCompositionService.ACTION_SAVE);
     }
 
     private static Entry findEntry(BuildingRef ref) {
@@ -573,6 +646,68 @@ public final class TroopCompositionPanel {
             ? Component.translatable(errorKey).getString() : errorKey;
     }
 
+    private static DismissDialogLayout dismissDialogLayout(MapScreen screen) {
+        int w = Math.max(260, Math.min(380, screen.width - 24));
+        int h = 96;
+        int x = Math.max(0, (screen.width - w) / 2);
+        int y = Math.max(0, (screen.height - h) / 2);
+        int buttonW = Math.min(72, Math.max(48, (w - 24) / 4));
+        int gap = 10;
+        int total = buttonW * 2 + gap;
+        int yesX = x + (w - total) / 2;
+        int buttonY = y + h - 24;
+        return new DismissDialogLayout(x, y, w, h, buttonY, buttonW, 14,
+            yesX, yesX + buttonW + gap);
+    }
+
+    private static void renderDismissDialog(
+        MapScreen screen, GuiGraphics graphics, int mouseX, int mouseY
+    ) {
+        DismissDialogLayout dialog = dismissDialogLayout(screen);
+        Font font = font();
+        graphics.fill(0, 0, screen.width, screen.height, 0x88000000);
+        graphics.fill(dialog.x(), dialog.y(),
+            dialog.x() + dialog.w(), dialog.y() + dialog.h(), BG);
+        drawBorder(graphics, dialog.x(), dialog.y(), dialog.w(), dialog.h(), BORDER);
+        int cx = dialog.x() + dialog.w() / 2;
+        graphics.drawCenteredString(font,
+            Component.translatable("coloniestrivia.troop.conflict.title"),
+            cx, dialog.y() + 8, TEXT);
+        String question = font.plainSubstrByWidth(
+            Component.translatable("coloniestrivia.troop.conflict.question").getString(),
+            dialog.w() - 16);
+        graphics.drawCenteredString(font, Component.literal(question),
+            cx, dialog.y() + 24, TEXT);
+        graphics.drawCenteredString(font,
+            Component.translatable("coloniestrivia.troop.conflict.count", previewConflictCount),
+            cx, dialog.y() + 38, TEXT);
+        String note = font.plainSubstrByWidth(
+            Component.translatable("coloniestrivia.troop.conflict.note").getString(),
+            dialog.w() - 16);
+        graphics.drawCenteredString(font, Component.literal(note),
+            cx, dialog.y() + 52, HINT);
+        boolean yesHovered = inRect(mouseX, mouseY, dialog.yesX(), dialog.buttonY(),
+            dialog.buttonW(), dialog.buttonH());
+        boolean noHovered = inRect(mouseX, mouseY, dialog.noX(), dialog.buttonY(),
+            dialog.buttonW(), dialog.buttonH());
+        graphics.fill(dialog.yesX(), dialog.buttonY(), dialog.yesX() + dialog.buttonW(),
+            dialog.buttonY() + dialog.buttonH(), yesHovered ? HOVER : SELECTED);
+        drawBorder(graphics, dialog.yesX(), dialog.buttonY(), dialog.buttonW(),
+            dialog.buttonH(), BORDER);
+        graphics.fill(dialog.noX(), dialog.buttonY(), dialog.noX() + dialog.buttonW(),
+            dialog.buttonY() + dialog.buttonH(), noHovered ? HOVER : ROW);
+        drawBorder(graphics, dialog.noX(), dialog.buttonY(), dialog.buttonW(),
+            dialog.buttonH(), BORDER);
+        String yes = Component.translatable("coloniestrivia.troop.conflict.yes").getString();
+        String no = Component.translatable("coloniestrivia.troop.conflict.no").getString();
+        graphics.drawString(font, yes,
+            dialog.yesX() + (dialog.buttonW() - font.width(yes)) / 2,
+            dialog.buttonY() + 3, TEXT, false);
+        graphics.drawString(font, no,
+            dialog.noX() + (dialog.buttonW() - font.width(no)) / 2,
+            dialog.buttonY() + 3, TEXT, false);
+    }
+
     public static void render(
         MapScreen screen, GuiGraphics graphics, int mouseX, int mouseY, float partialTick
     ) {
@@ -625,7 +760,7 @@ public final class TroopCompositionPanel {
             graphics.drawString(font, checkText, th.checkLabelX(), th.checkY() + 3,
                 TEXT, false);
         }
-        if (dropdownRow < 0) {
+        if (!awaitingDismissalChoice && dropdownRow < 0) {
             for (int i = 0; i < 3; i++) {
                 if (inRect(mouseX, mouseY, th.boxX()[i], th.boxY()[i], th.boxW(),
                     THRESHOLD_HEIGHT)) {
@@ -666,7 +801,8 @@ public final class TroopCompositionPanel {
                 if (!row.icon().isEmpty()) {
                     graphics.renderItem(row.icon(), slotX, iconY);
                 }
-                if (dropdownRow < 0 && inRect(mouseX, mouseY, slotX, iconY, 16, 16)
+                if (!awaitingDismissalChoice && dropdownRow < 0
+                    && inRect(mouseX, mouseY, slotX, iconY, 16, 16)
                     && mouseY >= layout.rowsTop() && mouseY < layout.rowsBottom()) {
                     screen.setTooltipForNextRenderPass(row.name());
                 }
@@ -699,7 +835,8 @@ public final class TroopCompositionPanel {
             }
         }
 
-        boolean confirmEnabled = !loading && !saving && !typeRows.isEmpty();
+        boolean confirmEnabled = !loading && !saving && !previewing
+            && !awaitingDismissalChoice && !typeRows.isEmpty();
         boolean confirmHovered = confirmEnabled && inRect(
             mouseX, mouseY, layout.confirmX(), layout.buttonY(),
             layout.buttonW(), layout.buttonH());
@@ -734,7 +871,15 @@ public final class TroopCompositionPanel {
                 Component.translatable("coloniestrivia.troop.saving"),
                 layout.x() + layout.w() / 2, layout.rowsTop() + 20, HINT);
         }
+        if (previewing) {
+            graphics.drawCenteredString(font,
+                Component.translatable("coloniestrivia.troop.previewing"),
+                layout.x() + layout.w() / 2, layout.rowsTop() + 20, HINT);
+        }
         renderDropdown(screen, graphics, layout, mouseX, mouseY);
+        if (awaitingDismissalChoice) {
+            renderDismissDialog(screen, graphics, mouseX, mouseY);
+        }
         graphics.flush();
     }
 
@@ -748,7 +893,7 @@ public final class TroopCompositionPanel {
     private static int[] dropdownBounds(MapScreen screen, int rowIndex, int slot) {
         Layout layout = layout(screen);
         clampScroll(layout);
-        int bx = slotLeft(layout);
+        int bx = slotLeft(layout) + POPUP_LEFT_INDENT;
         int anchorY = groupTop(layout, rowIndex) + GROUP_HEADER_HEIGHT
             + slot * ROW_HEIGHT + 3;
         int by = anchorY + 16;
@@ -799,6 +944,19 @@ public final class TroopCompositionPanel {
         }
         Layout layout = layout(screen);
         clampScroll(layout);
+        if (awaitingDismissalChoice) {
+            if (button == 0) {
+                DismissDialogLayout dialog = dismissDialogLayout(screen);
+                if (inRect(mouseX, mouseY, dialog.yesX(), dialog.buttonY(),
+                    dialog.buttonW(), dialog.buttonH())) {
+                    chooseDismissal(true);
+                } else if (inRect(mouseX, mouseY, dialog.noX(), dialog.buttonY(),
+                    dialog.buttonW(), dialog.buttonH())) {
+                    chooseDismissal(false);
+                }
+            }
+            return true;
+        }
         if (button != 0) {
             return true;
         }
@@ -823,12 +981,12 @@ public final class TroopCompositionPanel {
             close();
             return true;
         }
-        if (!loading && !saving && inRect(mouseX, mouseY, layout.confirmX(),
+        if (!loading && !saving && !previewing && inRect(mouseX, mouseY, layout.confirmX(),
             layout.buttonY(), layout.buttonW(), layout.buttonH())) {
             confirm();
             return true;
         }
-        if (loading || saving) {
+        if (loading || saving || previewing) {
             return true;
         }
         ThresholdLayout th = thresholdLayout(layout, font());
@@ -959,16 +1117,27 @@ public final class TroopCompositionPanel {
                 .add(new Entry(ref.pos(), currentSlots(row), knight, archer, druid,
                     hireTrainees));
         }
-        savingColonies.clear();
-        savingColonies.addAll(byColony.keySet());
-        if (savingColonies.isEmpty()) {
+        if (byColony.isEmpty()) {
             return;
         }
-        saving = true;
+        pendingSave.clear();
+        pendingSave.putAll(byColony);
+        previewColonies.clear();
+        previewColonies.addAll(byColony.keySet());
+        previewConflictCount = 0;
+        previewing = true;
+        awaitingDismissalChoice = false;
+        saving = false;
         errorKey = "";
+        editingBox = null;
+        for (EditBox box : new EditBox[]{
+            knightThresholdBox, archerThresholdBox, druidThresholdBox}) {
+            box.setFocused(false);
+        }
         for (Map.Entry<Integer, List<Entry>> group : byColony.entrySet()) {
             new RemoteTroopCompositionRequestMessage(
-                group.getKey(), true, group.getValue()).sendToServer();
+                group.getKey(), TroopCompositionService.ACTION_PREVIEW, group.getValue())
+                .sendToServer();
         }
     }
 
@@ -977,6 +1146,9 @@ public final class TroopCompositionPanel {
     ) {
         if (!open) {
             return false;
+        }
+        if (awaitingDismissalChoice || previewing) {
+            return true;
         }
         Layout layout = layout(screen);
         clampScroll(layout);
@@ -996,6 +1168,14 @@ public final class TroopCompositionPanel {
     public static boolean handleKeyPressed(int key, int scanCode, int modifiers) {
         if (!open) {
             return false;
+        }
+        if (awaitingDismissalChoice) {
+            if (key == 256) {
+                awaitingDismissalChoice = false;
+                previewConflictCount = 0;
+                pendingSave.clear();
+            }
+            return true;
         }
         if (key == 256) {
             if (dropdownRow >= 0) {

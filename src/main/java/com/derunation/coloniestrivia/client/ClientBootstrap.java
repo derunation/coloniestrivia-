@@ -16,6 +16,7 @@ import com.derunation.coloniestrivia.network.RemoteSlotsResponseMessage;
 import com.derunation.coloniestrivia.network.RemoteStockResponseMessage;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.config.ModConfig;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.common.NeoForge;
@@ -34,6 +35,8 @@ public final class ClientBootstrap {
             MapIcons.tick();
             BuildPlanner.tick();
         });
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class,
+            event -> TroopCompositionClient.clear());
         NeoForge.EVENT_BUS.addListener(ScreenEvent.CharacterTyped.Pre.class, event -> {
             if (event.getScreen() instanceof dev.diorama.MapScreen) {
                 if (BuildPlanner.handleCharTyped(event.getCodePoint(), event.getModifiers())
@@ -68,8 +71,14 @@ public final class ClientBootstrap {
         } else if (raw instanceof RemoteLogisticsStateMessage message) {
             LogisticsPanel.handleState(message.colonyId(), message.error(), message.entries());
         } else if (raw instanceof RemoteTroopCompositionStateMessage message) {
-            TroopCompositionPanel.handleState(
-                message.colonyId(), message.error(), message.entries());
+            if (!message.preview()
+                && (message.error() == null || message.error().isEmpty())) {
+                TroopCompositionClient.updateColony(message.colonyId(), message.entries());
+            }
+            if (!message.overview()) {
+                TroopCompositionPanel.handleState(message.colonyId(), message.error(),
+                    message.entries(), message.preview(), message.conflictCount());
+            }
         }
     }
 }

@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.9.4 — 2027-01-01
+
+### 中文
+
+- 兵种配比页下拉选项列表的弹出菜单左侧增加 20 像素缩进，不再遮住左侧建筑图标。
+- 新增保存前的冲突检查与二次确认：
+  - 点击确认后，服务器先按候选配比检查现有卫兵。具体岗位按职业最多保留计划数量；AUTO 岗位可继续保留其他允许职业的卫兵；无法纳入配比的卫兵计为冲突（职业不在方案内、超过计划数量或超出当前岗位容量）。
+  - 存在冲突时显示“解雇与本次分配方式冲突的卫兵？”。选“是”会解除这些卫兵的卫兵职业（变为无业公民），随后按配比补员；选“否”保留现有卫兵并保存配比，只填补空缺岗位。没有冲突时直接保存，不显示二次确认。
+  - 此前不会自动解雇任何卫兵，只补充空缺。
+- 已保存配比的同步与显示：
+  - 玩家登录或保存配比后，服务器将配比同步到客户端缓存；服务器启动时已在线的玩家也会同步。
+  - 已设置配比的建筑，其地图图标、征召右侧建筑列表图标和建筑选择弹窗图标叠加工作区提供的 16×16 marker 纹理（工作区实际文件名为 `auto-marker.png`）。
+  - 地图 Tooltip 增加“兵种配比：”以及每种已分配职业一行（另含自动岗位数量）。
+  - 征召模式下拖动公民到已设置配比的建筑时，职业选择只显示具体配比中仍有缺额的职业；选择“自动”的岗位不产生具体职业缺额，仍留给原生自动雇佣。
+- 版本提升到 0.9.4。
+
+### English
+
+- The dropdown option list on the Troop Composition page is now indented 20 px on the left so it no longer covers the building icon.
+- Added a conflict check and second confirmation before saving:
+  - After Confirm, the server checks the current guards against the proposed composition. Specific job slots keep up to the planned number of matching guards; AUTO slots may keep further allowed guards; any guard that cannot fit into the plan counts as a conflict (job not in the plan, more than the planned count, or above the current slot capacity).
+  - When conflicts exist, a dialog asks "Dismiss guards that conflict with this assignment?". Yes releases those guards from their guard job (they become unemployed), after which vacancies are filled according to the composition; No keeps the existing guards and saves the composition so it only fills vacancies. With no conflicts the page saves directly without the second prompt.
+  - Previously the mod never dismissed guards automatically and only filled vacancies.
+- Sync and display of saved compositions:
+  - The server sends saved compositions to client caches on player login and after a save, and also to players already online when the server starts.
+  - Buildings with a saved composition display the workspace 16x16 marker texture over their map icon, their Recruit right-list icon and their building-picker icon (the actual workspace file is `auto-marker.png`).
+  - The map tooltip now includes a "Troop composition:" section with one line per planned profession plus the Auto slot count.
+  - In Recruit mode, dragging a citizen onto a building with a saved composition shows only professions that still have a specific deficit in the plan. Auto slots do not create a profession deficit and remain reserved for native automatic hiring.
+- Version bumped to 0.9.4.
+
 ## 0.9.3 — 2027-01-01
 
 ### 中文

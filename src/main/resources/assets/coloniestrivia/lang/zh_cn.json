@@ -301,4 +301,13 @@
   ,"coloniestrivia.troop.error.invalid": "兵种配比数据无效。"
   ,"coloniestrivia.troop.error.save": "保存失败，请重试。"
   ,"coloniestrivia.troop.saved": "兵种配比已保存。"
+  ,"coloniestrivia.troop.previewing": "正在检查现有卫兵…"
+  ,"coloniestrivia.troop.conflict.title": "兵种配比冲突"
+  ,"coloniestrivia.troop.conflict.question": "解雇与本次分配方式冲突的卫兵？"
+  ,"coloniestrivia.troop.conflict.count": "冲突卫兵：%s 名"
+  ,"coloniestrivia.troop.conflict.note": "选择“否”会保留这些卫兵，仅填补空缺岗位。"
+  ,"coloniestrivia.troop.conflict.yes": "是"
+  ,"coloniestrivia.troop.conflict.no": "否"
+  ,"coloniestrivia.tooltip.troop_plan.header": "兵种配比："
+  ,"coloniestrivia.tooltip.troop_plan.job": "%s：%s"
 }

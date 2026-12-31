@@ -23,14 +23,21 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.LevelResource;
 
 /**
@@ -49,6 +56,10 @@ public final class TroopCompositionService {
     public static final boolean GATING_ENABLED = false;
 
     public static final String AUTO = "AUTO";
+    public static final int ACTION_LOAD = 0;
+    public static final int ACTION_PREVIEW = 1;
+    public static final int ACTION_SAVE = 2;
+    public static final int ACTION_SAVE_DISMISS = 3;
     public static final String GROUP_KNIGHT = "knight";
     public static final String GROUP_ARCHER = "archer";
     public static final String GROUP_DRUID = "druid";
@@ -283,86 +294,231 @@ public final class TroopCompositionService {
         return clean;
     }
 
-    /** Handles an initial state request or a save from the troop composition page. */
+    /** Handles load, conflict-preview and save requests from the troop composition page. */
     public static void handleClientMessage(
-        ServerPlayer player, int colonyId, boolean save, List<Entry> entries
+        ServerPlayer player, int colonyId, int action, List<Entry> entries
     ) {
         if (player == null || player.getServer() == null) {
             return;
         }
         IColony colony = IColonyManager.getInstance().getColonyByWorld(
             colonyId, player.serverLevel());
+        boolean preview = action == ACTION_PREVIEW;
         if (colony == null) {
-            sendState(player, colonyId, "coloniestrivia.troop.error.invalid");
+            sendState(player, colonyId, "coloniestrivia.troop.error.invalid", preview, 0);
             return;
         }
         if (!canManage(player, colony)) {
-            sendState(player, colonyId, "coloniestrivia.troop.error.permission");
+            sendState(player, colonyId, "coloniestrivia.troop.error.permission", preview, 0);
             return;
         }
-        if (save) {
-            if (entries == null || entries.size() > 256) {
-                sendState(player, colonyId, "coloniestrivia.troop.error.invalid");
-                return;
-            }
-            ResourceLocation dimension = colony.getDimension().location();
-            List<Map.Entry<IBuilding, Rule>> updates = new ArrayList<>();
-            for (Entry entry : entries) {
-                if (entry == null) {
-                    sendState(player, colonyId, "coloniestrivia.troop.error.invalid");
-                    return;
-                }
-                IBuilding building = colony.getServerBuildingManager().getBuilding(entry.pos());
-                if (building == null || building.getBuildingType() == null) {
-                    sendState(player, colonyId, "coloniestrivia.troop.error.invalid");
-                    return;
-                }
-                ResourceLocation type = building.getBuildingType().getRegistryName();
-                List<String> slots = sanitizeSlots(type, entry.slots());
-                if (slots == null) {
-                    sendState(player, colonyId, "coloniestrivia.troop.error.invalid");
-                    return;
-                }
-                updates.add(Map.entry(building, new Rule(
-                    type.toString(), slots, entry.knightThreshold(), entry.archerThreshold(),
-                    entry.druidThreshold(), entry.hireTrainees()
-                )));
-            }
-            for (Map.Entry<IBuilding, Rule> update : updates) {
-                IBuilding building = update.getKey();
-                Rule rule = update.getValue();
-                RULES.put(
-                    new BuildingKey(colonyId, dimension, building.getPosition()), rule);
-                applyToBuilding(building, rule, player);
-            }
-            save();
+        if (action == ACTION_LOAD) {
+            sendState(player, colonyId, "", false, 0);
+            return;
         }
-        sendState(player, colonyId, "");
+        if (action != ACTION_PREVIEW && action != ACTION_SAVE
+            && action != ACTION_SAVE_DISMISS) {
+            sendState(player, colonyId, "coloniestrivia.troop.error.invalid", false, 0);
+            return;
+        }
+        List<Map.Entry<IBuilding, Rule>> updates = validateEntries(colony, entries);
+        if (updates == null) {
+            sendState(player, colonyId, "coloniestrivia.troop.error.invalid", preview, 0);
+            return;
+        }
+        if (action == ACTION_PREVIEW) {
+            int conflictCount = 0;
+            for (Map.Entry<IBuilding, Rule> update : updates) {
+                conflictCount += conflictingCitizens(update.getKey(), update.getValue()).size();
+            }
+            sendState(player, colonyId, "", true, conflictCount);
+            return;
+        }
+        List<ICitizenData> conflicts = new ArrayList<>();
+        if (action == ACTION_SAVE_DISMISS) {
+            for (Map.Entry<IBuilding, Rule> update : updates) {
+                conflicts.addAll(conflictingCitizens(update.getKey(), update.getValue()));
+            }
+        }
+        ResourceLocation dimension = colony.getDimension().location();
+        for (Map.Entry<IBuilding, Rule> update : updates) {
+            IBuilding building = update.getKey();
+            Rule rule = update.getValue();
+            RULES.put(new BuildingKey(colonyId, dimension, building.getPosition()), rule);
+            applyToBuilding(building, rule, player);
+        }
+        save();
+        for (ICitizenData citizen : conflicts) {
+            if (citizen != null) {
+                citizen.setJob(null);
+            }
+        }
+        sendState(player, colonyId, "", false, 0);
+        broadcastColonyOverview(player, colony);
     }
 
-    private static void sendState(ServerPlayer player, int colonyId, String error) {
-        IColony colony = IColonyManager.getInstance().getColonyByWorld(
-            colonyId, player.serverLevel());
-        List<Entry> entries = new ArrayList<>();
-        if (colony != null) {
-            ResourceLocation dimension = colony.getDimension().location();
-            for (Map.Entry<BuildingKey, Rule> stored : RULES.entrySet()) {
-                BuildingKey key = stored.getKey();
-                if (key.colonyId() != colonyId || !key.dimension().equals(dimension)) {
-                    continue;
-                }
-                IBuilding building = colony.getServerBuildingManager().getBuilding(key.pos());
-                if (building == null) {
-                    continue;
-                }
-                Rule rule = stored.getValue();
-                boolean hireTrainees = readHireTrainees(building).orElse(rule.hireTrainees());
-                entries.add(new Entry(key.pos(), rule.slots(), rule.knightThreshold(),
-                    rule.archerThreshold(), rule.druidThreshold(), hireTrainees));
+    private static List<Map.Entry<IBuilding, Rule>> validateEntries(
+        IColony colony, List<Entry> entries
+    ) {
+        if (entries == null || entries.size() > 256) {
+            return null;
+        }
+        List<Map.Entry<IBuilding, Rule>> updates = new ArrayList<>();
+        for (Entry entry : entries) {
+            if (entry == null) {
+                return null;
+            }
+            IBuilding building = colony.getServerBuildingManager().getBuilding(entry.pos());
+            if (building == null || building.getBuildingType() == null) {
+                return null;
+            }
+            ResourceLocation type = building.getBuildingType().getRegistryName();
+            List<String> slots = sanitizeSlots(type, entry.slots());
+            if (slots == null) {
+                return null;
+            }
+            updates.add(Map.entry(building, new Rule(
+                type.toString(), slots, entry.knightThreshold(), entry.archerThreshold(),
+                entry.druidThreshold(), entry.hireTrainees()
+            )));
+        }
+        return updates;
+    }
+
+    /**
+     * Guards which cannot remain under this rule: specific job slots keep up to their planned
+     * number of matching guards first, AUTO slots keep any remaining allowed guards, and every
+     * other guard conflicts. Dismissing them releases their guard job.
+     */
+    private static List<ICitizenData> conflictingCitizens(IBuilding building, Rule rule) {
+        ResourceLocation type = ResourceLocation.tryParse(rule.buildingType());
+        List<String> allowed = allowedJobs(type);
+        int capacity = currentGuardCapacity(building);
+        int activeSlots = Math.min(capacity, rule.slots().size());
+        if (capacity <= 0 || activeSlots <= 0) {
+            return List.of();
+        }
+        Map<String, Integer> needed = new HashMap<>();
+        int autoSlots = 0;
+        for (int i = 0; i < activeSlots; i++) {
+            String slot = rule.slots().get(i);
+            if (AUTO.equals(slot)) {
+                autoSlots++;
+            } else {
+                needed.merge(slot, 1, Integer::sum);
             }
         }
+        List<GuardMember> guards = new ArrayList<>();
+        for (GuardBuildingModule module : building.getModulesByType(GuardBuildingModule.class)) {
+            String job = jobKey(module);
+            for (ICitizenData citizen : module.getAssignedCitizen()) {
+                if (citizen != null) {
+                    guards.add(new GuardMember(citizen, job));
+                }
+            }
+        }
+        Set<ICitizenData> keep = Collections.newSetFromMap(new IdentityHashMap<>());
+        Map<String, Integer> keptByJob = new HashMap<>();
+        List<GuardMember> leftovers = new ArrayList<>();
+        for (GuardMember guard : guards) {
+            int wanted = needed.getOrDefault(guard.job(), 0);
+            if (allowed.contains(guard.job())
+                && keptByJob.getOrDefault(guard.job(), 0) < wanted) {
+                keep.add(guard.citizen());
+                keptByJob.merge(guard.job(), 1, Integer::sum);
+            } else {
+                leftovers.add(guard);
+            }
+        }
+        int autoRemaining = autoSlots;
+        for (GuardMember guard : leftovers) {
+            if (autoRemaining > 0 && allowed.contains(guard.job())) {
+                keep.add(guard.citizen());
+                autoRemaining--;
+            }
+        }
+        List<ICitizenData> conflicts = new ArrayList<>();
+        for (GuardMember guard : guards) {
+            if (!keep.contains(guard.citizen())) {
+                conflicts.add(guard.citizen());
+            }
+        }
+        return conflicts;
+    }
+
+    private record GuardMember(ICitizenData citizen, String job) {
+    }
+
+    private static List<Entry> entriesForColony(IColony colony) {
+        List<Entry> entries = new ArrayList<>();
+        if (colony == null) {
+            return entries;
+        }
+        ResourceLocation dimension = colony.getDimension().location();
+        for (Map.Entry<BuildingKey, Rule> stored : RULES.entrySet()) {
+            BuildingKey key = stored.getKey();
+            if (key.colonyId() != colony.getID() || !key.dimension().equals(dimension)) {
+                continue;
+            }
+            IBuilding building = colony.getServerBuildingManager().getBuilding(key.pos());
+            if (building == null) {
+                continue;
+            }
+            Rule rule = stored.getValue();
+            boolean hireTrainees = readHireTrainees(building).orElse(rule.hireTrainees());
+            entries.add(new Entry(key.pos(), rule.slots(), rule.knightThreshold(),
+                rule.archerThreshold(), rule.druidThreshold(), hireTrainees));
+        }
+        return entries;
+    }
+
+    private static void sendState(
+        ServerPlayer player, int colonyId, String error, boolean preview, int conflictCount
+    ) {
+        IColony colony = IColonyManager.getInstance().getColonyByWorld(
+            colonyId, player.serverLevel());
+        List<Entry> entries = entriesForColony(colony);
         new RemoteTroopCompositionStateMessage(
-            colonyId, error == null ? "" : error, entries).sendToPlayer(player);
+            colonyId, error == null ? "" : error, conflictCount, preview, false, entries)
+            .sendToPlayer(player);
+    }
+
+    private record ColonyDimension(int colonyId, ResourceLocation dimension) {
+    }
+
+    /** Sends the saved rules of every colony that has any to a joining player's map cache. */
+    public static void syncOverview(ServerPlayer player) {
+        if (player == null || player.getServer() == null) {
+            return;
+        }
+        Set<ColonyDimension> colonies = new LinkedHashSet<>();
+        for (BuildingKey key : RULES.keySet()) {
+            colonies.add(new ColonyDimension(key.colonyId(), key.dimension()));
+        }
+        for (ColonyDimension target : colonies) {
+            IColony colony = IColonyManager.getInstance().getColonyByDimension(
+                target.colonyId(), ResourceKey.create(Registries.DIMENSION, target.dimension()));
+            if (colony == null) {
+                continue;
+            }
+            new RemoteTroopCompositionStateMessage(colony.getID(), "", 0, false, true,
+                entriesForColony(colony)).sendToPlayer(player);
+        }
+    }
+
+    /** Refreshes the map cache of the other online players after a composition save. */
+    private static void broadcastColonyOverview(ServerPlayer requester, IColony colony) {
+        if (requester == null || requester.getServer() == null || colony == null) {
+            return;
+        }
+        List<Entry> entries = entriesForColony(colony);
+        for (ServerPlayer target : requester.getServer().getPlayerList().getPlayers()) {
+            if (target == requester) {
+                continue;
+            }
+            new RemoteTroopCompositionStateMessage(colony.getID(), "", 0, false, true, entries)
+                .sendToPlayer(target);
+        }
     }
 
     private static void applyToBuilding(IBuilding building, Rule rule, ServerPlayer player) {

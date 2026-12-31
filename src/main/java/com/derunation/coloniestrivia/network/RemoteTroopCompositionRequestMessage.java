@@ -12,7 +12,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
-/** Client asks for, or saves, the troop composition page's building rules. */
+/** Client loads, previews or saves the troop composition page's building rules. */
 public final class RemoteTroopCompositionRequestMessage extends AbstractServerPlayMessage {
     public static final PlayMessageType<RemoteTroopCompositionRequestMessage> TYPE =
         PlayMessageType.forServer(
@@ -22,15 +22,15 @@ public final class RemoteTroopCompositionRequestMessage extends AbstractServerPl
     private static final int MAX_SLOTS = 8;
 
     private final int colonyId;
-    private final boolean save;
+    private final int action;
     private final List<Entry> entries;
 
     public RemoteTroopCompositionRequestMessage(
-        int colonyId, boolean save, List<Entry> entries
+        int colonyId, int action, List<Entry> entries
     ) {
         super(TYPE);
         this.colonyId = colonyId;
-        this.save = save;
+        this.action = action;
         this.entries = entries == null ? List.of() : List.copyOf(entries);
     }
 
@@ -39,7 +39,7 @@ public final class RemoteTroopCompositionRequestMessage extends AbstractServerPl
     ) {
         super(buf, type);
         this.colonyId = buf.readVarInt();
-        this.save = buf.readBoolean();
+        this.action = buf.readVarInt();
         int count = Math.min(Math.max(0, buf.readVarInt()), MAX_ENTRIES);
         List<Entry> decoded = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
@@ -59,7 +59,7 @@ public final class RemoteTroopCompositionRequestMessage extends AbstractServerPl
     @Override
     protected void toBytes(RegistryFriendlyByteBuf buf) {
         buf.writeVarInt(this.colonyId);
-        buf.writeBoolean(this.save);
+        buf.writeVarInt(this.action);
         int count = Math.min(this.entries.size(), MAX_ENTRIES);
         buf.writeVarInt(count);
         for (int i = 0; i < count; i++) {
@@ -81,7 +81,7 @@ public final class RemoteTroopCompositionRequestMessage extends AbstractServerPl
     protected void onExecute(IPayloadContext context, ServerPlayer player) {
         if (player != null) {
             TroopCompositionService.handleClientMessage(
-                player, this.colonyId, this.save, this.entries);
+                player, this.colonyId, this.action, this.entries);
         }
     }
 }

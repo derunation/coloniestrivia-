@@ -22,6 +22,7 @@ public final class MapTooltips {
     static {
         register(new HutTitleTooltip());
         register(new HutStateTooltip());
+        register(new TroopCompositionTooltip());
         register(new DecorationTooltip());
         register(new FieldTitleTooltip());
         register(new FieldCropTooltip());

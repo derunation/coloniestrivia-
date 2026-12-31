@@ -301,4 +301,13 @@
   ,"coloniestrivia.troop.error.invalid": "Invalid troop composition data."
   ,"coloniestrivia.troop.error.save": "Saving failed, please try again."
   ,"coloniestrivia.troop.saved": "Troop composition saved."
+  ,"coloniestrivia.troop.previewing": "Checking current guards..."
+  ,"coloniestrivia.troop.conflict.title": "Troop Composition Conflict"
+  ,"coloniestrivia.troop.conflict.question": "Dismiss guards that conflict with this assignment?"
+  ,"coloniestrivia.troop.conflict.count": "Conflicting guards: %s"
+  ,"coloniestrivia.troop.conflict.note": "Choose No to keep them and fill vacancies only."
+  ,"coloniestrivia.troop.conflict.yes": "Yes"
+  ,"coloniestrivia.troop.conflict.no": "No"
+  ,"coloniestrivia.tooltip.troop_plan.header": "Troop composition:"
+  ,"coloniestrivia.tooltip.troop_plan.job": "%s: %s"
 }
