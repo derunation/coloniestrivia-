@@ -24,10 +24,7 @@ public abstract class DruidCombatAIEliteScoutMixin {
     )
     private boolean coloniestrivia$enhancedDruidSightLine(EntityCitizen user, Entity target) {
         if (EliteScout.isEnhancedGuard(user)) {
-            int baseSearchRange = ((TargetAIAccessor) this).coloniestrivia$getSearchRange();
-            return EliteScout.hasLineOfSight(
-                user, target, EliteScout.doorSightRange(baseSearchRange)
-            );
+            return EliteScout.hasLineOfSight(user, target);
         }
         return user.hasLineOfSight(target);
     }

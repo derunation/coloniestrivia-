@@ -27,43 +27,30 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Elite Scouts: guards whose guard-job primary skill is at least 20 use a wider, faster and
- * door-aware target search. The research node exists now, but its gate is intentionally disabled
- * for this version; only the primary-skill threshold is active. Lines of sight that only pass
- * because a door/gate was made transparent are additionally limited in range.
+ * Elite Scouts: guards whose guard-job primary skill is at least 20 and whose colony has completed
+ * the Elite Scouts research use a wider, faster and door-aware target search. Lines of sight that
+ * only pass because a door/gate was made transparent are additionally limited to a small box.
  */
 public final class EliteScout {
     public static final ResourceLocation RESEARCH_ID =
         ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/elite_scouts");
 
-    /** Temporarily disabled: the primary-skill threshold alone enables the enhanced search. */
-    public static final boolean GATING_ENABLED = false;
+    /** When true, the primary-skill threshold and the colony's research completion are both required. */
+    public static final boolean GATING_ENABLED = true;
 
     public static final int MIN_PRIMARY_SKILL = 20;
     public static final int ENHANCED_SEARCH_INTERVAL_TICKS = 40;
     public static final double SEARCH_RANGE_MULTIPLIER = 2.0D;
-    /** A line that needs door/gate transparency reaches this much less far than the search box. */
-    public static final double DOOR_SIGHT_RANGE_REDUCTION = 16.0D;
-    /** TargetAI's fixed horizontal extension added to the base search range before doubling. */
-    private static final double TARGET_AI_FIXED_SEARCH_OFFSET = 16.0D;
+    /** Door-assisted sight only searches this many blocks horizontally around the guard. */
+    public static final double DOOR_SIGHT_HORIZONTAL_RANGE = 16.0D;
+    /** Door-assisted sight only searches this many blocks vertically around the guard. */
+    public static final double DOOR_SIGHT_VERTICAL_RANGE = 8.0D;
 
     private EliteScout() {
     }
 
     public static boolean isEnhancedGuard(Mob user) {
         return user instanceof AbstractEntityCitizen citizen && isEnhanced(citizen);
-    }
-
-    /**
-     * Maximum 3D distance for a sight line that is only possible because doors/gates were treated
-     * as transparent. The enhanced horizontal search box reaches
-     * {@code 2 * (baseSearchRange + 16)} blocks on its long side (64 by default), so 16 blocks are
-     * subtracted from that reach (48 by default). Normal clear-line search distance is unchanged.
-     */
-    public static double doorSightRange(int baseSearchRange) {
-        double enhancedReach =
-            SEARCH_RANGE_MULTIPLIER * (baseSearchRange + TARGET_AI_FIXED_SEARCH_OFFSET);
-        return Math.max(0.0D, enhancedReach - DOOR_SIGHT_RANGE_REDUCTION);
     }
 
     public static boolean isEnhanced(AbstractEntityCitizen citizen) {
@@ -100,20 +87,22 @@ public final class EliteScout {
      * MineColonies gates; cavalry guards only through gates (fence gates and MineColonies gates).
      *
      * <p>If the ordinary line of sight is blocked and only the door/gate transparency lets the
-     * target be seen, the target must also be within {@code doorSightRange} blocks. A normal clear
-     * line (including through an open door) is not shortened.</p>
+     * target be seen, the target must be within 16 blocks horizontal distance and 8 blocks vertical
+     * distance of the guard. A normal clear line (including through an open door) keeps the normal
+     * doubled search box.</p>
      */
-    public static boolean hasLineOfSight(
-        AbstractEntityCitizen guard, Entity target, double doorSightRange
-    ) {
+    public static boolean hasLineOfSight(AbstractEntityCitizen guard, Entity target) {
         if (!hasEnhancedLineOfSight(guard, target)) {
             return false;
         }
         if (guard.hasLineOfSight(target)) {
             return true;
         }
-        double reach = Math.max(0.0D, doorSightRange);
-        return guard.distanceToSqr(target) <= reach * reach;
+        double dx = guard.getX() - target.getX();
+        double dz = guard.getZ() - target.getZ();
+        return dx * dx + dz * dz
+                <= DOOR_SIGHT_HORIZONTAL_RANGE * DOOR_SIGHT_HORIZONTAL_RANGE
+            && Math.abs(guard.getY() - target.getY()) <= DOOR_SIGHT_VERTICAL_RANGE;
     }
 
     private static boolean hasEnhancedLineOfSight(AbstractEntityCitizen guard, Entity target) {

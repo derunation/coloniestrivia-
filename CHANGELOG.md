@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.8.2 — 2026-12-31
+
+### 中文
+
+- 移除“同仇敌忾”的日志探针代码及相关导入；研究门控保持启用。
+- 启用“精锐斥候”研究门控：卫兵必须同时满足主属性至少 20、所属殖民地已完成“精锐斥候”研究，才会使用增强索敌。
+- 调整“精锐斥候”的隔门检索：
+  - 只有当普通视线被门或大门挡住并依靠门类透明效果才能看到目标时，才只检索卫兵水平距离 16 格、垂直高度差 8 格范围内的目标。
+  - 无遮挡的普通视线（包括打开的门）仍使用原来的倍增搜索盒。
+- 大门遇袭召唤的范围收缩：
+  - 仅由突袭者的破门 AI 触发；移除玩家攻击/拆除与箭矢/三叉戟命中的触发。
+  - 只召集被攻击殖民地自己的、距大门 50 格内的卫兵。
+  - 同时屏蔽 MineColonies 原生破门 AI 内未受研究门控的临时巡逻点召唤，避免绕过“警钟”研究。
+- 新增研究节点“警钟”：
+  - 描述：`敲响任何会响的东西！`
+  - 效果描述：`在大门遭到攻击时，召集卫兵抵抗`
+  - 父节点：“战争艺术”；研究等级 4；前置建筑：2 级门房；费用：4 个钟。
+  - 门控立即启用：未完成该研究时突袭者破门不会触发召集；完成后破门才会召集本殖民地卫兵。
+- 版本提升到 0.8.2。
+
+### English
+
+- Removed the Shared Enmity log probe and its import; the research gate remains enabled.
+- Enabled the Elite Scouts research gate: a guard needs both a guard-job primary skill of at least 20 and a completed Elite Scouts research in its colony to use enhanced target acquisition.
+- Refined Elite Scouts' door-assisted search:
+  - Only when the normal line of sight is blocked by a door/gate and the target is visible solely because of door transparency, the guard searches only targets within 16 blocks horizontal distance and 8 blocks vertical distance.
+  - Clear lines of sight, including through open doors, keep the existing doubled search box.
+- Narrowed the gate-attacked response:
+  - Only the raider break-door AI triggers it; player attack/break and arrow/trident hit triggers are removed.
+  - It only gathers guards belonging to the attacked colony within 50 blocks of the gate.
+  - MineColonies' native ungated temporary patrol-point summons inside that same break-door AI are suppressed so they cannot bypass the Alarm Bell research.
+- Added the "Alarm Bell" research node:
+  - Subtitle: `Ring anything that rings!`
+  - Effect: `Summon guards to resist when a gate is attacked`
+  - Parent: The Art of War; research level 4; requirement: a level 2 Gatehouse; cost: 4 bells.
+  - The gate is enabled immediately: without this research, raiders breaking a gate do not trigger a summons; after completion, only that colony's guards respond.
+- Version bumped to 0.8.2.
+
 ## 0.8.1 — 2026-12-31
 
 ### 中文

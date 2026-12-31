@@ -95,10 +95,7 @@ public abstract class TargetAIEliteScoutMixin {
     private boolean coloniestrivia$enhancedSightLine(Sensing sensing, Entity target) {
         Mob user = ((TargetAIAccessor) this).coloniestrivia$getUser();
         if (user instanceof AbstractEntityCitizen citizen && EliteScout.isEnhancedGuard(citizen)) {
-            int baseSearchRange = ((TargetAIAccessor) this).coloniestrivia$getSearchRange();
-            return EliteScout.hasLineOfSight(
-                citizen, target, EliteScout.doorSightRange(baseSearchRange)
-            );
+            return EliteScout.hasLineOfSight(citizen, target);
         }
         return sensing.hasLineOfSight(target);
     }

@@ -1,0 +1,27 @@
+{
+  "branch": "coloniestrivia:administration",
+  "parentResearch": "coloniestrivia:administration/art_of_war",
+  "name": "coloniestrivia.research.administration.alarm_bell.name",
+  "subtitle": "coloniestrivia.research.administration.alarm_bell.subtitle",
+  "researchLevel": 4,
+  "sortOrder": 21,
+  "costs": [
+    {
+      "item": "minecraft:bell",
+      "count": 4
+    }
+  ],
+  "requirements": [
+    {
+      "type": "minecolonies:single-building",
+      "building": "minecolonies:gatehouse",
+      "level": 2
+    }
+  ],
+  "effects": [
+    {
+      "id": "coloniestrivia:effects/alarm_bell",
+      "level": 1
+    }
+  ]
+}

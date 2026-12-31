@@ -34,7 +34,6 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -78,6 +77,11 @@ public final class GuardCommandService {
     public static final double GATE_ALERT_RADIUS = 50.0D;
     private static final double GATE_ALERT_RADIUS_SQR = GATE_ALERT_RADIUS * GATE_ALERT_RADIUS;
     private static final long GATE_ALERT_COOLDOWN_TICKS = 80L;
+    /** Research that unlocks the gate-under-attack guard response. */
+    public static final ResourceLocation GATE_ALARM_RESEARCH =
+        ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/alarm_bell");
+    /** Gate-alarm gating is active immediately. */
+    public static final boolean GATE_ALARM_GATING_ENABLED = true;
 
     /** Transient MOVE orders, one per guard. */
     private static final Map<GuardKey, OrderEntry> ORDERS = new HashMap<>();
@@ -512,23 +516,23 @@ public final class GuardCommandService {
     }
 
     /**
-     * Pulls guards within {@link #GATE_ALERT_RADIUS} blocks of an attacked MineColonies wooden or
-     * iron gate toward that gate. Native guard tasks, posts and combat are not rewritten: a
-     * transient MOVE group drives the response and releases the guards after they arrive (or when
-     * the normal five-minute command timeout expires). Active manual map orders are not replaced.
-     * The alarm is rate-limited per gate column so holding left-click does not restart it every tick.
+     * Alert only the attacked colony's own guards when a raider's break-door goal is working on a
+     * MineColonies wooden/iron gate. Requires the colony to have completed Alarm Bell. Pulls guards
+     * within {@link #GATE_ALERT_RADIUS} blocks of the gate there. Native tasks, posts and combat are
+     * not rewritten: a transient MOVE group drives the response and releases the guards after they
+     * arrive (or on the normal five-minute command timeout). Active manual map orders are not
+     * replaced. Alarms are rate-limited per gate column.
+     *
+     * @param colony the colony under attack (normally the raider's target colony)
      */
-    public static void alertGate(ServerLevel world, BlockPos rawPos) {
-        alertGate(world, rawPos, null);
-    }
-
-    /**
-     * @param player the player responsible for the attack, or null for a hostile mob/raider or an
-     *               unknown source. Colony members and players with build/manage permission in a
-     *               colony do not pull that colony's guards (normal dismantling must stay quiet).
-     */
-    public static void alertGate(ServerLevel world, BlockPos rawPos, Player player) {
-        if (world == null || rawPos == null) {
+    public static void alertGate(ServerLevel world, IColony colony, BlockPos rawPos) {
+        if (world == null || colony == null || rawPos == null || colony.getWorld() != world) {
+            return;
+        }
+        if (GATE_ALARM_GATING_ENABLED
+            && (colony.getResearchManager() == null
+                || colony.getResearchManager().getResearchTree() == null
+                || !colony.getResearchManager().getResearchTree().isComplete(GATE_ALARM_RESEARCH))) {
             return;
         }
         BlockPos pos = rawPos.immutable();
@@ -540,45 +544,32 @@ public final class GuardCommandService {
         BlockState baseState = world.getBlockState(gateBase);
         GateKey gateKey = new GateKey(world.dimension(), gateBase);
         long now = world.getGameTime();
-        if (player != null) {
-            IColony gateColony = IColonyManager.getInstance()
-                .getColonyByPosFromDim(world.dimension(), gateBase);
-            if (gateColony != null && ownsGateConstruction(gateColony, player)) {
-                // Fast path for a colony player hitting or dismantling a gate inside their colony.
-                return;
-            }
-        }
         Long lastAlert = GATE_ALARM_TICKS.get(gateKey);
         if (lastAlert != null && now - lastAlert < GATE_ALERT_COOLDOWN_TICKS) {
             return;
         }
 
         Map<GuardKey, AbstractEntityCitizen> selected = new LinkedHashMap<>();
-        for (IColony colony : IColonyManager.getInstance().getColonies(world)) {
-            if (player != null && ownsGateConstruction(colony, player)) {
+        for (ICitizenData citizen : colony.getCitizenManager().getCitizens()) {
+            if (!(citizen.getJob() instanceof AbstractJobGuard<?>)) {
                 continue;
             }
-            for (ICitizenData citizen : colony.getCitizenManager().getCitizens()) {
-                if (!(citizen.getJob() instanceof AbstractJobGuard<?>)) {
-                    continue;
-                }
-                Optional<AbstractEntityCitizen> entity = citizen.getEntity();
-                if (entity.isEmpty()) {
-                    continue;
-                }
-                AbstractEntityCitizen guard = entity.get();
-                if (!guard.isAlive() || guard.level() != world
-                    || guard.blockPosition().distSqr(gateBase) > GATE_ALERT_RADIUS_SQR) {
-                    continue;
-                }
-                GuardKey guardKey = new GuardKey(colony.getID(), citizen.getId());
-                OrderEntry existing = ORDERS.get(guardKey);
-                if (existing != null && existing.group != null && !existing.group.gateAlarm) {
-                    // Keep a player's manual MOVE/HOLD assist route intact.
-                    continue;
-                }
-                selected.put(guardKey, guard);
+            Optional<AbstractEntityCitizen> entity = citizen.getEntity();
+            if (entity.isEmpty()) {
+                continue;
             }
+            AbstractEntityCitizen guard = entity.get();
+            if (!guard.isAlive() || guard.level() != world
+                || guard.blockPosition().distSqr(gateBase) > GATE_ALERT_RADIUS_SQR) {
+                continue;
+            }
+            GuardKey guardKey = new GuardKey(colony.getID(), citizen.getId());
+            OrderEntry existing = ORDERS.get(guardKey);
+            if (existing != null && existing.group != null && !existing.group.gateAlarm) {
+                // Keep a player's manual MOVE/HOLD assist route intact.
+                continue;
+            }
+            selected.put(guardKey, guard);
         }
         if (selected.isEmpty()) {
             return;
@@ -610,14 +601,6 @@ public final class GuardCommandService {
             detachGuard(guardKey);
             ORDERS.put(guardKey, new OrderEntry(group, 0));
         }
-    }
-
-    /** Players normally responsible for work on a gate in this colony must not raise an alarm. */
-    private static boolean ownsGateConstruction(IColony colony, Player player) {
-        return colony.getPermissions().isColonyMember(player)
-            || colony.getPermissions().hasPermission(player, Action.BREAK_BLOCKS)
-            || colony.getPermissions().hasPermission(player, Action.PLACE_BLOCKS)
-            || colony.getPermissions().hasPermission(player, Action.MANAGE_HUTS);
     }
 
     // ---------------------------------------------------------------------
