@@ -146,7 +146,7 @@
   "coloniestrivia.deploy.selection.building": "Select: Buildings",
   "coloniestrivia.deploy.selection.guards": "Select: Guards",
   "coloniestrivia.research.access.need_battlefield_command": "Requires the \"Battlefield Command\" research",
-  "coloniestrivia.research.access.need_troop_composition": "Requires the \"Troop Composition\" research",
+  "coloniestrivia.research.access.need_troop_composition": "Research \"Troop Composition\" to unlock further features",
   "coloniestrivia.tooltip.job_slot": " %s %d/%d",
   "coloniestrivia.tooltip.recruit.guards": " Guards %d/%d",
   "coloniestrivia.tooltip.recruit.role": " %d %s",

@@ -3995,6 +3995,7 @@ public final class BuildPlanner {
                     if (topIndex >= 0) {
                         if (mode == Mode.RECRUIT && topModes.get(topIndex) == HiringMode.AUTO) {
                             if (!isTroopCompositionUnlocked()) {
+                                applyBatchMode(HiringMode.AUTO);
                                 ResearchAccess.showTroopCompositionNotice();
                             } else {
                                 TroopCompositionPanel.open(currentEntries());

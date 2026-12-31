@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.7 — 2027-01-01
+
+### 中文
+
+- 未完成“兵种配比”研究时，征召模式中点击“自动”按钮现在仍会把所选建筑的雇佣模式设为自动，只阻止进入配比页面；提示 Tooltip 改为“研究‘兵种配比’以解锁进一步功能”。完成研究后点击“自动”仍打开配比页。
+- 版本提升到 0.9.7。
+
+### English
+
+- When the Troop Composition research is incomplete, clicking "Auto" in Recruit mode now still sets the selected buildings' hiring mode to Auto while blocking the composition page. The tooltip now reads "Research \"Troop Composition\" to unlock further features". With the research complete, clicking "Auto" still opens the composition page.
+- Version bumped to 0.9.7.
+
 ## 0.9.6 — 2027-01-01
 
 ### 中文

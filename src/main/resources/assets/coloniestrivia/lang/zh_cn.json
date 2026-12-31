@@ -146,7 +146,7 @@
   "coloniestrivia.deploy.selection.building": "选择：建筑",
   "coloniestrivia.deploy.selection.guards": "选择：卫兵",
   "coloniestrivia.research.access.need_battlefield_command": "需要研究“战场指挥”",
-  "coloniestrivia.research.access.need_troop_composition": "需要研究“兵种配比”",
+  "coloniestrivia.research.access.need_troop_composition": "研究“兵种配比”以解锁进一步功能",
   "coloniestrivia.tooltip.job_slot": " %s %d/%d",
   "coloniestrivia.tooltip.recruit.guards": " 卫兵 %d/%d",
   "coloniestrivia.tooltip.recruit.role": " %d %s",
