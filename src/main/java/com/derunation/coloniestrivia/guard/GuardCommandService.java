@@ -1,16 +1,23 @@
 package com.derunation.coloniestrivia.guard;
 
 import com.derunation.coloniestrivia.mixin.GuardPatrolAccessor;
+import com.derunation.coloniestrivia.mixin.GuardSleepInvoker;
+import com.minecolonies.api.blocks.decorative.AbstractBlockGate;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
 import com.minecolonies.api.colony.IColonyManager;
 import com.minecolonies.api.colony.buildings.IBuilding;
 import com.minecolonies.api.colony.jobs.IJob;
 import com.minecolonies.api.colony.permissions.Action;
+import com.minecolonies.api.entity.ai.combat.CombatAIStates;
+import com.minecolonies.api.entity.ai.statemachine.AIOneTimeEventTarget;
+import com.minecolonies.api.entity.ai.statemachine.states.AIWorkerState;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import com.minecolonies.core.colony.buildings.AbstractBuildingGuards;
 import com.minecolonies.core.colony.buildings.modules.settings.GuardPatrolModeSetting;
 import com.minecolonies.core.colony.buildings.modules.settings.GuardTaskSetting;
+import com.minecolonies.core.colony.jobs.AbstractJobGuard;
+import com.minecolonies.core.entity.ai.workers.guard.AbstractEntityAIGuard;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -18,12 +25,19 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.levelgen.Heightmap;
 
 /**
@@ -60,6 +74,10 @@ public final class GuardCommandService {
     /** A final waypoint with missing guards now gets up to five minutes instead of one. */
     private static final int FINAL_TIMEOUT_TICKS = 6000;
     private static final int GROUP_MAX_TICKS = 6000;
+    /** Radius around an attacked gate in which guards are temporarily pulled to defend it. */
+    public static final double GATE_ALERT_RADIUS = 50.0D;
+    private static final double GATE_ALERT_RADIUS_SQR = GATE_ALERT_RADIUS * GATE_ALERT_RADIUS;
+    private static final long GATE_ALERT_COOLDOWN_TICKS = 80L;
 
     /** Transient MOVE orders, one per guard. */
     private static final Map<GuardKey, OrderEntry> ORDERS = new HashMap<>();
@@ -67,6 +85,8 @@ public final class GuardCommandService {
     private static final Map<BuildingKey, BlockPos> HOLD_ANCHORS = new HashMap<>();
     /** Defence polyline assigned to each building (same for every building in a colony group). */
     private static final Map<BuildingKey, List<BlockPos>> DEFENSE_LINES = new HashMap<>();
+    /** Last gate-alert tick per gate column, so continuous mining does not rebuild the order every tick. */
+    private static final Map<GateKey, Long> GATE_ALARM_TICKS = new HashMap<>();
 
     private GuardCommandService() {
     }
@@ -78,6 +98,9 @@ public final class GuardCommandService {
     }
 
     private record GuardInfo(ICitizenData citizen, ResourceLocation jobKey, BlockPos buildingPos) {
+    }
+
+    private record GateKey(ResourceKey<Level> dimension, BlockPos pos) {
     }
 
     private static final class BuildingGuards {
@@ -111,10 +134,17 @@ public final class GuardCommandService {
         private final List<WaypointState> waypoints = new ArrayList<>();
         private final Set<GuardKey> members = new HashSet<>();
         private final long createdTick;
+        /** True for transient emergency gate-defense orders, which are hidden from manual command HUDs. */
+        private final boolean gateAlarm;
         private long finalWaitStart = -1L;
 
         private MoveGroup(long createdTick) {
+            this(createdTick, false);
+        }
+
+        private MoveGroup(long createdTick, boolean gateAlarm) {
             this.createdTick = createdTick;
+            this.gateAlarm = gateAlarm;
         }
     }
 
@@ -481,6 +511,115 @@ public final class GuardCommandService {
         nudgeAll(all);
     }
 
+    /**
+     * Pulls guards within {@link #GATE_ALERT_RADIUS} blocks of an attacked MineColonies wooden or
+     * iron gate toward that gate. Native guard tasks, posts and combat are not rewritten: a
+     * transient MOVE group drives the response and releases the guards after they arrive (or when
+     * the normal five-minute command timeout expires). Active manual map orders are not replaced.
+     * The alarm is rate-limited per gate column so holding left-click does not restart it every tick.
+     */
+    public static void alertGate(ServerLevel world, BlockPos rawPos) {
+        alertGate(world, rawPos, null);
+    }
+
+    /**
+     * @param player the player responsible for the attack, or null for a hostile mob/raider or an
+     *               unknown source. Colony members and players with build/manage permission in a
+     *               colony do not pull that colony's guards (normal dismantling must stay quiet).
+     */
+    public static void alertGate(ServerLevel world, BlockPos rawPos, Player player) {
+        if (world == null || rawPos == null) {
+            return;
+        }
+        BlockPos pos = rawPos.immutable();
+        if (!world.hasChunk(pos.getX() >> 4, pos.getZ() >> 4)
+            || !(world.getBlockState(pos).getBlock() instanceof AbstractBlockGate)) {
+            return;
+        }
+        BlockPos gateBase = gateBase(world, pos);
+        BlockState baseState = world.getBlockState(gateBase);
+        GateKey gateKey = new GateKey(world.dimension(), gateBase);
+        long now = world.getGameTime();
+        if (player != null) {
+            IColony gateColony = IColonyManager.getInstance()
+                .getColonyByPosFromDim(world.dimension(), gateBase);
+            if (gateColony != null && ownsGateConstruction(gateColony, player)) {
+                // Fast path for a colony player hitting or dismantling a gate inside their colony.
+                return;
+            }
+        }
+        Long lastAlert = GATE_ALARM_TICKS.get(gateKey);
+        if (lastAlert != null && now - lastAlert < GATE_ALERT_COOLDOWN_TICKS) {
+            return;
+        }
+
+        Map<GuardKey, AbstractEntityCitizen> selected = new LinkedHashMap<>();
+        for (IColony colony : IColonyManager.getInstance().getColonies(world)) {
+            if (player != null && ownsGateConstruction(colony, player)) {
+                continue;
+            }
+            for (ICitizenData citizen : colony.getCitizenManager().getCitizens()) {
+                if (!(citizen.getJob() instanceof AbstractJobGuard<?>)) {
+                    continue;
+                }
+                Optional<AbstractEntityCitizen> entity = citizen.getEntity();
+                if (entity.isEmpty()) {
+                    continue;
+                }
+                AbstractEntityCitizen guard = entity.get();
+                if (!guard.isAlive() || guard.level() != world
+                    || guard.blockPosition().distSqr(gateBase) > GATE_ALERT_RADIUS_SQR) {
+                    continue;
+                }
+                GuardKey guardKey = new GuardKey(colony.getID(), citizen.getId());
+                OrderEntry existing = ORDERS.get(guardKey);
+                if (existing != null && existing.group != null && !existing.group.gateAlarm) {
+                    // Keep a player's manual MOVE/HOLD assist route intact.
+                    continue;
+                }
+                selected.put(guardKey, guard);
+            }
+        }
+        if (selected.isEmpty()) {
+            return;
+        }
+        GATE_ALARM_TICKS.put(gateKey, now);
+
+        List<Map.Entry<GuardKey, AbstractEntityCitizen>> responders = new ArrayList<>(selected.entrySet());
+        responders.sort(Comparator.comparingDouble(
+            entry -> entry.getValue().blockPosition().distSqr(gateBase)
+        ));
+        List<AbstractEntityCitizen> guards = new ArrayList<>(responders.size());
+        for (Map.Entry<GuardKey, AbstractEntityCitizen> responder : responders) {
+            guards.add(responder.getValue());
+        }
+
+        BlockPos approach = gateApproach(world, gateBase, baseState, guards);
+        List<BlockPos> slots = buildSlots(world, null, approach, guards.size(), guards.size());
+        MoveGroup group = new MoveGroup(now, true);
+        Map<GuardKey, BlockPos> slotByGuard = new HashMap<>();
+        for (int i = 0; i < responders.size(); i++) {
+            GuardKey guardKey = responders.get(i).getKey();
+            AbstractEntityCitizen guard = responders.get(i).getValue();
+            group.members.add(guardKey);
+            slotByGuard.put(guardKey, slots.get(i));
+            wakeSleepingGuard(guard);
+        }
+        group.waypoints.add(new WaypointState(approach.immutable(), slotByGuard));
+        for (GuardKey guardKey : group.members) {
+            detachGuard(guardKey);
+            ORDERS.put(guardKey, new OrderEntry(group, 0));
+        }
+    }
+
+    /** Players normally responsible for work on a gate in this colony must not raise an alarm. */
+    private static boolean ownsGateConstruction(IColony colony, Player player) {
+        return colony.getPermissions().isColonyMember(player)
+            || colony.getPermissions().hasPermission(player, Action.BREAK_BLOCKS)
+            || colony.getPermissions().hasPermission(player, Action.PLACE_BLOCKS)
+            || colony.getPermissions().hasPermission(player, Action.MANAGE_HUTS);
+    }
+
     // ---------------------------------------------------------------------
     // AI target lookup (MOVE only)
     // ---------------------------------------------------------------------
@@ -628,7 +767,7 @@ public final class GuardCommandService {
                 }
                 minIndex = Math.min(minIndex, entry.index);
             }
-            if (sameGroup && common != null) {
+            if (sameGroup && common != null && !common.gateAlarm) {
                 List<BlockPos> anchors = new ArrayList<>();
                 for (WaypointState waypoint : common.waypoints) {
                     anchors.add(waypoint.anchor);
@@ -819,7 +958,75 @@ public final class GuardCommandService {
         return new WaypointState(target.immutable(), slots);
     }
 
-    /** Build distinct random slots; radius scales with command size; out-of-colony slots are pulled inward. */
+    private static BlockPos gateBase(ServerLevel world, BlockPos pos) {
+        BlockPos base = pos.immutable();
+        Object gateBlock = world.getBlockState(base).getBlock();
+        while (base.getY() > world.getMinBuildHeight()) {
+            BlockPos below = base.below();
+            if (world.getBlockState(below).getBlock() != gateBlock) {
+                break;
+            }
+            base = below;
+        }
+        return base;
+    }
+
+    /**
+     * Picks a standable spot beside the gate on the side where more responding guards currently
+     * stand, so the alarm normally gathers them on their own side of a closed gate.
+     */
+    private static BlockPos gateApproach(
+        ServerLevel world, BlockPos base, BlockState state, List<AbstractEntityCitizen> guards
+    ) {
+        Direction facing = state.getValue(BlockStateProperties.HORIZONTAL_FACING);
+        BlockPos best = null;
+        int bestScore = -1;
+        for (Direction side : new Direction[]{facing, facing.getOpposite()}) {
+            for (int distance = 1; distance <= 3; distance++) {
+                BlockPos candidate = base.relative(side, distance);
+                if (!isStandable(world, candidate)) {
+                    continue;
+                }
+                int score = 0;
+                for (AbstractEntityCitizen guard : guards) {
+                    double dx = guard.getX() - (base.getX() + 0.5D);
+                    double dz = guard.getZ() - (base.getZ() + 0.5D);
+                    if (dx * side.getStepX() + dz * side.getStepZ() > 0.0D) {
+                        score++;
+                    }
+                }
+                if (score > bestScore) {
+                    best = candidate;
+                    bestScore = score;
+                }
+                break;
+            }
+        }
+        return best == null ? base : best;
+    }
+
+    private static boolean isStandable(ServerLevel world, BlockPos pos) {
+        return world.getBlockState(pos).getCollisionShape(world, pos).isEmpty()
+            && world.getBlockState(pos.above()).getCollisionShape(world, pos.above()).isEmpty()
+            && !world.getBlockState(pos.below()).getCollisionShape(world, pos.below()).isEmpty();
+    }
+
+    /** Wakes a sleeping guard and returns it to NO_TARGET so the transient gate order can drive it. */
+    private static void wakeSleepingGuard(AbstractEntityCitizen guard) {
+        IJob<?> job = guard.getCitizenData() == null ? null : guard.getCitizenData().getJob();
+        if (job == null || !(job.getWorkerAI() instanceof AbstractEntityAIGuard<?, ?> ai)) {
+            return;
+        }
+        if (ai.getState() == AIWorkerState.GUARD_SLEEP) {
+            ((GuardSleepInvoker) ai).coloniestrivia$stopSleeping();
+            ai.registerTarget(new AIOneTimeEventTarget<>(CombatAIStates.NO_TARGET));
+        }
+    }
+
+    /**
+     * Build distinct random slots; radius scales with command size; out-of-colony slots are pulled
+     * inward when a colony is supplied (gate alarms pass null and keep their slots at the gate).
+     */
     private static List<BlockPos> buildSlots(
         ServerLevel world, IColony colony, BlockPos target, int count, int totalCommandSize
     ) {
@@ -838,7 +1045,7 @@ public final class GuardCommandService {
             }
             BlockPos candidate = target.offset(dx, 0, dz);
             double scale = 1.0D;
-            if (!colony.isCoordInColony(world, candidate)) {
+            if (colony != null && !colony.isCoordInColony(world, candidate)) {
                 while (scale > 0.01D && !colony.isCoordInColony(world, candidate)) {
                     scale *= 0.75D;
                     candidate = target.offset(
@@ -857,8 +1064,10 @@ public final class GuardCommandService {
         while (slots.size() < count) {
             slots.add(target);
         }
-        slots.sort(Comparator
-            .comparingDouble((BlockPos pos) -> pos.distSqr(colony.getCenter())).reversed());
+        if (colony != null) {
+            slots.sort(Comparator
+                .comparingDouble((BlockPos pos) -> pos.distSqr(colony.getCenter())).reversed());
+        }
         return slots;
     }
 
@@ -1225,5 +1434,6 @@ public final class GuardCommandService {
         ORDERS.clear();
         HOLD_ANCHORS.clear();
         DEFENSE_LINES.clear();
+        GATE_ALARM_TICKS.clear();
     }
 }

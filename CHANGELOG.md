@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.8.1 — 2026-12-31
+
+### 中文
+
+- 启用“同仇敌忾”研究门控：接收方卫兵所属殖民地必须已完成“同仇敌忾”，编队共享目标才会生效，`CT_FORMATION_AID` 也只会在此时输出。门控按接收卫兵自己的殖民地判断，因为一个编队可以包含多个殖民地的建筑。
+- 收敛“精锐斥候”的隔门索敌：
+  - 只有当普通视线被门或大门挡住、依靠精锐斥候的门类透明效果才能看到目标时，才把有效的三维索敌距离从增强后的最大 64 格减少 16 格，即最多 48 格。
+  - 无遮挡的普通视线、打开的门以及被其他方块遮挡的视线不受这 16 格削减影响。
+  - 搜索间隔仍为 40 tick，水平和垂直搜索盒仍为原来的 2 倍。
+  - 回滚追击/警戒基础距离翻倍：`getPersecutionDistance()` 恢复原生数值；攻击距离不变，骑兵冲锋未修改。
+- 新增大门遇袭响应：
+  - 木质大门/铁质大门（MineColonies `gate_wood`、`gate_iron`）遭到玩家攻击或拆除、箭矢/三叉戟命中，或突袭者使用破门 AI 时，吸引同一维度中距大门约 50 格内的卫兵。
+  - 使用临时移动命令把卫兵带到大门旁更靠近响应者的一侧，不修改原生警戒任务、岗位或编队；全部到达约 10 秒后返回原任务，若有人无法到达则按原命令超时规则释放。睡眠中的卫兵会被唤醒并响应。
+  - 连续攻击时每个门列最多每 80 tick 触发一次，避免每 tick 重置卫兵的命令。
+  - 本殖民地成员，或拥有该殖民地放置方块、破坏方块、管理建筑权限的玩家拆门/打门不会吸引该殖民地卫兵；外来玩家、突袭者、敌对箭矢等仍会触发。殖民地公民射出的流矢不会触发。玩家自己下达的地图移动/集结命令不会被门警覆盖。
+- 版本提升到 0.8.1。
+
+### English
+
+- Enabled the Shared Enmity research gate: a receiving guard's own colony must have completed Shared Enmity before formation target sharing applies, and `CT_FORMATION_AID` is logged only when that gate is open. The check is per receiving guard because one formation can contain buildings from multiple colonies.
+- Refined Elite Scouts' door-aware target acquisition:
+  - When the normal line of sight is blocked by a door/gate and the target is visible only because Elite Scouts makes that block transparent, the effective 3D acquisition range is reduced by 16 blocks from the enhanced maximum of 64, giving a maximum of 48.
+  - Clear lines of sight, open doors and lines blocked by other solid blocks are not shortened by this 16-block reduction.
+  - The search interval remains 40 ticks and the horizontal/vertical search box remains doubled.
+  - Reverted the doubled base pursuit/guard distance: `getPersecutionDistance()` now returns its native value again. Attack distance and the cavalry charge are unchanged.
+- Added a gate-attack response:
+  - When a MineColonies wooden or iron gate (`gate_wood`, `gate_iron`) is attacked or broken by a player, hit by an arrow/trident, or worked on by a raider's door-breaking AI, guards in the same dimension within about 50 blocks are drawn toward the gate.
+  - A transient move order gathers them beside the gate on the side where more responders stand. Native guard tasks, posts and formations are not modified. They return after all responders arrive (about 10 seconds), or on the existing command timeout if someone cannot arrive. Sleeping guards are woken.
+  - Continuous attacks are rate-limited to one alarm per gate column every 80 ticks, so holding left-click does not rebuild the order every tick.
+  - Colony members and players with place, break or building-management permission in that colony do not pull that colony's guards by attacking or dismantling a gate. Foreign players, raiders and hostile arrows still trigger a response. Arrows owned by colony citizens are ignored. Player-issued manual map MOVE/HOLD routes are not overwritten.
+- Version bumped to 0.8.1.
+
 ## 0.8.0 — 2026-12-31
 
 ### 中文

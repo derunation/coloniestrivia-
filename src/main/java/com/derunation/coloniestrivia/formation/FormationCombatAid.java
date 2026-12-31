@@ -20,18 +20,16 @@ import net.minecraft.world.entity.LivingEntity;
  * Shared Enmity: once one guard in a formation enters combat, the other formation guards acquire
  * the same enemy through MineColonies' own threat table and combat state machine.
  *
- * <p>The research gate is deliberately disabled for this version, so the effect is active while
- * the research node can still be displayed and completed independently. Set
- * {@link #GATING_ENABLED} to true when the research should become a real prerequisite. The gate
- * checks each receiving guard's own colony, since one formation can contain buildings from more
- * than one colony.</p>
+ * <p>The research gate is active: each receiving guard's own colony must have completed Shared
+ * Enmity. One formation can contain buildings from more than one colony, so the check is done for
+ * the receiving guard rather than once for the whole formation.</p>
  */
 public final class FormationCombatAid {
     public static final ResourceLocation RESEARCH_ID =
         ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/shared_enmity");
 
-    /** Temporarily disabled: the effect is active without completing Shared Enmity. */
-    public static final boolean GATING_ENABLED = false;
+    /** When true, a guard only receives the formation aid after its colony completed Shared Enmity. */
+    public static final boolean GATING_ENABLED = true;
 
     private static final int TICK_INTERVAL = 5;
     private static final int HELP_THREAT = 20;
