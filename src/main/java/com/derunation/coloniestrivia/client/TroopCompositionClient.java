@@ -86,7 +86,8 @@ public final class TroopCompositionClient {
         return capacity;
     }
 
-    private static Map<String, Integer> currentGuardCounts(IBuildingView building) {
+    /** Currently assigned guards per guard profession on this building. */
+    public static Map<String, Integer> currentGuardCounts(IBuildingView building) {
         Map<String, Integer> counts = new HashMap<>();
         for (IAssignmentModuleView module : building.getModuleViews(IAssignmentModuleView.class)) {
             if (module.getJobEntry() == null) {

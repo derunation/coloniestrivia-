@@ -137,7 +137,7 @@ public final class LogisticsService {
                         continue;
                     }
                     if (LogisticsRules.EXACT.equals(stored.mode)
-                        && itemFromId(stored.item) == null) {
+                        && !validStoredItem(stored.slot, stored.item)) {
                         continue;
                     }
                     rules.put(stored.slot, new Rule(stored.mode,
@@ -262,11 +262,20 @@ public final class LogisticsService {
             }
             if (LogisticsRules.NONE.equals(rule.mode())) {
                 result.put(rule.slot(), new Rule(LogisticsRules.NONE, ""));
-            } else if (LogisticsRules.EXACT.equals(rule.mode()) && itemFromId(rule.item()) != null) {
-                result.put(rule.slot(), new Rule(LogisticsRules.EXACT, rule.item()));
+            } else if (LogisticsRules.EXACT.equals(rule.mode())) {
+                boolean valid = LogisticsRules.CONSUMABLE.equals(rule.slot())
+                    ? Consumables.isValid(rule.item()) : itemFromId(rule.item()) != null;
+                if (valid) {
+                    result.put(rule.slot(), new Rule(LogisticsRules.EXACT, rule.item()));
+                }
             }
         }
         return result;
+    }
+
+    private static boolean validStoredItem(String slot, String item) {
+        return LogisticsRules.CONSUMABLE.equals(slot)
+            ? Consumables.isValid(item) : itemFromId(item) != null;
     }
 
     private static void sendState(ServerPlayer player, int colonyId, String error) {
@@ -337,9 +346,11 @@ public final class LogisticsService {
             return false;
         }
         for (Rule rule : rules.values()) {
-            if (rule != null && LogisticsRules.EXACT.equals(rule.mode())
-                && itemId.equals(rule.item())) {
-                return true;
+            if (rule != null && LogisticsRules.EXACT.equals(rule.mode())) {
+                String configuredItem = Consumables.itemId(rule.item());
+                if (itemId.equals(rule.item()) || itemId.equals(configuredItem)) {
+                    return true;
+                }
             }
         }
         return false;
@@ -400,6 +411,42 @@ public final class LogisticsService {
         return rules;
     }
 
+    /**
+     * The exact consumable rule configured for this guard's colony/building type/job, or null
+     * when no consumable is configured (or the research is not complete).
+     */
+    public static String consumableRule(AbstractEntityCitizen worker) {
+        if (worker == null) {
+            return null;
+        }
+        ICitizenData data = worker.getCitizenData();
+        if (data == null || data.getColony() == null || data.getJob() == null
+            || data.getJob().getJobRegistryEntry() == null || data.getWorkBuilding() == null
+            || data.getWorkBuilding().getBuildingType() == null) {
+            return null;
+        }
+        var researchManager = data.getColony().getResearchManager();
+        var researchTree = researchManager == null ? null : researchManager.getResearchTree();
+        if (researchTree == null || !researchTree.isComplete(ART_OF_WAR_RESEARCH)
+            || !researchTree.isComplete(STANDARDIZED_ARMOR_RESEARCH)) {
+            return null;
+        }
+        String buildingType = data.getWorkBuilding().getBuildingType().getRegistryName().toString();
+        String job = data.getJob().getJobRegistryEntry().getKey().toString();
+        if (!LogisticsRules.isKnownBuildingType(buildingType)
+            || !LogisticsRules.isKnownJob(buildingType, job)) {
+            return null;
+        }
+        Map<String, Rule> configured = CONFIG.get(key(
+            data.getColony().getID(), buildingType, job));
+        Rule rule = configured == null ? null : configured.get(LogisticsRules.CONSUMABLE);
+        if (rule == null || !LogisticsRules.EXACT.equals(rule.mode())
+            || !Consumables.isValid(rule.item())) {
+            return null;
+        }
+        return rule.item();
+    }
+
     private static Map<String, Rule> computeEffectiveRules(
         AbstractEntityAIFight<?, ?> ai, AbstractEntityCitizen worker
     ) {
@@ -431,9 +478,13 @@ public final class LogisticsService {
             }
             if (LogisticsRules.NONE.equals(rule.mode())) {
                 result.put(slot, rule);
-            } else if (LogisticsRules.EXACT.equals(rule.mode())
-                && validExact(worker, building, job, slot, rule.item())) {
-                result.put(slot, rule);
+            } else if (LogisticsRules.EXACT.equals(rule.mode())) {
+                boolean valid = LogisticsRules.CONSUMABLE.equals(slot)
+                    ? Consumables.isValid(rule.item())
+                    : validExact(worker, building, job, slot, rule.item());
+                if (valid) {
+                    result.put(slot, rule);
+                }
             }
         }
         return result;

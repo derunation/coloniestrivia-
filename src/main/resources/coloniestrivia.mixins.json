@@ -26,6 +26,7 @@
     "EpicFightGuardReachMixin",
     "FarmFieldPlotResizeMessageMixin",
     "GuardCommandMixin",
+    "GuardConsumableAIStopMixin",
     "GuardFightLogisticsMixin",
     "GuardBusySearchEliteScoutMixin",
     "GuardCompositionHiringMixin",
@@ -64,6 +65,7 @@
     "WindowBuildDecorationMixin",
     "LevelReaderBiomeMixin",
     "DepthGaugeMixin",
+    "EpicColoniesPotionDrinkAnimationMixin",
     "WindowHutAllInventoryMixin"
   ],
   "injectors": {

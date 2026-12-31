@@ -1,6 +1,7 @@
 package com.derunation.coloniestrivia.client;
 
 import com.derunation.coloniestrivia.combat.CavalryEquipmentTypes;
+import com.derunation.coloniestrivia.logistics.Consumables;
 import com.derunation.coloniestrivia.logistics.LogisticsRules;
 import com.derunation.coloniestrivia.logistics.LogisticsRules.Entry;
 import com.derunation.coloniestrivia.logistics.LogisticsRules.SlotRule;
@@ -92,7 +93,7 @@ public final class LogisticsPanel {
     private static List<Item> cachedItems = List.of();
     private static String filteredKey = "";
     private static List<Item> filteredItems = List.of();
-    private static Item hoveredItem;
+    private static ItemStack hoveredStack;
     private static String hoveredBuildingType;
     private static String hoveredJob;
     private static int hoveredTier = -1;
@@ -124,7 +125,9 @@ public final class LogisticsPanel {
     ) {
     }
 
-    private record ItemDisplayRow(boolean header, int tier, Item item, int blocked) {
+    private record ItemDisplayRow(
+        boolean header, int tier, ItemStack stack, int blocked, String ruleValue
+    ) {
     }
 
     // ------------------------------------------------------------------
@@ -136,7 +139,7 @@ public final class LogisticsPanel {
         page = 0;
         slotScroll = 0;
         selectedSlotId = null;
-        hoveredItem = null;
+        hoveredStack = null;
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.level == null) {
             colonyId = -1;
@@ -170,7 +173,7 @@ public final class LogisticsPanel {
         if (searchBox != null) {
             searchBox.setFocused(false);
         }
-        hoveredItem = null;
+        hoveredStack = null;
         hoveredBuildingType = null;
         hoveredJob = null;
         hoveredTier = -1;
@@ -292,7 +295,7 @@ public final class LogisticsPanel {
         page = 0;
         cacheKey = "";
         filteredKey = "";
-        hoveredItem = null;
+        hoveredStack = null;
     }
 
     private static void selectBuilding(String buildingType) {
@@ -380,6 +383,9 @@ public final class LogisticsPanel {
                 Component.translatable("coloniestrivia.logistics.slot." + slot).getString(),
                 slot, null, armorTargets));
         }
+        result.add(new SlotEntry("CONSUMABLE",
+            Component.translatable("coloniestrivia.logistics.slot.CONSUMABLE").getString(),
+            LogisticsRules.CONSUMABLE, null, armorTargets));
         for (String job : jobs) {
             List<Target> targets = new ArrayList<>();
             for (String type : types) {
@@ -613,6 +619,10 @@ public final class LogisticsPanel {
         if (itemId == null || itemId.isEmpty()) {
             return null;
         }
+        ItemStack consumable = Consumables.stackForRule(itemId);
+        if (consumable != null) {
+            return consumable;
+        }
         var location = net.minecraft.resources.ResourceLocation.tryParse(itemId);
         if (location == null) {
             return null;
@@ -705,7 +715,7 @@ public final class LogisticsPanel {
     public static void render(
         MapScreen screen, GuiGraphics graphics, int mouseX, int mouseY, float partialTick
     ) {
-        hoveredItem = null;
+        hoveredStack = null;
         hoveredBuildingType = null;
         hoveredJob = null;
         hoveredTier = -1;
@@ -742,8 +752,8 @@ public final class LogisticsPanel {
             int index = LogisticsRules.ALL_JOBS.indexOf(hoveredJob);
             int count = index >= 0 ? jobCounts[index] : 0;
             screen.setTooltipForNextRenderPass(Component.literal(count + " " + name.getString()));
-        } else if (hoveredItem != null) {
-            showItemTooltip(screen, hoveredItem);
+        } else if (hoveredStack != null) {
+            showItemTooltip(screen, hoveredStack);
         } else if (hoveredTier >= 0 && hoveredTierBlocked > 0) {
             screen.setTooltipForNextRenderPass(Component.translatable(
                 "coloniestrivia.logistics.tier.tooltip", hoveredTierBlocked));
@@ -751,12 +761,11 @@ public final class LogisticsPanel {
         graphics.flush();
     }
 
-    private static void showItemTooltip(MapScreen screen, Item item) {
+    private static void showItemTooltip(MapScreen screen, ItemStack stack) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null || minecraft.player == null) {
             return;
         }
-        ItemStack stack = new ItemStack(item);
         List<net.minecraft.util.FormattedCharSequence> lines = stack.getTooltipLines(
             Item.TooltipContext.of(minecraft.level),
             minecraft.player,
@@ -1012,10 +1021,8 @@ public final class LogisticsPanel {
                     displayRow.blocked() == 0 ? 0xFFFFFFFF : 0xFFFF5555, false);
                 continue;
             }
-            Item item = displayRow.item();
-            ItemStack stack = new ItemStack(item);
-            boolean exact = exactItem != null
-                && exactItem.equals(BuiltInRegistries.ITEM.getKey(item).toString());
+            ItemStack stack = displayRow.stack();
+            boolean exact = exactItem != null && exactItem.equals(displayRow.ruleValue());
             if (exact) {
                 graphics.fill(cm.itemX, rowY, cm.itemX + cm.itemW, rowY + ROW_HEIGHT,
                     0xFF253C5C);
@@ -1023,7 +1030,7 @@ public final class LogisticsPanel {
                 graphics.fill(cm.itemX, rowY, cm.itemX + cm.itemW, rowY + ROW_HEIGHT, HOVER);
             }
             if (hovered) {
-                hoveredItem = item;
+                hoveredStack = stack;
             }
             graphics.renderItem(stack, cm.itemX + 3, rowY + 1);
             String name = stack.getHoverName().getString();
@@ -1425,6 +1432,19 @@ public final class LogisticsPanel {
         if (entry == null) {
             return rows;
         }
+        if (LogisticsRules.CONSUMABLE.equals(entry.ruleSlot())) {
+            String query = searchQuery().trim().toLowerCase(Locale.ROOT);
+            for (Consumables.Option option : Consumables.options()) {
+                ItemStack stack = option.stack();
+                String name = stack.getHoverName().getString();
+                if (!query.isEmpty()
+                    && !PinyinSearch.matches(name, option.potionId(), query)) {
+                    continue;
+                }
+                rows.add(new ItemDisplayRow(false, 0, stack, 0, option.rule()));
+            }
+            return rows;
+        }
         Map<Integer, List<Item>> byTier = new HashMap<>();
         for (Item item : filteredItems) {
             int tier = tierFor(entry, new ItemStack(item));
@@ -1436,7 +1456,7 @@ public final class LogisticsPanel {
                 continue;
             }
             int blocked = blockedBuildingCount(entry, tier, colony);
-            rows.add(new ItemDisplayRow(true, tier, null, blocked));
+            rows.add(new ItemDisplayRow(true, tier, null, blocked, null));
             items.sort((first, second) -> {
                 ItemStack firstStack = new ItemStack(first);
                 ItemStack secondStack = new ItemStack(second);
@@ -1454,7 +1474,8 @@ public final class LogisticsPanel {
                     .compareTo(BuiltInRegistries.ITEM.getKey(second).toString());
             });
             for (Item item : items) {
-                rows.add(new ItemDisplayRow(false, tier, item, blocked));
+                rows.add(new ItemDisplayRow(false, tier, new ItemStack(item), blocked,
+                    BuiltInRegistries.ITEM.getKey(item).toString()));
             }
         }
         return rows;
@@ -1497,6 +1518,12 @@ public final class LogisticsPanel {
         cacheKey = key;
         if (entry == null) {
             cachedItems = List.of();
+            filteredKey = "";
+            return;
+        }
+        if (LogisticsRules.CONSUMABLE.equals(entry.ruleSlot())) {
+            cachedItems = List.of();
+            filteredItems = List.of();
             filteredKey = "";
             return;
         }
@@ -1746,9 +1773,9 @@ public final class LogisticsPanel {
                 int index = page * cm.rows + row;
                 if (row >= 0 && row < cm.rows && index >= 0
                     && index < displayRows.size() && !displayRows.get(index).header()) {
-                    Item item = displayRows.get(index).item();
+                    ItemDisplayRow displayRow = displayRows.get(index);
                     applyRuleToEntry(selectedEntry, LogisticsRules.EXACT,
-                        BuiltInRegistries.ITEM.getKey(item).toString());
+                        displayRow.ruleValue());
                 }
             }
             return true;

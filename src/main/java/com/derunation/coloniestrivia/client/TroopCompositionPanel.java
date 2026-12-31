@@ -647,11 +647,12 @@ public final class TroopCompositionPanel {
     }
 
     private static DismissDialogLayout dismissDialogLayout(MapScreen screen) {
-        int w = Math.max(260, Math.min(380, screen.width - 24));
-        int h = 96;
-        int x = Math.max(0, (screen.width - w) / 2);
+        Layout layout = layout(screen);
+        int w = layout.w();
+        int h = 72;
+        int x = layout.x();
         int y = Math.max(0, (screen.height - h) / 2);
-        int buttonW = Math.min(72, Math.max(48, (w - 24) / 4));
+        int buttonW = Math.min(72, Math.max(40, (w - 24) / 4));
         int gap = 10;
         int total = buttonW * 2 + gap;
         int yesX = x + (w - total) / 2;
@@ -670,22 +671,16 @@ public final class TroopCompositionPanel {
             dialog.x() + dialog.w(), dialog.y() + dialog.h(), BG);
         drawBorder(graphics, dialog.x(), dialog.y(), dialog.w(), dialog.h(), BORDER);
         int cx = dialog.x() + dialog.w() / 2;
-        graphics.drawCenteredString(font,
-            Component.translatable("coloniestrivia.troop.conflict.title"),
-            cx, dialog.y() + 8, TEXT);
-        String question = font.plainSubstrByWidth(
-            Component.translatable("coloniestrivia.troop.conflict.question").getString(),
-            dialog.w() - 16);
-        graphics.drawCenteredString(font, Component.literal(question),
-            cx, dialog.y() + 24, TEXT);
-        graphics.drawCenteredString(font,
-            Component.translatable("coloniestrivia.troop.conflict.count", previewConflictCount),
-            cx, dialog.y() + 38, TEXT);
-        String note = font.plainSubstrByWidth(
-            Component.translatable("coloniestrivia.troop.conflict.note").getString(),
-            dialog.w() - 16);
-        graphics.drawCenteredString(font, Component.literal(note),
-            cx, dialog.y() + 52, HINT);
+        String mismatch = font.plainSubstrByWidth(Component.translatable(
+            "coloniestrivia.troop.conflict.mismatch", previewConflictCount).getString(),
+            Math.max(0, dialog.w() - 12));
+        graphics.drawCenteredString(font, Component.literal(mismatch),
+            cx, dialog.y() + 12, TEXT);
+        String confirm = font.plainSubstrByWidth(Component.translatable(
+            "coloniestrivia.troop.conflict.confirm").getString(),
+            Math.max(0, dialog.w() - 12));
+        graphics.drawCenteredString(font, Component.literal(confirm),
+            cx, dialog.y() + 28, TEXT);
         boolean yesHovered = inRect(mouseX, mouseY, dialog.yesX(), dialog.buttonY(),
             dialog.buttonW(), dialog.buttonH());
         boolean noHovered = inRect(mouseX, mouseY, dialog.noX(), dialog.buttonY(),

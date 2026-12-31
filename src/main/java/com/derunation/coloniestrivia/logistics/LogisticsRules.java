@@ -18,8 +18,10 @@ public final class LogisticsRules {
     public static final String FEET = "FEET";
     public static final String MAINHAND = "MAINHAND";
     public static final String OFFHAND = "OFFHAND";
+    public static final String CONSUMABLE = "CONSUMABLE";
 
-    public static final List<String> SLOTS = List.of(HEAD, CHEST, LEGS, FEET, MAINHAND, OFFHAND);
+    public static final List<String> SLOTS =
+        List.of(HEAD, CHEST, LEGS, FEET, MAINHAND, OFFHAND, CONSUMABLE);
 
     private LogisticsRules() {
     }
@@ -67,6 +69,7 @@ public final class LogisticsRules {
         if (JOB_KNIGHT.equals(job) || JOB_CAVALRY.equals(job)) {
             slots.add(OFFHAND);
         }
+        slots.add(CONSUMABLE);
         return slots;
     }
 

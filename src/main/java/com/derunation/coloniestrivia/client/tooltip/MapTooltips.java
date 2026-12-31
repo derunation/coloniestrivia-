@@ -22,7 +22,6 @@ public final class MapTooltips {
     static {
         register(new HutTitleTooltip());
         register(new HutStateTooltip());
-        register(new TroopCompositionTooltip());
         register(new DecorationTooltip());
         register(new FieldTitleTooltip());
         register(new FieldCropTooltip());
@@ -40,6 +39,10 @@ public final class MapTooltips {
     }
 
     public static List<Component> linesFor(MapIcon icon) {
+        List<Component> composition = TroopCompositionTooltip.summaryLines(icon);
+        if (composition != null) {
+            return composition;
+        }
         List<Component> lines = new ArrayList<>();
         for (IconTooltipProvider provider : PROVIDERS) {
             try {

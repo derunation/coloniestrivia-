@@ -258,6 +258,7 @@
   "coloniestrivia.logistics.slot.CHEST": "Chestplate",
   "coloniestrivia.logistics.slot.LEGS": "Leggings",
   "coloniestrivia.logistics.slot.FEET": "Boots",
+  "coloniestrivia.logistics.slot.CONSUMABLE": "Consumables",
   "coloniestrivia.logistics.slot.MAINHAND": "Main hand",
   "coloniestrivia.logistics.slot.OFFHAND": "Off hand",
   "coloniestrivia.logistics.mode.AUTO": "Auto (vanilla)",
@@ -270,8 +271,11 @@
   "coloniestrivia.logistics.search": "Search items",
   "coloniestrivia.logistics.search.hint": "Search items (pinyin supported)",
   "coloniestrivia.logistics.hint": "Click a slot to choose an item; exact items match by ID and fall back to Auto where a building's level upper bound is exceeded.",
-  "coloniestrivia.logistics.help": "Select work buildings and matching jobs, then configure their default equipment",
+  "coloniestrivia.logistics.help": "Select work buildings and matching jobs, then configure default equipment and consumables (guards drink below 50% health)",
   "coloniestrivia.logistics.no_items": "No matching items",
+  "coloniestrivia.command.debug.drink.no_target": "No living entity is under the crosshair.",
+  "coloniestrivia.command.debug.drink.busy": "%s is already drinking or has another drink scheduled.",
+  "coloniestrivia.command.debug.drink.started": "%s is drinking a Potion of Regeneration.",
   "coloniestrivia.logistics.prev": "Previous",
   "coloniestrivia.logistics.next": "Next",
   "coloniestrivia.logistics.one_handed": "One-handed",
@@ -302,12 +306,9 @@
   ,"coloniestrivia.troop.error.save": "Saving failed, please try again."
   ,"coloniestrivia.troop.saved": "Troop composition saved."
   ,"coloniestrivia.troop.previewing": "Checking current guards..."
-  ,"coloniestrivia.troop.conflict.title": "Troop Composition Conflict"
-  ,"coloniestrivia.troop.conflict.question": "Dismiss guards that conflict with this assignment?"
-  ,"coloniestrivia.troop.conflict.count": "Conflicting guards: %s"
-  ,"coloniestrivia.troop.conflict.note": "Choose No to keep them and fill vacancies only."
+  ,"coloniestrivia.troop.conflict.mismatch": "There are %s guards whose profession does not match this assignment"
+  ,"coloniestrivia.troop.conflict.confirm": "Dismiss them?"
   ,"coloniestrivia.troop.conflict.yes": "Yes"
   ,"coloniestrivia.troop.conflict.no": "No"
-  ,"coloniestrivia.tooltip.troop_plan.header": "Troop composition:"
-  ,"coloniestrivia.tooltip.troop_plan.job": "%s: %s"
+  ,"coloniestrivia.tooltip.troop_plan.job": "%s %s/%s"
 }

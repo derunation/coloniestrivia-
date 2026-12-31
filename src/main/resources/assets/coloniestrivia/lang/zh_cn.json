@@ -258,6 +258,7 @@
   "coloniestrivia.logistics.slot.CHEST": "胸甲",
   "coloniestrivia.logistics.slot.LEGS": "护腿",
   "coloniestrivia.logistics.slot.FEET": "靴子",
+  "coloniestrivia.logistics.slot.CONSUMABLE": "消耗品",
   "coloniestrivia.logistics.slot.MAINHAND": "主手",
   "coloniestrivia.logistics.slot.OFFHAND": "副手",
   "coloniestrivia.logistics.mode.AUTO": "自动（原版）",
@@ -270,8 +271,11 @@
   "coloniestrivia.logistics.search": "搜索物品",
   "coloniestrivia.logistics.search.hint": "搜索物品（支持拼音）",
   "coloniestrivia.logistics.hint": "点击槽位选择装备；指定装备仅按 ID 匹配，超出各建筑等级上限时该部位回退原版自动规则。",
-  "coloniestrivia.logistics.help": "选择工作建筑与对应职业，并配置其默认装备",
+  "coloniestrivia.logistics.help": "选择工作建筑与对应职业，配置默认装备与消耗品（守卫生命值低于50%时饮用）",
   "coloniestrivia.logistics.no_items": "没有匹配的物品",
+  "coloniestrivia.command.debug.drink.no_target": "准心没有指向存活实体。",
+  "coloniestrivia.command.debug.drink.busy": "%s 正在饮用或已安排了其他饮用。",
+  "coloniestrivia.command.debug.drink.started": "已让 %s 饮用 I 级再生药水。",
   "coloniestrivia.logistics.prev": "上一页",
   "coloniestrivia.logistics.next": "下一页",
   "coloniestrivia.logistics.one_handed": "单手",
@@ -302,12 +306,9 @@
   ,"coloniestrivia.troop.error.save": "保存失败，请重试。"
   ,"coloniestrivia.troop.saved": "兵种配比已保存。"
   ,"coloniestrivia.troop.previewing": "正在检查现有卫兵…"
-  ,"coloniestrivia.troop.conflict.title": "兵种配比冲突"
-  ,"coloniestrivia.troop.conflict.question": "解雇与本次分配方式冲突的卫兵？"
-  ,"coloniestrivia.troop.conflict.count": "冲突卫兵：%s 名"
-  ,"coloniestrivia.troop.conflict.note": "选择“否”会保留这些卫兵，仅填补空缺岗位。"
+  ,"coloniestrivia.troop.conflict.mismatch": "有%s名卫兵的职业与本次分配不符"
+  ,"coloniestrivia.troop.conflict.confirm": "是否将他们解雇？"
   ,"coloniestrivia.troop.conflict.yes": "是"
   ,"coloniestrivia.troop.conflict.no": "否"
-  ,"coloniestrivia.tooltip.troop_plan.header": "兵种配比："
-  ,"coloniestrivia.tooltip.troop_plan.job": "%s：%s"
+  ,"coloniestrivia.tooltip.troop_plan.job": "%s %s/%s"
 }

@@ -1,6 +1,7 @@
 package com.derunation.coloniestrivia;
 
 import com.derunation.coloniestrivia.client.ClientBootstrap;
+import com.derunation.coloniestrivia.command.DrinkDebugCommand;
 import com.derunation.coloniestrivia.combat.CavalryEquipmentTypes;
 import com.derunation.coloniestrivia.combat.CavalryChargeCombat;
 import com.derunation.coloniestrivia.combat.CavalryChargeGoal;
@@ -9,6 +10,7 @@ import com.derunation.coloniestrivia.formation.FormationService;
 import com.derunation.coloniestrivia.formation.FormationCombatAid;
 import com.derunation.coloniestrivia.guard.GuardCommandService;
 import com.derunation.coloniestrivia.guard.TroopCompositionService;
+import com.derunation.coloniestrivia.logistics.GuardConsumableService;
 import com.derunation.coloniestrivia.logistics.LogisticsService;
 import com.derunation.coloniestrivia.network.RemoteBuildingRequestMessage;
 import com.derunation.coloniestrivia.network.RemoteBuildingResponseMessage;
@@ -51,6 +53,7 @@ import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -72,6 +75,7 @@ public final class ColoniesTrivia {
             FormationService.reset();
             StockScanService.clearAll();
             LogisticsService.clear();
+            GuardConsumableService.clear();
             TroopCompositionService.clear();
             CavalryChargeGoal.clearAll();
         });
@@ -89,14 +93,20 @@ public final class ColoniesTrivia {
                 TroopCompositionService.syncOverview(player);
             }
         });
+        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event ->
+            GuardConsumableService.cancelDrink(event.getEntity()));
         NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event ->
             StockScanService.tick(event.getServer()));
         NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event ->
+            GuardConsumableService.tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event ->
             FormationCombatAid.tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(RegisterCommandsEvent.class, event ->
+            DrinkDebugCommand.register(event.getDispatcher()));
         if (FMLEnvironment.dist.isClient()) {
             ClientBootstrap.init(container);
         }
-        LOGGER.info("Colonies Trivia 0.9.4 loaded: common server logic and client map UI are initialized by side.");
+        LOGGER.info("Colonies Trivia 0.9.5 loaded: common server logic and client map UI are initialized by side.");
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {

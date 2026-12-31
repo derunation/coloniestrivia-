@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.9.5 — 2027-01-01
+
+### 中文
+
+- 兵种配比冲突确认弹窗的宽度改为与中间菜单一致的动态宽度，文本精简为居中的两行：“有 X 名卫兵的职业与本次分配不符 / 是否将他们解雇？”。
+- 已保存配比的建筑地图 Tooltip 精简为建筑名，以及每个具体职业一行 `职业 现有/计划`；含自动岗位时最后显示 `自动 现有/计划`。其他通用 Tooltip 行在这类建筑上不再显示。
+- 后勤新增“消耗品”部位，可选治疗药水、强效治疗药水、再生药水、强效再生药水（共 4 个带药水组件的物品，按配比作用域保存）。配置后卫兵默认在背包中保持 2 瓶：先从建筑库存取用，不足时通过殖民地请求系统补货；生命值严格低于 50% 且未在饮用时饮用一瓶。再生类药水在已有再生效果时不重复饮用。
+- 卫兵饮用期间暂停其 MineColonies AI，避免盾牌、弓等原生物品使用打断饮用；完成后恢复原主手武器并施加药水效果。EpicColonies 公民的药水饮用动画改为其已注册的 `LivingMotions.DRINK`（`BIPED_DRINK`），其他物品使用保持 `USE`；未安装 EpicColonies 时使用原版 `UseAnim.DRINK`。
+- 新增 OP 调试命令 `/coloniestrivia debug drink`：让准心指向的存活实体获得并完成饮用一瓶 I 级再生药水，然后恢复原主手并清理临时药水。
+- 版本提升到 0.9.5。
+
+### English
+
+- The troop composition conflict dialog now uses the dynamic width of the middle menu. Its text is reduced to two centered lines: "There are X guards whose profession does not match this assignment / Dismiss them?".
+- Saved-composition building tooltips are reduced to the building name and one `profession current/planned` line per concrete profession, plus an `Auto current/planned` line when Auto slots exist. Generic tooltip lines are no longer shown for these buildings.
+- Logistics now has a Consumables slot offering Potion of Healing, Potion of Strong Healing, Potion of Regeneration and Potion of Strong Regeneration (four potion-component item variants, stored per building-type/job scope). Guards keep two bottles in their inventory, pulling from building stock first and requesting from the colony request system when short, and drink one when strictly below 50% health and not already drinking. Regeneration potions are skipped while a regeneration effect is already active.
+- While drinking, the guard's MineColonies AI is paused so shields, bows and other native item uses cannot interrupt it. The original main-hand weapon is restored and the potion effect applied on completion. Epic Colonies citizens use the already-registered `LivingMotions.DRINK` motion (`BIPED_DRINK`) for potion drinking; other item uses keep `USE`. Without Epic Colonies the vanilla `UseAnim.DRINK` is used.
+- Added the OP debug command `/coloniestrivia debug drink`: the living entity under the crosshair receives and completes a Potion of Regeneration, after which its original main-hand item is restored and the temporary potion is cleaned up.
+- Version bumped to 0.9.5.
+
 ## 0.9.4 — 2027-01-01
 
 ### 中文
