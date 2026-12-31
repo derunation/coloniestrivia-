@@ -40,6 +40,7 @@
     "MobGoalSelectorAccessor",
     "OpenInventoryMessageMixin",
     "RaiderBreakGateAidMixin",
+    "SomniaBrewingRecipeMixin",
     "TargetAIAccessor",
     "TargetAIEliteScoutMixin",
     "WhirlwindAttackAnimationMixin",

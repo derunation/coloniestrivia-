@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.9.8 — 2027-01-01
+
+### 中文
+
+- 兼容修复 Somnia Awoken: Community Edition 3.5.0 的清醒药水酿造配方忽略药水组件的问题。Somnia 用 `Ingredient.of(ItemStack...)` 包装夜视药水，而 1.21.1 的普通 `Ingredient` 只比较物品 ID，导致任意药水都能作为清醒药水材料，并遮住了原版治疗药水配方（治疗药水无法正常打开/匹配）。
+- 安装 Somnia 时，本模组现在会取消它的 6 条自定义酿造注册，改用按 `Potion` Holder 精确匹配的原版 `addMix` 重新注册：夜视药水/长时夜视药水 + 闪光西瓜片 → 清醒/长时清醒药水，夜视药水 + 烈焰粉 → 强效清醒药水，以及清醒类药水 + 发酵蜘蛛眼 → 对应的三种失眠药水。治疗药水与强效治疗药水恢复原版配方。
+- 未安装 Somnia 时不加载此兼容 Mixin。
+- 版本提升到 0.9.8。
+
+### English
+
+- Compatibility fix for Somnia Awoken: Community Edition 3.5.0 ignoring potion components in its Awakening brewing recipes. Somnia wrapped Night Vision in `Ingredient.of(ItemStack...)`, but a normal 1.21.1 `Ingredient` only compares item ids. Any potion could therefore be used as the Awakening input, and the custom recipe shadowed the vanilla Healing Potion recipe.
+- When Somnia is installed, the mod now cancels its six custom brewing registrations and re-registers exact Potion-holder mixes with vanilla `addMix`: Night Vision / Long Night Vision + Glistering Melon Slice to Awakening / Long Awakening, Night Vision + Blaze Powder to Strong Awakening, and the three Awakening variants + Fermented Spider Eye to the corresponding Insomnia potions. Healing and Strong Healing use their vanilla recipes again.
+- The compatibility Mixin is only applied when Somnia is installed.
+- Version bumped to 0.9.8.
+
 ## 0.9.7 — 2027-01-01
 
 ### 中文

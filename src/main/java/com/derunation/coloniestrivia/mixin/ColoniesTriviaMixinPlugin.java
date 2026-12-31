@@ -21,6 +21,13 @@ public final class ColoniesTriviaMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        if (mixinClassName != null
+            && mixinClassName.endsWith(".SomniaBrewingRecipeMixin")) {
+            ModList modList = ModList.get();
+            boolean modListReady = modList != null;
+            LoadingModList loadingModList = modListReady ? null : LoadingModList.get();
+            return modLoaded("somnia", modList, modListReady, loadingModList);
+        }
         boolean epicFightTarget = mixinClassName != null
             && (mixinClassName.endsWith(".EpicFightGuardReachMixin")
                 || mixinClassName.endsWith(".EpicFightAttackDistanceMixin")
