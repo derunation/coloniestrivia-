@@ -52,8 +52,8 @@ import net.minecraft.world.level.storage.LevelResource;
 public final class TroopCompositionService {
     public static final ResourceLocation RESEARCH_ID =
         ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/troop_composition");
-    /** The page is usable even without completing the research; the node exists for future gating. */
-    public static final boolean GATING_ENABLED = false;
+    /** Whether the page and its automatic hiring effects require completing the research. */
+    public static final boolean GATING_ENABLED = true;
 
     public static final String AUTO = "AUTO";
     public static final int ACTION_LOAD = 0;
@@ -275,6 +275,18 @@ public final class TroopCompositionService {
             && colony.getPermissions().hasPermission(player, Action.ACCESS_HUTS);
     }
 
+    /** Research gate shared by page requests, automatic hiring and map overview sync. */
+    public static boolean researchComplete(IColony colony) {
+        if (!GATING_ENABLED) {
+            return true;
+        }
+        if (colony == null || colony.getResearchManager() == null) {
+            return false;
+        }
+        var researchTree = colony.getResearchManager().getResearchTree();
+        return researchTree != null && researchTree.isComplete(RESEARCH_ID);
+    }
+
     private static List<String> sanitizeSlots(ResourceLocation type, List<String> slots) {
         int max = maxSlots(type);
         if (max <= 0 || slots == null || slots.size() != max) {
@@ -310,6 +322,10 @@ public final class TroopCompositionService {
         }
         if (!canManage(player, colony)) {
             sendState(player, colonyId, "coloniestrivia.troop.error.permission", preview, 0);
+            return;
+        }
+        if (!researchComplete(colony)) {
+            sendState(player, colonyId, "coloniestrivia.troop.error.research", preview, 0);
             return;
         }
         if (action == ACTION_LOAD) {
@@ -451,7 +467,7 @@ public final class TroopCompositionService {
 
     private static List<Entry> entriesForColony(IColony colony) {
         List<Entry> entries = new ArrayList<>();
-        if (colony == null) {
+        if (colony == null || !researchComplete(colony)) {
             return entries;
         }
         ResourceLocation dimension = colony.getDimension().location();
@@ -568,7 +584,7 @@ public final class TroopCompositionService {
     }
 
     public static boolean beforeGuardModuleTick(GuardBuildingModule module, IColony colony) {
-        if (module == null || colony == null) {
+        if (module == null || colony == null || !researchComplete(colony)) {
             return false;
         }
         IBuilding building = module.getBuilding();

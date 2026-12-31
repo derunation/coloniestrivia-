@@ -7,6 +7,7 @@ import com.minecolonies.api.colony.IColony;
 import com.minecolonies.api.colony.IColonyManager;
 import com.minecolonies.api.colony.buildings.IBuilding;
 import com.minecolonies.api.colony.requestsystem.request.IRequest;
+import com.minecolonies.api.colony.requestsystem.request.RequestState;
 import com.minecolonies.api.colony.requestsystem.requestable.Stack;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import com.minecolonies.api.util.InventoryUtils;
@@ -30,6 +31,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.alchemy.PotionContents;
 import net.neoforged.neoforge.items.IItemHandler;
 
@@ -236,10 +238,7 @@ public final class GuardConsumableService {
         }
         IItemHandler inventory = worker.getInventoryCitizen();
         int count = countPotions(inventory, rule);
-        if (count >= Consumables.CARRY_COUNT) {
-            return;
-        }
-        if (nearBuilding) {
+        if (count < Consumables.CARRY_COUNT && nearBuilding) {
             int needed = Consumables.CARRY_COUNT - count;
             Map<IItemHandler, List<Integer>> found = InventoryUtils.findAllSlotsInProviderWith(
                 building, stack -> Consumables.matches(stack, rule));
@@ -259,13 +258,12 @@ public final class GuardConsumableService {
             }
             count = countPotions(inventory, rule);
         }
-        if (count < Consumables.CARRY_COUNT) {
-            requestPotion(worker, building, rule);
-        }
+        syncPotionRequest(worker, building, rule, count < Consumables.CARRY_COUNT);
     }
 
-    private static void requestPotion(
-        AbstractEntityCitizen worker, AbstractBuildingGuards building, String rule
+    private static void syncPotionRequest(
+        AbstractEntityCitizen worker, AbstractBuildingGuards building, String rule,
+        boolean needMore
     ) {
         ICitizenData citizen = worker.getCitizenData();
         ItemStack potion = Consumables.stackForRule(rule);
@@ -279,10 +277,29 @@ public final class GuardConsumableService {
         }
         ImmutableList<IRequest<? extends Stack>> open = building.getOpenRequestsOfTypeFiltered(
             citizen, TypeToken.of(Stack.class),
-            request -> Consumables.matches(request.getRequest().getStack(), rule));
+            request -> {
+                Stack stack = request.getRequest();
+                return stack.getStack().is(Items.POTION)
+                    && (Consumables.matches(stack.getStack(), rule) || !stack.matchNBT());
+            });
+        boolean hasCorrect = false;
+        IColony colony = citizen.getColony();
+        for (IRequest<? extends Stack> request : open) {
+            Stack stack = request.getRequest();
+            if (!stack.matchNBT() || !stack.matchDamage()) {
+                // 0.9.5 built potion requests with matchNBT=false, so any potion (including a
+                // water bottle) could satisfy them. Cancel those requests and replace them.
+                if (colony != null && colony.getRequestManager() != null) {
+                    colony.getRequestManager().updateRequestState(
+                        request.getId(), RequestState.CANCELLED);
+                }
+            } else if (Consumables.matches(stack.getStack(), rule)) {
+                hasCorrect = true;
+            }
+        }
         LAST_REQUEST_TICK.put(worker.getUUID(), now);
-        if (open.isEmpty()) {
-            Stack request = new Stack(potion, false, false, ItemStackUtils.EMPTY, 1, 1);
+        if (needMore && !hasCorrect) {
+            Stack request = new Stack(potion, true, true, ItemStackUtils.EMPTY, 1, 1);
             citizen.createRequestAsync(request);
         }
     }

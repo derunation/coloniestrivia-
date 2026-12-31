@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.9.6 — 2027-01-01
+
+### 中文
+
+- 配比建筑的 Tooltip 职业行缩进从 2 个空格改为 1 个空格，与其他建筑 Tooltip 的职业/工人行一致。
+- 启用“兵种配比”研究门控：未完成 `coloniestrivia:administration/troop_composition` 研究的殖民地不能打开配比页，服务端也拒绝读取、预览和保存；配比的自动补员规则、地图标记/Tooltip 与征召拖动筛选暂不生效。已有配比数据保留，完成研究后恢复生效。客户端点击时会给出“需要研究‘兵种配比’”提示。
+- 将后勤面板的“消耗品”项移到部位列表最底部。
+- 修复后勤药水请求只按 `minecraft:potion` 物品 ID 匹配、忽略药水组件的问题：MineColonies 的 `Stack` 请求现在同时启用 `matchDamage` 和 `matchNBT`，强效治疗药水不再显示或匹配成水瓶。升级后会自动取消 0.9.5 生成的、`matchNBT=false` 的药水请求并按所选药水重新请求；已错误交付到库存中的水瓶不会自动删除。
+- 版本提升到 0.9.6。
+
+### English
+
+- Reduced the profession-line indentation in saved composition tooltips from two spaces to one, matching other buildings' tooltips.
+- Enabled the Troop Composition research gate: colonies without `coloniestrivia:administration/troop_composition` cannot open the composition page, and the server rejects load/preview/save requests. Automatic composition hiring, map markers/tooltips and recruit drag filtering stay inactive until the research is complete; existing composition data is preserved and becomes active again afterward. The client shows a "Requires the Troop Composition research" notice when the button is clicked.
+- Moved the Logistics "Consumables" entry to the bottom of the slot list.
+- Fixed potion requests matching only the `minecraft:potion` item id while ignoring potion components: the MineColonies `Stack` request now sets both `matchDamage` and `matchNBT`, so Strong Healing Potions are no longer shown or matched as water bottles. On upgrade, 0.9.5 potion requests created with `matchNBT=false` are cancelled and re-created for the configured potion; water bottles already delivered to stock are not removed automatically.
+- Version bumped to 0.9.6.
+
 ## 0.9.5 — 2027-01-01
 
 ### 中文

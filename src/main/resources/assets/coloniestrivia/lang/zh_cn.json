@@ -146,6 +146,7 @@
   "coloniestrivia.deploy.selection.building": "选择：建筑",
   "coloniestrivia.deploy.selection.guards": "选择：卫兵",
   "coloniestrivia.research.access.need_battlefield_command": "需要研究“战场指挥”",
+  "coloniestrivia.research.access.need_troop_composition": "需要研究“兵种配比”",
   "coloniestrivia.tooltip.job_slot": " %s %d/%d",
   "coloniestrivia.tooltip.recruit.guards": " 卫兵 %d/%d",
   "coloniestrivia.tooltip.recruit.role": " %d %s",
@@ -304,6 +305,7 @@
   ,"coloniestrivia.troop.error.permission": "你没有管理该殖民地卫兵建筑的权限。"
   ,"coloniestrivia.troop.error.invalid": "兵种配比数据无效。"
   ,"coloniestrivia.troop.error.save": "保存失败，请重试。"
+  ,"coloniestrivia.troop.error.research": "需要先完成“兵种配比”研究。"
   ,"coloniestrivia.troop.saved": "兵种配比已保存。"
   ,"coloniestrivia.troop.previewing": "正在检查现有卫兵…"
   ,"coloniestrivia.troop.conflict.mismatch": "有%s名卫兵的职业与本次分配不符"

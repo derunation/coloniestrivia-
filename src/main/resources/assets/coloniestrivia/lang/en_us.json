@@ -146,6 +146,7 @@
   "coloniestrivia.deploy.selection.building": "Select: Buildings",
   "coloniestrivia.deploy.selection.guards": "Select: Guards",
   "coloniestrivia.research.access.need_battlefield_command": "Requires the \"Battlefield Command\" research",
+  "coloniestrivia.research.access.need_troop_composition": "Requires the \"Troop Composition\" research",
   "coloniestrivia.tooltip.job_slot": " %s %d/%d",
   "coloniestrivia.tooltip.recruit.guards": " Guards %d/%d",
   "coloniestrivia.tooltip.recruit.role": " %d %s",
@@ -304,6 +305,7 @@
   ,"coloniestrivia.troop.error.permission": "You cannot manage guard buildings in this colony."
   ,"coloniestrivia.troop.error.invalid": "Invalid troop composition data."
   ,"coloniestrivia.troop.error.save": "Saving failed, please try again."
+  ,"coloniestrivia.troop.error.research": "Requires completing the \"Troop Composition\" research."
   ,"coloniestrivia.troop.saved": "Troop composition saved."
   ,"coloniestrivia.troop.previewing": "Checking current guards..."
   ,"coloniestrivia.troop.conflict.mismatch": "There are %s guards whose profession does not match this assignment"

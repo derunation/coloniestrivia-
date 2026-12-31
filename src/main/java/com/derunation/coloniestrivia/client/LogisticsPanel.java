@@ -383,9 +383,6 @@ public final class LogisticsPanel {
                 Component.translatable("coloniestrivia.logistics.slot." + slot).getString(),
                 slot, null, armorTargets));
         }
-        result.add(new SlotEntry("CONSUMABLE",
-            Component.translatable("coloniestrivia.logistics.slot.CONSUMABLE").getString(),
-            LogisticsRules.CONSUMABLE, null, armorTargets));
         for (String job : jobs) {
             List<Target> targets = new ArrayList<>();
             for (String type : types) {
@@ -408,6 +405,9 @@ public final class LogisticsPanel {
                     slot, job, targets));
             }
         }
+        result.add(new SlotEntry("CONSUMABLE",
+            Component.translatable("coloniestrivia.logistics.slot.CONSUMABLE").getString(),
+            LogisticsRules.CONSUMABLE, null, armorTargets));
         return result;
     }
 

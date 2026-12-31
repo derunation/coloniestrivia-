@@ -65,7 +65,7 @@ public final class TroopCompositionTooltip {
     }
 
     private static Component line(Component label, int current, int planned) {
-        MutableComponent line = Component.literal("  ");
+        MutableComponent line = Component.literal(" ");
         line.append(Component.translatable(
             "coloniestrivia.tooltip.troop_plan.job", label, current, planned));
         return line;

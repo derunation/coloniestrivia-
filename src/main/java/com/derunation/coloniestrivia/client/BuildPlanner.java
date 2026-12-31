@@ -4,6 +4,7 @@ import com.derunation.coloniestrivia.client.remote.RemoteBuildingData;
 import com.derunation.coloniestrivia.client.tooltip.DecorationTooltip;
 import com.derunation.coloniestrivia.client.tooltip.IconLookup;
 import com.derunation.coloniestrivia.client.tooltip.MapTooltips;
+import com.derunation.coloniestrivia.guard.TroopCompositionService;
 import com.derunation.coloniestrivia.mixin.MapScreenAccessor;
 import com.derunation.coloniestrivia.mixin.ScreenAccessor;
 import com.ldtteam.structurize.blueprints.v1.Blueprint;
@@ -725,6 +726,14 @@ public final class BuildPlanner {
     public static boolean isRecruitUnlocked() {
         return isDefenseUnlocked()
             && ResearchAccess.isUnlockedInAnyManagedColony(ResearchAccess.CONSCRIPTION);
+    }
+
+    /** Troop Composition research unlocks the composition page and its automatic hiring rule. */
+    public static boolean isTroopCompositionUnlocked() {
+        return !TroopCompositionService.GATING_ENABLED
+            || (isRecruitUnlocked()
+                && ResearchAccess.isUnlockedInAnyManagedColony(
+                    ResearchAccess.TROOP_COMPOSITION));
     }
 
     /** Standardized Armor unlocks the Logistics sub-mode under Defense. */
@@ -3985,7 +3994,11 @@ public final class BuildPlanner {
                     int topIndex = topButtonIndex(layout, topModes.size(), mouseX, mouseY);
                     if (topIndex >= 0) {
                         if (mode == Mode.RECRUIT && topModes.get(topIndex) == HiringMode.AUTO) {
-                            TroopCompositionPanel.open(currentEntries());
+                            if (!isTroopCompositionUnlocked()) {
+                                ResearchAccess.showTroopCompositionNotice();
+                            } else {
+                                TroopCompositionPanel.open(currentEntries());
+                            }
                         } else {
                             applyBatchMode(topModes.get(topIndex));
                         }

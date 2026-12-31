@@ -40,6 +40,8 @@ public final class ResearchAccess {
         ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/art_of_war");
     public static final ResourceLocation CONSCRIPTION =
         ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/conscription");
+    public static final ResourceLocation TROOP_COMPOSITION =
+        ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/troop_composition");
     public static final ResourceLocation JOB_PLACEMENT =
         ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/job_placement");
     public static final ResourceLocation HOUSING_WELFARE =
@@ -62,6 +64,8 @@ public final class ResearchAccess {
     public static final String NOTICE_NEED_HERMES = "coloniestrivia.research.access.need_hermes";
     public static final String NOTICE_NEED_BATTLEFIELD_COMMAND =
         "coloniestrivia.research.access.need_battlefield_command";
+    public static final String NOTICE_NEED_TROOP_COMPOSITION =
+        "coloniestrivia.research.access.need_troop_composition";
 
     private static final int MESSENGER_RANGE = 100;
     private static final int HERALD_RANGE = 200;
@@ -182,6 +186,11 @@ public final class ResearchAccess {
     /** Two-second "requires Battlefield Command" feedback for the Deploy selection-mode button. */
     public static void showBattlefieldCommandNotice() {
         showNotice(NOTICE_NEED_BATTLEFIELD_COMMAND, 0);
+    }
+
+    /** Two-second "requires Troop Composition" feedback for the recruit composition button. */
+    public static void showTroopCompositionNotice() {
+        showNotice(NOTICE_NEED_TROOP_COMPOSITION, 0);
     }
 
     public static boolean isNoticeActive() {
