@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.9.13 — 2027-01-02
+
+### 中文
+
+- 新增炼金师并发酿造 Mixin：在保持原版“一批最多 3 瓶”的基础上，把任务队列中连续的同配方请求作为滚动窗口并行处理。并发批次数同时受公民主属性上限（沿用 MineColonies 的 `Dexterity / 10 + 1` 与炼药台数量限制，例如 Dexterity 24 最多 3 台、38 最多 4 台）、队列剩余批次数和当前材料可用量限制。
+- 修正“队列里都是单批请求时只开一台”的问题：原 AI 按当前队首请求的 1 批（3 瓶）规划材料，所以只会开一台；现在会为连续同配方的后续排队请求一并准备材料并在多台炼药台同时酿造。
+- 取货改为逐批交付：每取出一台炼药台的成品就交付给队首请求，达到该请求所需数量后调用 `finishRequest(true)` 自动推进队列，下一笔同配方请求立即接续；只有配方切换或队列耗尽时才结束本轮。完成度由请求的真实交付记录计算，重载后也能从队列恢复。
+- 并发填充不再沿用原版按 3 倍数量检查原料的公式：药水按窗口剩余批次补足 3 瓶，原料按待加料炼药台数量从库存补给；材料暂时不足时降低并发等待补给，而不是误取消请求。燃料补充、加速和经验统计保持原有机制。
+- 版本提升到 0.9.13。
+
+### English
+
+- Added a concurrent brewing mixin for the alchemist. The vanilla cap of three bottles per batch is unchanged, but consecutive queued requests for the same recipe now form a rolling window and are brewed in parallel. The number of concurrent batches is limited by the citizen attribute cap (MineColonies' `Dexterity / 10 + 1`, bounded by the number of stands; e.g. Dexterity 24 allows 3 stands and 38 allows 4), the remaining queued batches and the materials currently available.
+- Fixed the "only one stand with a queue of single-batch requests" problem: the vanilla AI planned materials for only the head request's one batch, so it could only open one stand. The mixin now prepares materials for consecutive same-recipe queued requests and keeps multiple stands brewing.
+- Retrieval now delivers one completed batch at a time to the head request. When that request has received its required amount, `finishRequest(true)` advances the queue normally and the next same-recipe request continues immediately; the run ends only when the recipe changes or the queue is exhausted. Progress is derived from the request's real deliveries, so it survives a reload.
+- The concurrent filling path no longer uses the vanilla ingredient check that could ask for three times as many ingredients. Potion bottles are filled to the rolling window's planned batch count, and ingredients are gathered according to the number of stands waiting for them. Temporary material shortages lower concurrency while supplies arrive instead of cancelling requests. Fuel handling, brewing acceleration and experience tracking stay as before.
+- Version bumped to 0.9.13.
+
 ## 0.9.12 — 2027-01-02
 
 ### 中文

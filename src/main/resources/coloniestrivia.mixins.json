@@ -20,6 +20,7 @@
     "DruidCombatAIEliteScoutMixin",
     "DoorInteractGoalAccessor",
     "EntityAIMeleeHuscarlShieldMixin",
+    "EntityAIWorkAlchemistBrewingBatchMixin",
     "EpicColoniesCavalryMountMixin",
     "EpicColoniesChargeCommitMixin",
     "EpicFightAttackDistanceMixin",
