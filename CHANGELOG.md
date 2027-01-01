@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.9.11 — 2027-01-02
+
+### 中文
+
+- 新增研究节点“战场急救”：父节点“制式盔甲”，前置建筑 5 级炼金实验室，研究花费 64 `minecraft:nether_wart` 与 16 `minecraft:glass_bottle`。描述为“压住这里！绑住那里！”，效果描述为“使卫兵可以携带最多两瓶指定治疗药水”。对应的后勤携带药水功能此前已经存在；本节点暂不加入解锁检查（门控未启用）。
+- 新增研究节点“宵禁”：父节点“警钟”，前置建筑 3 级门房，研究花费 16 `minecraft:clock`。描述为“对夜猫子很不友好。”，效果描述为“必要时保持大门关闭”。
+- “宵禁”研究完成后立即生效：在殖民地白天工作时段结束后，服务端每个殖民地 tick 检查该殖民地认领区块内已开放的大门，并将其关闭。大门位置通过扫描已加载认领区块的方块段调色板发现并缓存，普通方块放置/破坏时令所在区块失效重扫，每 10 秒重建一次缓存；不会为检查大门而加载未加载区块。
+- 版本提升到 0.9.11。
+
+### English
+
+- Added the Field First Aid research node: parent Standardized Armor, requires an Alchemist building at level 5, costs 64 `minecraft:nether_wart` and 16 `minecraft:glass_bottle`. Subtitle: "Apply pressure here! Bandage that!" Effect text: "Allows guards to carry up to two configured healing potions". The Logistics guard-potion feature already exists; this node is not wired into an unlock check yet (gate disabled).
+- Added the Curfew research node: parent Alarm Bell, requires a Gatehouse at level 3, costs 16 `minecraft:clock`. Subtitle: "Not great for night owls." Effect text: "Keeps the colony gates closed when necessary".
+- Curfew takes effect immediately once researched: after the colony's daytime working period ends, the server checks gates in that colony's claimed chunks every colony tick and closes any open gate. Gate positions are discovered by scanning the block-section palettes of loaded claimed chunks and cached per colony; normal block placement/removal invalidates the affected chunk for rescanning, and the cache is rebuilt every 10 seconds. Unloaded chunks are never loaded just to check gates.
+- Version bumped to 0.9.11.
+
 ## 0.9.10 — 2027-01-01
 
 ### 中文

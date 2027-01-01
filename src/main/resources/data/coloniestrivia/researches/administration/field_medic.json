@@ -1,0 +1,31 @@
+{
+  "branch": "coloniestrivia:administration",
+  "parentResearch": "coloniestrivia:administration/standardized_armor",
+  "name": "coloniestrivia.research.administration.field_medic.name",
+  "subtitle": "coloniestrivia.research.administration.field_medic.subtitle",
+  "researchLevel": 5,
+  "sortOrder": 23,
+  "costs": [
+    {
+      "item": "minecraft:nether_wart",
+      "count": 64
+    },
+    {
+      "item": "minecraft:glass_bottle",
+      "count": 16
+    }
+  ],
+  "requirements": [
+    {
+      "type": "minecolonies:single-building",
+      "building": "minecolonies:alchemist",
+      "level": 5
+    }
+  ],
+  "effects": [
+    {
+      "id": "coloniestrivia:effects/field_medic",
+      "level": 1
+    }
+  ]
+}

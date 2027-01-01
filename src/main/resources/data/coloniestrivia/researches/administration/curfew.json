@@ -1,0 +1,27 @@
+{
+  "branch": "coloniestrivia:administration",
+  "parentResearch": "coloniestrivia:administration/alarm_bell",
+  "name": "coloniestrivia.research.administration.curfew.name",
+  "subtitle": "coloniestrivia.research.administration.curfew.subtitle",
+  "researchLevel": 5,
+  "sortOrder": 24,
+  "costs": [
+    {
+      "item": "minecraft:clock",
+      "count": 16
+    }
+  ],
+  "requirements": [
+    {
+      "type": "minecolonies:single-building",
+      "building": "minecolonies:gatehouse",
+      "level": 3
+    }
+  ],
+  "effects": [
+    {
+      "id": "coloniestrivia:effects/curfew",
+      "level": 1
+    }
+  ]
+}

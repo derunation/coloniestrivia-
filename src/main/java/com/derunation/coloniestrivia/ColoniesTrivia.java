@@ -5,6 +5,7 @@ import com.derunation.coloniestrivia.command.DrinkDebugCommand;
 import com.derunation.coloniestrivia.combat.CavalryEquipmentTypes;
 import com.derunation.coloniestrivia.combat.CavalryChargeCombat;
 import com.derunation.coloniestrivia.combat.CavalryChargeGoal;
+import com.derunation.coloniestrivia.curfew.CurfewService;
 import com.derunation.coloniestrivia.employment.TrainingStudentHiring;
 import com.derunation.coloniestrivia.formation.FormationService;
 import com.derunation.coloniestrivia.formation.FormationCombatAid;
@@ -54,6 +55,7 @@ import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -78,6 +80,7 @@ public final class ColoniesTrivia {
             GuardConsumableService.clear();
             TroopCompositionService.clear();
             CavalryChargeGoal.clearAll();
+            CurfewService.clear();
         });
         NeoForge.EVENT_BUS.addListener(CavalryChargeCombat::onIncomingDamage);
         NeoForge.EVENT_BUS.addListener(CavalryChargeCombat::onDamagePost);
@@ -101,12 +104,18 @@ public final class ColoniesTrivia {
             GuardConsumableService.tick(event.getServer()));
         NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event ->
             FormationCombatAid.tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event ->
+            CurfewService.tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(BlockEvent.EntityPlaceEvent.class,
+            CurfewService::onBlockPlaced);
+        NeoForge.EVENT_BUS.addListener(BlockEvent.BreakEvent.class,
+            CurfewService::onBlockBroken);
         NeoForge.EVENT_BUS.addListener(RegisterCommandsEvent.class, event ->
             DrinkDebugCommand.register(event.getDispatcher()));
         if (FMLEnvironment.dist.isClient()) {
             ClientBootstrap.init(container);
         }
-        LOGGER.info("Colonies Trivia 0.9.10 loaded: common server logic and client map UI are initialized by side.");
+        LOGGER.info("Colonies Trivia 0.9.11 loaded: common server logic and client map UI are initialized by side.");
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
