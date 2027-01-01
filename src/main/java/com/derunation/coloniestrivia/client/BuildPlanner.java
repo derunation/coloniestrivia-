@@ -14,6 +14,7 @@ import com.minecolonies.api.blocks.ModBlocks;
 import com.minecolonies.api.colony.ICitizenDataView;
 import com.minecolonies.api.colony.IColonyManager;
 import com.minecolonies.api.colony.IColonyView;
+import com.minecolonies.api.colony.claim.IChunkClaimData;
 import com.minecolonies.api.colony.buildings.HiringMode;
 import com.minecolonies.api.colony.buildings.ModBuildings;
 import com.minecolonies.api.colony.buildings.views.IBuildingView;
@@ -99,6 +100,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.fml.loading.FMLPaths;
@@ -5087,6 +5089,26 @@ public final class BuildPlanner {
         return result;
     }
 
+    /** Checks ownership from MineColonies' synced claim data instead of a client chunk. */
+    private static boolean isInSelectedColony(BlockPos pos) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level == null || pos == null) {
+            return false;
+        }
+        IChunkClaimData claim = IColonyManager.getInstance().getClaimData(
+            minecraft.level.dimension(), new ChunkPos(pos));
+        if (claim == null || claim.getOwningColony() == 0) {
+            return false;
+        }
+        int owner = claim.getOwningColony();
+        for (MapIcon marker : selected.values()) {
+            if (marker.kind() == MapIcon.Kind.HUT && marker.colonyId() == owner) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static BlockPos validatedMapTarget(MapScreen screen, double mouseX, double mouseY) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null) {
@@ -5096,19 +5118,7 @@ public final class BuildPlanner {
         if (raw == null) {
             return null;
         }
-        boolean inAnySelectedColony = false;
-        for (MapIcon marker : selected.values()) {
-            if (marker.kind() != MapIcon.Kind.HUT) {
-                continue;
-            }
-            IBuildingView building = IconLookup.building(marker);
-            if (building != null && building.getColony() != null
-                && building.getColony().isCoordInColony(minecraft.level, raw)) {
-                inAnySelectedColony = true;
-                break;
-            }
-        }
-        if (!inAnySelectedColony) {
+        if (!isInSelectedColony(raw)) {
             showDeployNotice("coloniestrivia.guardorder.too_far");
             return null;
         }
@@ -5443,16 +5453,8 @@ public final class BuildPlanner {
             if (anchors.isEmpty() || !anchors.get(anchors.size() - 1).equals(raw)) {
                 anchors.add(raw.immutable());
             }
-            for (MapIcon marker : selected.values()) {
-                if (marker.kind() != MapIcon.Kind.HUT) {
-                    continue;
-                }
-                IBuildingView building = IconLookup.building(marker);
-                if (building != null && building.getColony() != null
-                    && building.getColony().isCoordInColony(minecraft.level, raw)) {
-                    inAnySelectedColony = true;
-                    break;
-                }
+            if (isInSelectedColony(raw)) {
+                inAnySelectedColony = true;
             }
         }
         defenseDragPoints.clear();

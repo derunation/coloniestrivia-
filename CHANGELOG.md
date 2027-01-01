@@ -4,15 +4,15 @@
 
 ### 中文
 
-- 修复部署模式下“太远”提示在地图远处误报：客户端 `validatedMapTarget` 不再要求目标区块已在客户端加载，只有点击位置不属于所选殖民地时才提示“太远”。约 220 格的现象是客户端视距对应的区块未加载，并非有 220 格硬限制。
-- 移动、坚守、手动巡逻命令的服务端处理改为先校验权限和目标是否在所选殖民地内，再对服务端未加载的目标区块按需调用现有临时区块票据（目标周围 3×3 区块、10 分钟，与现有远程访问机制一致），随后计算地表高度。目标区块已加载时不做任何额外加载；无权限或目标在殖民地外时也不会触发加载。
-- 版本提升到 0.9.9。
+- 修复部署模式下“太远”提示在地图远处误报：真正原因是 `ColonyView.isCoordInColony`（以及服务端的 `Colony.isCoordInColony`）通过 `Level.getChunkAt(pos)` 读取区块的殖民地归属；约 220 格处客户端区块未加载，即使移除 `hasChunk` 检查也会判为不在殖民地。客户端与服务端现都改用 MineColonies 已同步的 `IColonyManager.getClaimData(维度, ChunkPos)` 和 `getOwningColony()` 按区块坐标直接判定归属，不读取或加载区块，客户端也不再依赖 `IBuildingView` 做范围校验。只有点击位置不属于任一已选殖民地时才提示“太远”。
+- 移动、坚守、手动巡逻命令的服务端处理在权限和领地校验通过后，对服务端未加载的目标区块按需调用现有临时区块票据（目标周围 3×3 区块、10 分钟，与现有远程访问机制一致），随后计算地表高度。目标区块已加载时不做任何额外加载；无权限或目标在殖民地外时也不会触发加载，不增加轮询或常驻加载。
+- 版本仍为 0.9.9（同版本重新发布）。
 
 ### English
 
-- Fixed the deploy-mode "Too far" notice appearing at long map distances: the client's `validatedMapTarget` no longer requires the target chunk to be loaded on the client, and only shows "Too far" when the clicked point is outside the selected colony. The ~220-block cutoff was the client render-distance chunk boundary, not a hard-coded limit.
-- Server handling for Move, Hold and manual Patrol now checks permission and colony bounds first, then, only if the target chunk is not loaded on the server, uses the existing temporary chunk ticket around the target (3×3 chunks, 10 minutes, matching the existing remote-access mechanism) before resolving surface height. Already loaded targets do no extra loading; unauthorized requests and targets outside the colony never trigger loading.
-- Version bumped to 0.9.9.
+- Fixed the deploy-mode "Too far" notice appearing at long map distances. The real cause was that `ColonyView.isCoordInColony` (and server-side `Colony.isCoordInColony`) read chunk ownership through `Level.getChunkAt(pos)`. At around 220 blocks the client chunk is not loaded, so even with the `hasChunk` check removed the target was still treated as outside the colony. Client and server now use MineColonies' synchronised `IColonyManager.getClaimData(dimension, ChunkPos)` and `getOwningColony()` to check ownership by chunk coordinates without reading or loading chunks; the client also no longer relies on `IBuildingView` for the range check. "Too far" is shown only when the clicked point is outside every selected colony.
+- Server handling for Move, Hold and manual Patrol still checks permission and ownership first, then, only if the target chunk is not loaded on the server, uses the existing temporary chunk ticket around the target (3×3 chunks, 10 minutes, matching the existing remote-access mechanism) before resolving surface height. Already loaded targets do no extra loading; unauthorized requests and targets outside the colony never trigger loading. No polling or permanent loading is added.
+- Version remains 0.9.9 (republished under the same version).
 
 ## 0.9.8 — 2027-01-01
 

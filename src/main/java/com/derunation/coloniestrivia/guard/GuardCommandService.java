@@ -7,6 +7,7 @@ import com.minecolonies.api.blocks.decorative.AbstractBlockGate;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
 import com.minecolonies.api.colony.IColonyManager;
+import com.minecolonies.api.colony.claim.IChunkClaimData;
 import com.minecolonies.api.colony.buildings.IBuilding;
 import com.minecolonies.api.colony.jobs.IJob;
 import com.minecolonies.api.colony.permissions.Action;
@@ -36,6 +37,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -193,7 +195,7 @@ public final class GuardCommandService {
         List<BuildingGuards> all = collectSelected(player, world, buildingPositions);
         List<BuildingGuards> valid = new ArrayList<>();
         for (BuildingGuards bg : all) {
-            if (bg.colony.isCoordInColony(world, requestedTarget)) {
+            if (isInColony(world, bg.colony, requestedTarget)) {
                 valid.add(bg);
             }
         }
@@ -247,7 +249,7 @@ public final class GuardCommandService {
         List<BuildingGuards> all = collectSelected(player, world, buildingPositions);
         List<BuildingGuards> valid = new ArrayList<>();
         for (BuildingGuards bg : all) {
-            if (bg.colony.isCoordInColony(world, requestedTarget)) {
+            if (isInColony(world, bg.colony, requestedTarget)) {
                 valid.add(bg);
             }
         }
@@ -355,7 +357,7 @@ public final class GuardCommandService {
         }
         List<BuildingGuards> valid = new ArrayList<>();
         for (BuildingGuards bg : all) {
-            if (bg.colony.isCoordInColony(world, requestedTarget)) {
+            if (isInColony(world, bg.colony, requestedTarget)) {
                 valid.add(bg);
             }
         }
@@ -473,7 +475,7 @@ public final class GuardCommandService {
             List<BlockPos> anchors = new ArrayList<>();
             for (BlockPos raw : cleanRaw) {
                 // A drawn line can leave the territory; only anchors inside this colony are usable.
-                if (colony.isCoordInColony(world, raw)) {
+                if (isInColony(world, colony, raw)) {
                     BlockPos grounded = surface(world, raw);
                     anchors.add(grounded);
                 }
@@ -791,6 +793,16 @@ public final class GuardCommandService {
         return new BlockPos(pos.getX(), y, pos.getZ());
     }
 
+    /** Checks chunk ownership from synchronised claim data without loading or touching a chunk. */
+    private static boolean isInColony(ServerLevel world, IColony colony, BlockPos pos) {
+        if (world == null || colony == null || pos == null) {
+            return false;
+        }
+        IChunkClaimData claim = IColonyManager.getInstance().getClaimData(
+            world.dimension(), new ChunkPos(pos));
+        return claim != null && claim.getOwningColony() == colony.getID();
+    }
+
     /**
      * A point order does not require the target chunk on the client. If the server lacks it too,
      * load only the 3x3 chunk area around the target with the existing temporary visit ticket
@@ -1039,14 +1051,14 @@ public final class GuardCommandService {
             }
             BlockPos candidate = target.offset(dx, 0, dz);
             double scale = 1.0D;
-            if (colony != null && !colony.isCoordInColony(world, candidate)) {
-                while (scale > 0.01D && !colony.isCoordInColony(world, candidate)) {
+            if (colony != null && !isInColony(world, colony, candidate)) {
+                while (scale > 0.01D && !isInColony(world, colony, candidate)) {
                     scale *= 0.75D;
                     candidate = target.offset(
                         (int) Math.round(dx * scale), 0, (int) Math.round(dz * scale)
                     );
                 }
-                if (!colony.isCoordInColony(world, candidate)) {
+                if (!isInColony(world, colony, candidate)) {
                     candidate = target;
                 }
             }
@@ -1312,7 +1324,7 @@ public final class GuardCommandService {
     }
 
     private static BlockPos correctInside(IColony colony, ServerLevel world, BlockPos candidate, BlockPos fallback) {
-        if (colony.isCoordInColony(world, candidate)) {
+        if (isInColony(world, colony, candidate)) {
             return candidate;
         }
         double dx = candidate.getX() - fallback.getX();
@@ -1324,7 +1336,7 @@ public final class GuardCommandService {
             corrected = surface(world, fallback.offset(
                 (int) Math.round(dx * scale), 0, (int) Math.round(dz * scale)
             ));
-            if (colony.isCoordInColony(world, corrected)) {
+            if (isInColony(world, colony, corrected)) {
                 return corrected;
             }
         }
