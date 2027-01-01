@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.9.9 — 2027-01-01
+
+### 中文
+
+- 修复部署模式下“太远”提示在地图远处误报：客户端 `validatedMapTarget` 不再要求目标区块已在客户端加载，只有点击位置不属于所选殖民地时才提示“太远”。约 220 格的现象是客户端视距对应的区块未加载，并非有 220 格硬限制。
+- 移动、坚守、手动巡逻命令的服务端处理改为先校验权限和目标是否在所选殖民地内，再对服务端未加载的目标区块按需调用现有临时区块票据（目标周围 3×3 区块、10 分钟，与现有远程访问机制一致），随后计算地表高度。目标区块已加载时不做任何额外加载；无权限或目标在殖民地外时也不会触发加载。
+- 版本提升到 0.9.9。
+
+### English
+
+- Fixed the deploy-mode "Too far" notice appearing at long map distances: the client's `validatedMapTarget` no longer requires the target chunk to be loaded on the client, and only shows "Too far" when the clicked point is outside the selected colony. The ~220-block cutoff was the client render-distance chunk boundary, not a hard-coded limit.
+- Server handling for Move, Hold and manual Patrol now checks permission and colony bounds first, then, only if the target chunk is not loaded on the server, uses the existing temporary chunk ticket around the target (3×3 chunks, 10 minutes, matching the existing remote-access mechanism) before resolving surface height. Already loaded targets do no extra loading; unauthorized requests and targets outside the colony never trigger loading.
+- Version bumped to 0.9.9.
+
 ## 0.9.8 — 2027-01-01
 
 ### 中文

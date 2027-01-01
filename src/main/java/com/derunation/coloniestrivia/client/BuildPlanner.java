@@ -5094,7 +5094,6 @@ public final class BuildPlanner {
         }
         BlockPos raw = ((MapScreenAccessor) (Object) screen).coloniestrivia$roughSpot(mouseX, mouseY);
         if (raw == null) {
-            showDeployNotice("coloniestrivia.guardorder.too_far");
             return null;
         }
         boolean inAnySelectedColony = false;
@@ -5109,7 +5108,7 @@ public final class BuildPlanner {
                 break;
             }
         }
-        if (!inAnySelectedColony || !minecraft.level.hasChunk(raw.getX() >> 4, raw.getZ() >> 4)) {
+        if (!inAnySelectedColony) {
             showDeployNotice("coloniestrivia.guardorder.too_far");
             return null;
         }

@@ -2,6 +2,7 @@ package com.derunation.coloniestrivia.guard;
 
 import com.derunation.coloniestrivia.mixin.GuardPatrolAccessor;
 import com.derunation.coloniestrivia.mixin.GuardSleepInvoker;
+import com.derunation.coloniestrivia.network.RemoteChunkLoader;
 import com.minecolonies.api.blocks.decorative.AbstractBlockGate;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
@@ -189,20 +190,18 @@ public final class GuardCommandService {
             return;
         }
         ServerLevel world = player.serverLevel();
-        if (!world.hasChunk(requestedTarget.getX() >> 4, requestedTarget.getZ() >> 4)) {
-            return;
-        }
-        BlockPos target = surface(world, requestedTarget);
         List<BuildingGuards> all = collectSelected(player, world, buildingPositions);
         List<BuildingGuards> valid = new ArrayList<>();
         for (BuildingGuards bg : all) {
-            if (bg.colony.isCoordInColony(world, target)) {
+            if (bg.colony.isCoordInColony(world, requestedTarget)) {
                 valid.add(bg);
             }
         }
         if (valid.isEmpty()) {
             return;
         }
+        ensureTargetChunkLoaded(world, requestedTarget);
+        BlockPos target = surface(world, requestedTarget);
         int total = totalGuards(valid);
         if (total == 0) {
             return;
@@ -245,17 +244,18 @@ public final class GuardCommandService {
             return;
         }
         ServerLevel world = player.serverLevel();
-        if (!world.hasChunk(requestedTarget.getX() >> 4, requestedTarget.getZ() >> 4)) {
-            return;
-        }
-        BlockPos target = surface(world, requestedTarget);
         List<BuildingGuards> all = collectSelected(player, world, buildingPositions);
         List<BuildingGuards> valid = new ArrayList<>();
         for (BuildingGuards bg : all) {
-            if (bg.colony.isCoordInColony(world, target)) {
+            if (bg.colony.isCoordInColony(world, requestedTarget)) {
                 valid.add(bg);
             }
         }
+        if (valid.isEmpty()) {
+            return;
+        }
+        ensureTargetChunkLoaded(world, requestedTarget);
+        BlockPos target = surface(world, requestedTarget);
         int total = totalGuards(valid);
         if (total == 0) {
             return;
@@ -350,20 +350,20 @@ public final class GuardCommandService {
             nudgeAll(all);
             return;
         }
-        if (requestedTarget == null
-            || !world.hasChunk(requestedTarget.getX() >> 4, requestedTarget.getZ() >> 4)) {
+        if (requestedTarget == null) {
             return;
         }
-        BlockPos target = surface(world, requestedTarget);
         List<BuildingGuards> valid = new ArrayList<>();
         for (BuildingGuards bg : all) {
-            if (bg.colony.isCoordInColony(world, target)) {
+            if (bg.colony.isCoordInColony(world, requestedTarget)) {
                 valid.add(bg);
             }
         }
         if (valid.isEmpty()) {
             return;
         }
+        ensureTargetChunkLoaded(world, requestedTarget);
+        BlockPos target = surface(world, requestedTarget);
         // The route is "displayed" when every selected building already shares the same non-empty route.
         // If no nodes are displayed, start a fresh route (clear old ones); otherwise append.
         List<BlockPos> common = null;
@@ -789,6 +789,17 @@ public final class GuardCommandService {
     private static BlockPos surface(ServerLevel world, BlockPos pos) {
         int y = world.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, pos.getX(), pos.getZ());
         return new BlockPos(pos.getX(), y, pos.getZ());
+    }
+
+    /**
+     * A point order does not require the target chunk on the client. If the server lacks it too,
+     * load only the 3x3 chunk area around the target with the existing temporary visit ticket
+     * before resolving the surface height and guard slots. Already loaded chunks do no extra work.
+     */
+    private static void ensureTargetChunkLoaded(ServerLevel world, BlockPos target) {
+        if (!world.hasChunk(target.getX() >> 4, target.getZ() >> 4)) {
+            RemoteChunkLoader.loadAround(world, target, 1);
+        }
     }
 
     private static List<BuildingGuards> collectSelected(
