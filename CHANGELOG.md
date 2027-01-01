@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.9.12 — 2027-01-02
+
+### 中文
+
+- 修复炼金师炼药台列表重复登记：MineColonies 在建筑施工、升级时会对同一蓝图的炼药台重复调用 `BuildingAlchemist.registerBlockPosition`，读档时也原样载入保存的列表。新增 Mixin `BuildingAlchemistBrewingStandDedupeMixin`，在建筑登记后、反序列化后以及 `getAllBrewingStandPositions()` 返回时按原顺序去重。
+- 修复炼金师“只放两瓶药水/水瓶后卡住”：重复的炼药台条目会让 `getExtendedCount()` 将架上已有的水瓶/药水按重复次数放大，`fillUpBrewingStand()` 算出的 `targetCount` 很快小于等于 0，于是跳过补满第三个药水槽；同时 `checkIfAbleToSmelt()` 反复选中同一台未放满的炼药台，形成原地循环。去重后药水与原料计数、正在工作的炼药台计数、加速次数和烈焰粉请求量都会按真实的炼药台数量计算，可正常补齐第 3 瓶并开始酿造，也能按技能上限使用多台炼药台。
+- 保留 MineColonies“只登记蓝图炼药台”的设计，不增加对玩家手动放置炼药台的识别。
+- 版本提升到 0.9.12。
+
+### English
+
+- Fixed duplicate alchemist brewing-stand registrations: MineColonies calls `BuildingAlchemist.registerBlockPosition` for the same blueprint brewing stands on every construction/upgrade pass and loads the saved list verbatim. A new mixin, `BuildingAlchemistBrewingStandDedupeMixin`, removes duplicate positions in original order after registration, after deserialization, and when `getAllBrewingStandPositions()` returns the list.
+- Fixed the alchemist stalling after placing two potion/water bottles: duplicate entries made `getExtendedCount()` multiply the bottles already on the stands, so `fillUpBrewingStand()` computed `targetCount <= 0` and skipped the third potion slot; `checkIfAbleToSmelt()` then repeatedly selected the same partially filled stand. After deduplication, potion/ingredient counts, bubbling-stand counts, brewing acceleration and blaze-powder requests use the real stand count, allowing the third bottle and ingredient to be added and multiple stands to be used up to the skill limit.
+- Kept MineColonies' blueprint-only registration design; manually placed brewing stands are still not discovered.
+- Version bumped to 0.9.12.
+
 ## 0.9.11 — 2027-01-02
 
 ### 中文
