@@ -22,7 +22,9 @@ public final class RemoteFormationStateMessage extends AbstractClientPlayMessage
     public record MemberRef(int colonyId, BlockPos pos, ResourceLocation dimension) {
     }
 
-    public record GuardEntry(String name, String jobPath) {
+    public record GuardEntry(
+        String name, String jobPath, int colonyId, int citizenId, ResourceLocation dimension
+    ) {
     }
 
     public record FormationEntry(
@@ -50,7 +52,10 @@ public final class RemoteFormationStateMessage extends AbstractClientPlayMessage
             int guardCount = Math.min(buf.readVarInt(), MAX_GUARDS);
             List<GuardEntry> guards = new ArrayList<>(guardCount);
             for (int j = 0; j < guardCount; j++) {
-                guards.add(new GuardEntry(buf.readUtf(128), buf.readUtf(128)));
+                guards.add(new GuardEntry(
+                    buf.readUtf(128), buf.readUtf(128), buf.readVarInt(), buf.readVarInt(),
+                    buf.readResourceLocation()
+                ));
             }
             List<MemberRef> members = readMembers(buf);
             decoded.add(new FormationEntry(id, name, List.copyOf(guards), members));
@@ -69,6 +74,9 @@ public final class RemoteFormationStateMessage extends AbstractClientPlayMessage
             for (GuardEntry guard : formation.guards()) {
                 buf.writeUtf(guard.name(), 128);
                 buf.writeUtf(guard.jobPath(), 128);
+                buf.writeVarInt(guard.colonyId());
+                buf.writeVarInt(guard.citizenId());
+                buf.writeResourceLocation(guard.dimension());
             }
             writeMembers(buf, formation.members());
         }

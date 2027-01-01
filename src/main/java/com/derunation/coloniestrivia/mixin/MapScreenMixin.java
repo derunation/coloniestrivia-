@@ -242,10 +242,10 @@ public abstract class MapScreenMixin {
             }
             return filtered;
         }
-        // Deploy building mode shows only selected-building guards (if citizens are enabled) and
-        // raiders. Guard selection mode always shows every guard entity so it can be right-dragged
-        // into a building selection, independent of the icon/citizen filters and Information
-        // Filtering.
+        // Deploy always keeps raiders. Guard entities are shown when the citizen toggle is on
+        // (building mode included) or guard-selection mode is active; non-guard citizens stay
+        // hidden. BuildPlanner dims guards outside the selected buildings and limits selection
+        // to guard mode.
         boolean guardSelection = BuildPlanner.isDeployGuardSelection();
         List<Radar.Blip> filtered = new ArrayList<>(blips.size());
         for (Radar.Blip blip : blips) {
@@ -266,8 +266,7 @@ public abstract class MapScreenMixin {
             if (!guard) {
                 continue;
             }
-            if (guardSelection || (showCitizens
-                && BuildPlanner.isDeployGuardCitizen(data.getColonyId(), data.getId()))) {
+            if (guardSelection || showCitizens) {
                 filtered.add(blip);
             }
         }

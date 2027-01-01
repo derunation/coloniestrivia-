@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.9.10 — 2027-01-01
+
+### 中文
+
+- 防卫-部署-编队详情页面的卫兵条目旁新增鼠标悬停绿色 `→` 按钮：悬停条目时显示，点击后在 MineColonies 中打开对应公民 GUI。编队状态同步新增殖民地、公民 ID 和维度，客户端据此定位公民。
+- 防卫-部署模式下，“选择：建筑”且“公民：开”时也显示卫兵实体，但仍不能选中；“公民：关”时不显示非选中卫兵。部署模式中未选中的公民图标保持可见但被半透明遮罩压暗，仅所选建筑的卫兵和袭击者在遮罩上方高亮。
+- 记录部署模式“选择：建筑/卫兵”和征召模式“模式：补缺/整编”的玩家选择，写入客户端 `coloniestrivia-filters.properties`（键 `deployGuardSelection`、`recruitFillOnly`），下次进入对应模式时保持上次退出时的状态；不再在进入或退出模式时重置这两项。
+- 版本提升到 0.9.10。
+
+### English
+
+- Formation detail rows on the Defense → Deploy page now show a green `→` button on hover: hovering a guard row reveals it, and clicking opens that citizen's GUI in MineColonies. Formation state sync now carries colony id, citizen id and dimension so the client can locate the citizen.
+- In deploy mode, guard entities are shown when "Select: Building" is active as long as the citizen toggle is on, but they cannot be selected; with citizens off, non-selected guards stay hidden. Unselected citizen icons remain visible but dimmed under the translucent planner mask, while guards of the selected buildings and raiders are redrawn above the mask.
+- The deploy "Select: Building/Guards" and recruit "Mode: Fill/Reorganize" choices are persisted to the client `coloniestrivia-filters.properties` file (keys `deployGuardSelection` and `recruitFillOnly`), so the next visit to each mode keeps the last state instead of resetting on mode entry or exit.
+- Version bumped to 0.9.10.
+
 ## 0.9.9 — 2027-01-01
 
 ### 中文

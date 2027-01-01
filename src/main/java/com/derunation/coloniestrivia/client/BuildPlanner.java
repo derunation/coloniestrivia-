@@ -209,8 +209,8 @@ public final class BuildPlanner {
     private static Mode mode;
     private static Mode lastPlanningMode = Mode.UPGRADE;
     private static Mode lastDefenseMode = Mode.DEPLOY;
-    private static boolean deployGuardSelection;
-    private static boolean recruitFillOnly = true;
+    private static boolean deployGuardSelection = MapIconFilters.deployGuardSelection();
+    private static boolean recruitFillOnly = MapIconFilters.recruitFillOnly();
     private static MapScreen owner;
     private static final Map<MarkerKey, MapIcon> selected = new LinkedHashMap<>();
     private static MarkerKey focused;
@@ -330,8 +330,14 @@ public final class BuildPlanner {
     }
 
     private record FormationMenuRow(
-        FormationRowKind kind, int formationIndex, Component text, int height
+        FormationRowKind kind, int formationIndex, Component text, int height,
+        int colonyId, int citizenId, ResourceLocation dimension
     ) {
+        private FormationMenuRow(
+            FormationRowKind kind, int formationIndex, Component text, int height
+        ) {
+            this(kind, formationIndex, text, height, -1, -1, null);
+        }
     }
 
     private record FormationMenuLayout(
@@ -798,6 +804,7 @@ public final class BuildPlanner {
             return;
         }
         recruitFillOnly = !recruitFillOnly;
+        MapIconFilters.setRecruitFillOnly(recruitFillOnly);
         TroopCompositionPanel.close();
         clampScroll();
     }
@@ -838,6 +845,7 @@ public final class BuildPlanner {
             return;
         }
         deployGuardSelection = !deployGuardSelection;
+        MapIconFilters.setDeployGuardSelection(deployGuardSelection);
         if (formationDetailId < 0) {
             boolean previousSuppress = suppressFormationSelectionSync;
             suppressFormationSelectionSync = true;
@@ -1251,9 +1259,6 @@ public final class BuildPlanner {
     private static void beginMode(MapScreen screen, Mode newMode) {
         TroopCompositionPanel.close();
         mode = newMode;
-        if (newMode == Mode.RECRUIT) {
-            recruitFillOnly = true;
-        }
         owner = screen;
         clearSelection();
         draggingScrollbar = false;
@@ -1263,7 +1268,6 @@ public final class BuildPlanner {
         hoveredBuilder = -1;
         upgradeTarget = 1;
         deployOrderMode = DeployOrderMode.MOVE;
-        deployGuardSelection = false;
         builderMenuCollapsed = false;
         capturedPress = false;
         HutPicker.close();
@@ -1287,9 +1291,6 @@ public final class BuildPlanner {
             return;
         }
         TroopCompositionPanel.close();
-        if (newMode == Mode.RECRUIT) {
-            recruitFillOnly = true;
-        }
         mode = newMode;
         owner = screen;
         clearSelection();
@@ -1297,7 +1298,6 @@ public final class BuildPlanner {
         draggingSelection = false;
         draggingUpgradeSlider = false;
         capturedPress = false;
-        deployGuardSelection = false;
         if (newMode == Mode.UPGRADE || newMode == Mode.REPAIR) {
             MapIcons.requestDecorationsRefresh();
         }
@@ -1328,7 +1328,6 @@ public final class BuildPlanner {
         }
         mode = null;
         owner = null;
-        deployGuardSelection = false;
         clearSelection();
         draggingScrollbar = false;
         draggingSelection = false;
@@ -2241,22 +2240,27 @@ public final class BuildPlanner {
             boolean any = false;
             if (formation != null) {
                 for (String path : GUARD_JOB_PATHS) {
-                    List<String> names = new ArrayList<>();
+                    List<RemoteFormationStateMessage.GuardEntry> members = new ArrayList<>();
                     for (RemoteFormationStateMessage.GuardEntry guard : formation.guards()) {
                         if (path.equals(guard.jobPath())) {
-                            names.add(guard.name());
+                            members.add(guard);
                         }
                     }
-                    if (names.isEmpty()) {
+                    if (members.isEmpty()) {
                         continue;
                     }
-                    names.sort(String.CASE_INSENSITIVE_ORDER);
+                    members.sort(Comparator.comparing(
+                            RemoteFormationStateMessage.GuardEntry::name,
+                            String.CASE_INSENSITIVE_ORDER)
+                        .thenComparingInt(RemoteFormationStateMessage.GuardEntry::colonyId)
+                        .thenComparingInt(RemoteFormationStateMessage.GuardEntry::citizenId));
                     any = true;
                     rows.add(new FormationMenuRow(FormationRowKind.DETAIL_GROUP, -1,
                         Component.translatable("coloniestrivia.job." + path), FORMATION_NAME_HEIGHT));
-                    for (String name : names) {
+                    for (RemoteFormationStateMessage.GuardEntry guard : members) {
                         rows.add(new FormationMenuRow(FormationRowKind.DETAIL_NAME, -1,
-                            Component.literal(name), FORMATION_DETAIL_ROW_HEIGHT));
+                            Component.literal(guard.name()), FORMATION_DETAIL_ROW_HEIGHT,
+                            guard.colonyId(), guard.citizenId(), guard.dimension()));
                     }
                 }
             }
@@ -2316,7 +2320,8 @@ public final class BuildPlanner {
         int width = Math.max(108, titleWidth + PADDING * 2 + 4 + BUILDER_COLLAPSE_SIZE);
         for (FormationMenuRow row : rows) {
             int extra = row.kind() == FormationRowKind.LIST_NAME
-                ? 2 * FORMATION_ACTION_SIZE + 2 + 4 : 0;
+                ? 2 * FORMATION_ACTION_SIZE + 2 + 4
+                : row.kind() == FormationRowKind.DETAIL_NAME ? ARROW_SIZE + 4 : 0;
             if (row.kind() == FormationRowKind.ADD) {
                 width = Math.max(width, font.width(row.text()) + PADDING * 2 + 12);
             } else {
@@ -2400,6 +2405,10 @@ public final class BuildPlanner {
     private static int formationActionX(FormationMenuLayout layout, int actionIndex) {
         return formationContentRight(layout) - (2 * FORMATION_ACTION_SIZE + 2)
             + actionIndex * FORMATION_ACTION_STEP;
+    }
+
+    private static int formationDetailArrowX(FormationMenuLayout layout) {
+        return formationContentRight(layout) - ARROW_SIZE - 2;
     }
 
     private static int[] formationBackButtonRect(
@@ -2511,6 +2520,7 @@ public final class BuildPlanner {
         graphics.fill(x + PADDING, layout.rowsTop() - 2, x + w - PADDING, layout.rowsTop() - 1, TAB_BORDER);
         int contentRight = formationContentRight(layout);
         int indent = font.width(" ");
+        boolean formationCitizenArrowHovered = false;
         graphics.enableScissor(x, layout.rowsTop(), x + w, layout.rowsTop() + layout.viewportHeight());
         try {
             int rowY = layout.rowsTop() - formationScrollOffset;
@@ -2547,9 +2557,28 @@ public final class BuildPlanner {
                             Math.max(8, layout.contentWidth() - FORMATION_ACTION_SIZE - 8)),
                             x + PADDING + 1, top + 5, TEXT_HOVER, false);
                     }
-                    case DETAIL_NAME -> graphics.drawString(font,
-                        font.plainSubstrByWidth(row.text().getString(), Math.max(8, layout.contentWidth() - indent - 4)),
-                        x + PADDING + 3 + indent, top + 4, TEXT, false);
+                    case DETAIL_NAME -> {
+                        int textX = x + PADDING + 3 + indent;
+                        boolean hovered = mouseX >= x + PADDING && mouseX < contentRight
+                            && mouseY >= top && mouseY < top + row.height();
+                        int maxText = Math.max(8, contentRight - textX - ARROW_SIZE - 4);
+                        graphics.drawString(font,
+                            font.plainSubstrByWidth(row.text().getString(), maxText),
+                            textX, top + 4, hovered ? TEXT_HOVER : TEXT, false);
+                        if (hovered) {
+                            int ax = formationDetailArrowX(layout);
+                            int ay = top + (row.height() - ARROW_SIZE) / 2;
+                            boolean overArrow = mouseX >= ax && mouseX < ax + ARROW_SIZE
+                                && mouseY >= ay && mouseY < ay + ARROW_SIZE;
+                            formationCitizenArrowHovered = overArrow;
+                            graphics.fill(ax, ay, ax + ARROW_SIZE, ay + ARROW_SIZE,
+                                overArrow ? 0xFF39A64A : 0xFF2E7D32);
+                            String arrow = "→";
+                            graphics.drawString(font, arrow,
+                                ax + (ARROW_SIZE - font.width(arrow)) / 2,
+                                ay + (ARROW_SIZE - 8) / 2, TEXT_HOVER, false);
+                        }
+                    }
                     case EMPTY, DETAIL_EMPTY -> graphics.drawString(font,
                         font.plainSubstrByWidth(row.text().getString(), Math.max(8, layout.contentWidth() - 4)),
                         x + PADDING + 3, top + 5, HINT, false);
@@ -2591,6 +2620,9 @@ public final class BuildPlanner {
             } else if (hoveredFormationAction == 2) {
                 screen.setTooltipForNextRenderPass(Component.translatable("coloniestrivia.formation.tooltip.delete"));
             }
+        } else if (formationCitizenArrowHovered) {
+            screen.setTooltipForNextRenderPass(Component.translatable(
+                "coloniestrivia.planner.tooltip.citizen_info"));
         }
     }
 
@@ -2682,6 +2714,15 @@ public final class BuildPlanner {
             if (row.kind() == FormationRowKind.LIST_COUNT) {
                 if (row.formationIndex() >= 0 && row.formationIndex() < formationEntries.size()) {
                     enterFormationDetail(formationEntries.get(row.formationIndex()).id());
+                }
+                return true;
+            }
+            if (row.kind() == FormationRowKind.DETAIL_NAME) {
+                int ax = formationDetailArrowX(layout);
+                int ay = top + (row.height() - ARROW_SIZE) / 2;
+                if (mouseX >= ax && mouseX < ax + ARROW_SIZE
+                    && mouseY >= ay && mouseY < ay + ARROW_SIZE) {
+                    openFormationCitizen(row);
                 }
                 return true;
             }
@@ -3358,6 +3399,19 @@ public final class BuildPlanner {
         }
         // Same window MineColonies opens when clicking a citizen in the world.
         new WindowInteraction(citizen).openAsLayer();
+    }
+
+    private static void openFormationCitizen(FormationMenuRow row) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level == null || row.dimension() == null) {
+            return;
+        }
+        IColonyView colony = IColonyManager.getInstance().getColonyView(
+            row.colonyId(), ResourceKey.create(Registries.DIMENSION, row.dimension()));
+        ICitizenDataView citizen = colony == null ? null : colony.getCitizen(row.citizenId());
+        if (citizen != null) {
+            new WindowInteraction(citizen).openAsLayer();
+        }
     }
 
     private static Component labelFor(MapIcon marker) {
@@ -6205,9 +6259,27 @@ public final class BuildPlanner {
         if (mode == Mode.DEPLOY) {
             List<Radar.Blip> blips = screen.blips();
             if (blips != null && !blips.isEmpty()) {
-                // Radar was drawn before the dark planner mask; redraw the filtered deployment
-                // blips (guards + raiders) on top so they stay clearly visible.
-                Radar.draw(graphics, view, blips, true, false);
+                Set<String> selectedGuards = new HashSet<>();
+                for (BuilderChoice guard : deployGuardChoices()) {
+                    selectedGuards.add(guard.colonyId() + ":" + guard.citizenId());
+                }
+                List<Radar.Blip> highlighted = new ArrayList<>();
+                for (Radar.Blip blip : blips) {
+                    if (blip.entity() instanceof AbstractEntityMinecoloniesRaider) {
+                        highlighted.add(blip);
+                    } else if (blip.entity() instanceof AbstractEntityCitizen citizen) {
+                        ICitizenDataView data = citizen.getCitizenDataView();
+                        if (data != null && selectedGuards.contains(
+                            data.getColonyId() + ":" + data.getId())) {
+                            highlighted.add(blip);
+                        }
+                    }
+                }
+                if (!highlighted.isEmpty()) {
+                    // Unselected guards stay visible but dimmer under the planner mask; only
+                    // selected-building guards and raiders are drawn above it.
+                    Radar.draw(graphics, view, highlighted, true, false);
+                }
             }
         }
         if (draggingSelection) {

@@ -52,6 +52,8 @@ public final class MapIconFilters {
     private static final IconMode[] ICON_MODES = {IconMode.FILTER, IconMode.FILTER};
     private static final boolean[] SHOW_CITIZENS = {true, false};
     private static final boolean[] SHOW_DECORATIONS = {false, false};
+    private static boolean DEPLOY_GUARD_SELECTION;
+    private static boolean RECRUIT_FILL_ONLY = true;
     private static final Path FILE = FMLPaths.CONFIGDIR.get().resolve("coloniestrivia-filters.properties");
 
     static {
@@ -156,6 +158,30 @@ public final class MapIconFilters {
         save();
     }
 
+    public static boolean deployGuardSelection() {
+        return DEPLOY_GUARD_SELECTION;
+    }
+
+    public static void setDeployGuardSelection(boolean value) {
+        if (DEPLOY_GUARD_SELECTION == value) {
+            return;
+        }
+        DEPLOY_GUARD_SELECTION = value;
+        save();
+    }
+
+    public static boolean recruitFillOnly() {
+        return RECRUIT_FILL_ONLY;
+    }
+
+    public static void setRecruitFillOnly(boolean value) {
+        if (RECRUIT_FILL_ONLY == value) {
+            return;
+        }
+        RECRUIT_FILL_ONLY = value;
+        save();
+    }
+
     private static void load() {
         if (!Files.isRegularFile(FILE)) {
             return;
@@ -174,6 +200,8 @@ public final class MapIconFilters {
             SHOW_CITIZENS[1] = readBoolean(properties, "citizensCave", false);
             SHOW_DECORATIONS[0] = readBoolean(properties, "decorationsSurface", false);
             SHOW_DECORATIONS[1] = readBoolean(properties, "decorationsCave", false);
+            DEPLOY_GUARD_SELECTION = readBoolean(properties, "deployGuardSelection", false);
+            RECRUIT_FILL_ONLY = readBoolean(properties, "recruitFillOnly", true);
         } catch (IOException exception) {
             ColoniesTrivia.LOGGER.warn("Could not read map icon filter settings from {}", FILE, exception);
         }
@@ -228,6 +256,8 @@ public final class MapIconFilters {
         properties.setProperty("citizensCave", Boolean.toString(SHOW_CITIZENS[1]));
         properties.setProperty("decorationsSurface", Boolean.toString(SHOW_DECORATIONS[0]));
         properties.setProperty("decorationsCave", Boolean.toString(SHOW_DECORATIONS[1]));
+        properties.setProperty("deployGuardSelection", Boolean.toString(DEPLOY_GUARD_SELECTION));
+        properties.setProperty("recruitFillOnly", Boolean.toString(RECRUIT_FILL_ONLY));
         try (OutputStream output = Files.newOutputStream(FILE)) {
             properties.store(output, "Colonies Trivia map icon filters");
         } catch (IOException exception) {

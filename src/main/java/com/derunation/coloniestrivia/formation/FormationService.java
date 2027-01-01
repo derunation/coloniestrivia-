@@ -342,7 +342,8 @@ public final class FormationService {
                     continue;
                 }
                 guards.putIfAbsent(colony.getID() + ":" + citizen.getId(),
-                    new GuardEntry(citizen.getName(), jobKey.getPath()));
+                    new GuardEntry(citizen.getName(), jobKey.getPath(),
+                        colony.getID(), citizen.getId(), dimension));
             }
         }
         List<GuardEntry> list = new ArrayList<>(guards.values());
