@@ -253,6 +253,7 @@
   "coloniestrivia.logistics.error.permission": "没有管理该殖民地的权限。",
   "coloniestrivia.logistics.error.invalid": "后勤配置无效，请重新打开后勤面板。",
   "coloniestrivia.logistics.error.research": "需要先完成“制式盔甲”研究。",
+  "coloniestrivia.logistics.error.field_medic": "需要先完成“战场急救”研究。",
   "coloniestrivia.logistics.type.guardtower": "卫兵塔",
   "coloniestrivia.logistics.type.barrackstower": "军营塔",
   "coloniestrivia.logistics.type.gatehouse": "门房",

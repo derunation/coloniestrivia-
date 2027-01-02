@@ -77,6 +77,8 @@ public final class LogisticsService {
         ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/art_of_war");
     private static final ResourceLocation STANDARDIZED_ARMOR_RESEARCH =
         ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/standardized_armor");
+    private static final ResourceLocation FIELD_MEDIC_RESEARCH =
+        ResourceLocation.fromNamespaceAndPath("coloniestrivia", "administration/field_medic");
     private static final Map<String, Map<String, Rule>> CONFIG = new ConcurrentHashMap<>();
     private static final Map<Object, Snapshot> CACHE =
         Collections.synchronizedMap(new WeakHashMap<>());
@@ -226,6 +228,12 @@ public final class LogisticsService {
             String key = key(colonyId, buildingType, job);
             Map<String, Rule> old = CONFIG.getOrDefault(key, Map.of());
             Map<String, Rule> normalized = normalize(job, rules);
+            Rule consumable = normalized.get(LogisticsRules.CONSUMABLE);
+            if (!researchComplete(colony, FIELD_MEDIC_RESEARCH)
+                && consumable != null && LogisticsRules.EXACT.equals(consumable.mode())) {
+                sendState(player, colonyId, "coloniestrivia.logistics.error.field_medic");
+                return;
+            }
             if (normalized.isEmpty()) {
                 CONFIG.remove(key);
             } else {
@@ -245,6 +253,14 @@ public final class LogisticsService {
         return colony.getPermissions() != null
             && colony.getPermissions().isColonyMember(player)
             && colony.getPermissions().hasPermission(player, Action.ACCESS_HUTS);
+    }
+
+    private static boolean researchComplete(IColony colony, ResourceLocation research) {
+        if (colony == null || colony.getResearchManager() == null
+            || colony.getResearchManager().getResearchTree() == null) {
+            return false;
+        }
+        return colony.getResearchManager().getResearchTree().isComplete(research);
     }
 
     private static Map<String, Rule> normalize(String job, List<SlotRule> rules) {
@@ -279,6 +295,8 @@ public final class LogisticsService {
     }
 
     private static void sendState(ServerPlayer player, int colonyId, String error) {
+        IColony colony = IColonyManager.getInstance().getColonyByWorld(colonyId, player.serverLevel());
+        boolean fieldMedic = researchComplete(colony, FIELD_MEDIC_RESEARCH);
         List<Entry> entries = new ArrayList<>();
         String prefix = colonyId + "|";
         for (Map.Entry<String, Map<String, Rule>> entry : CONFIG.entrySet()) {
@@ -291,7 +309,13 @@ public final class LogisticsService {
             }
             List<SlotRule> rules = new ArrayList<>();
             for (Map.Entry<String, Rule> rule : entry.getValue().entrySet()) {
+                if (!fieldMedic && LogisticsRules.CONSUMABLE.equals(rule.getKey())) {
+                    continue;
+                }
                 rules.add(new SlotRule(rule.getKey(), rule.getValue().mode(), rule.getValue().item()));
+            }
+            if (rules.isEmpty()) {
+                continue;
             }
             entries.add(new Entry(parts[1], parts[2], rules));
         }
@@ -428,7 +452,8 @@ public final class LogisticsService {
         var researchManager = data.getColony().getResearchManager();
         var researchTree = researchManager == null ? null : researchManager.getResearchTree();
         if (researchTree == null || !researchTree.isComplete(ART_OF_WAR_RESEARCH)
-            || !researchTree.isComplete(STANDARDIZED_ARMOR_RESEARCH)) {
+            || !researchTree.isComplete(STANDARDIZED_ARMOR_RESEARCH)
+            || !researchTree.isComplete(FIELD_MEDIC_RESEARCH)) {
             return null;
         }
         String buildingType = data.getWorkBuilding().getBuildingType().getRegistryName().toString();
@@ -462,6 +487,7 @@ public final class LogisticsService {
             || !researchTree.isComplete(STANDARDIZED_ARMOR_RESEARCH)) {
             return Map.of();
         }
+        boolean fieldMedic = researchTree.isComplete(FIELD_MEDIC_RESEARCH);
         String buildingType = building.getBuildingType() == null ? ""
             : building.getBuildingType().getRegistryName().toString();
         String job = data.getJob().getJobRegistryEntry().getKey().toString();
@@ -480,7 +506,7 @@ public final class LogisticsService {
                 result.put(slot, rule);
             } else if (LogisticsRules.EXACT.equals(rule.mode())) {
                 boolean valid = LogisticsRules.CONSUMABLE.equals(slot)
-                    ? Consumables.isValid(rule.item())
+                    ? fieldMedic && Consumables.isValid(rule.item())
                     : validExact(worker, building, job, slot, rule.item());
                 if (valid) {
                     result.put(slot, rule);

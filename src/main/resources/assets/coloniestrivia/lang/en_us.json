@@ -253,6 +253,7 @@
   "coloniestrivia.logistics.error.permission": "You cannot manage this colony.",
   "coloniestrivia.logistics.error.invalid": "Logistics configuration was invalid; reopen the panel.",
   "coloniestrivia.logistics.error.research": "Complete the Standardized Armor research first.",
+  "coloniestrivia.logistics.error.field_medic": "Complete the Field First Aid research first.",
   "coloniestrivia.logistics.type.guardtower": "Guard Tower",
   "coloniestrivia.logistics.type.barrackstower": "Barracks Tower",
   "coloniestrivia.logistics.type.gatehouse": "Gatehouse",

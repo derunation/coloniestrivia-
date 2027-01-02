@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.9.16 — 2027-01-02
+
+### 中文
+
+- 启用“战场急救”研究门控：未完成该研究时，后勤面板不显示消耗品格位，服务端不接受新的消耗品配置，卫兵也不会携带、请求或使用治疗药水与回城卷轴；已有消耗品配置不再生效，并在下次保存时清理。
+- 完成“战场急救”后消耗品格位恢复可用；武器、护甲与护盾的原有后勤规则不受该研究影响。
+- 后勤错误提示新增“需要先完成‘战场急救’研究”。
+- 版本提升到 0.9.16。
+
+### English
+
+- Enabled the Field First Aid research gate. Without that research the Logistics panel does not show the Consumables slot, the server rejects new consumable configuration, and guards neither carry, request nor use healing potions or Recall Scrolls. Existing consumable rules become inactive and are removed on the next save.
+- Completing Field First Aid restores the Consumables slot. Existing weapon, armor and shield logistics rules are not affected by this research.
+- Added the "Complete the Field First Aid research first" Logistics error message in Chinese and English.
+- Version bumped to 0.9.16.
+
 ## 0.9.15 — 2027-01-02
 
 ### 中文

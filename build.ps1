@@ -6,7 +6,7 @@
       powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Deploy
 
     Output:
-build/libs/coloniestrivia-0.9.15-mc1.21.1.jar
+build/libs/coloniestrivia-0.9.16-mc1.21.1.jar
 #>
 param(
     [switch]$Deploy,
@@ -135,7 +135,7 @@ if (Test-Path $icon) {
     Write-Warning "icon not found: $icon (mod will ship without a logo)"
 }
 
-$jarPath = Join-Path $libsDir 'coloniestrivia-0.9.15-mc1.21.1.jar'
+$jarPath = Join-Path $libsDir 'coloniestrivia-0.9.16-mc1.21.1.jar'
 New-Item -ItemType Directory -Force -Path $libsDir | Out-Null
 if (Test-Path $jarPath) { Remove-Item $jarPath -Force }
 & $jarTool '--create' '--file' $jarPath '-C' $classesDir '.'

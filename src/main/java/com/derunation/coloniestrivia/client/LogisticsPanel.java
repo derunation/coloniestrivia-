@@ -405,9 +405,13 @@ public final class LogisticsPanel {
                     slot, job, targets));
             }
         }
-        result.add(new SlotEntry("CONSUMABLE",
-            Component.translatable("coloniestrivia.logistics.slot.CONSUMABLE").getString(),
-            LogisticsRules.CONSUMABLE, null, armorTargets));
+        IColonyView colony = colonyView();
+        if (colony != null
+            && ResearchAccess.isResearchComplete(colony, ResearchAccess.FIELD_MEDIC)) {
+            result.add(new SlotEntry("CONSUMABLE",
+                Component.translatable("coloniestrivia.logistics.slot.CONSUMABLE").getString(),
+                LogisticsRules.CONSUMABLE, null, armorTargets));
+        }
         return result;
     }
 
