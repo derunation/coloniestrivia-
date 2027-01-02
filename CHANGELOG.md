@@ -12,6 +12,8 @@
 - 修复初版 0.9.14 中调度 Mixin 未生效的问题：Mixin 目标 `EntityAIWorkAlchemist` 无法用 `@Shadow` 读取声明在父类上的字段，导致游戏启动时 Mixin 应用失败、实际运行原版 AI。现在通过在 `AbstractAISkeleton`、`AbstractEntityAIBasic`、`AbstractEntityAICrafting` 上声明的 accessor 读取这些字段。
 - 新增低频探针日志（前缀 `[coloniestrivia][alchemist]`）：仅在调度决策、填充、取货、缺料请求发生变化时输出，用于确认调度器已激活并观察优先级选择。
 - 最低级缺料请求改为按具体物品检查已有开放请求，避免被其他不相关的 `Stack` 请求阻挡。
+- 修复并发上不去的问题：此前给原版取料状态设置 `needsCurrently` 时传入的是“还缺多少”，而原版第二参数表示“工人应持有的目标总量”。工人手里一旦已有部分原料，原版会立刻认为达标而不取料，导致反复重选同一订单、炼药台长时间不被填充。现在改为传入目标总量，工人在拿取后能正确补足，随后继续填充下一台炼药台。
+- 探针增加取料目标、前往炼药台、填充被推迟（炼药台不再空/工人材料不足）等事件，便于确认并发是否正常。
 - 版本提升到 0.9.14。
 
 ### English
@@ -24,6 +26,8 @@
 - Fixed the scheduling mixin not applying in the first 0.9.14 build: the mixin targeting `EntityAIWorkAlchemist` could not `@Shadow` fields declared on its superclasses, so Mixin application failed at startup and the vanilla AI ran instead. The fields are now accessed through accessors declared on `AbstractAISkeleton`, `AbstractEntityAIBasic` and `AbstractEntityAICrafting`.
 - Added low-frequency probe logging (prefix `[coloniestrivia][alchemist]`), emitted only when the scheduling decision, filling, retrieval or a missing-material request changes, to confirm the scheduler is active and to observe priority selection.
 - Missing-material requests for the lowest tier now check for an existing open request of the same item, so an unrelated open `Stack` request no longer blocks them.
+- Fixed concurrency stalling: `needsCurrently` was given the remaining shortfall, but its integer is the total the worker should hold. A worker already carrying part of an input was therefore treated as stocked, the same order kept being selected without taking materials, and the next stand was never filled. It now receives the target total, so the worker tops up the input and proceeds to fill the next stand.
+- Extended the probes with gathering targets, walking to a stand, and deferred-fill reasons (stand no longer empty, worker short of an input) to confirm concurrent operation.
 - Version bumped to 0.9.14.
 
 ## 0.9.13 — 2027-01-02

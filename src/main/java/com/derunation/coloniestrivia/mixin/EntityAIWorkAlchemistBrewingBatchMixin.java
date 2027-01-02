@@ -387,9 +387,18 @@ public abstract class EntityAIWorkAlchemistBrewingBatchMixin {
             int missing = needed - inWorker;
             int inBuilding = InventoryUtils.getCountFromBuilding(this.coloniestrivia$building(), predicate);
             if (inBuilding < missing) {
+                this.coloniestrivia$probe("waiting for supplies: " + missing + "x"
+                    + coloniestrivia$labelOf(stack) + " (worker=" + inWorker
+                    + ", building=" + inBuilding + ")");
                 return AIWorkerState.START_WORKING;
             }
-            this.coloniestrivia$setNeedsCurrently(new Tuple<>(predicate, missing));
+            // needsCurrently's integer is the total the worker should end up holding, not the
+            // remaining shortfall. Passing the shortfall makes getNeededItem treat a worker who
+            // already holds some of the input as done, so the target amount is never reached and
+            // the same input is gathered again forever instead of filling the next stand.
+            this.coloniestrivia$setNeedsCurrently(new Tuple<>(predicate, needed));
+            this.coloniestrivia$probe("gathering " + missing + "x" + coloniestrivia$labelOf(stack)
+                + " to reach " + needed + " (worker=" + inWorker + ", building=" + inBuilding + ")");
             return AIWorkerState.GATHERING_REQUIRED_MATERIALS;
         }
 
@@ -413,10 +422,14 @@ public abstract class EntityAIWorkAlchemistBrewingBatchMixin {
             this.coloniestrivia$worker(), this.coloniestrivia$brewTarget, this.coloniestrivia$building(),
             EntityNavigationUtils.WOKR_IN_BUILDING_DIST
         )) {
+            this.coloniestrivia$probe("walking to stand " + this.coloniestrivia$brewTarget.toShortString()
+                + " for " + coloniestrivia$labelOf(this.coloniestrivia$brewRecipe.getPrimaryOutput()));
             return AIWorkerState.START_USING_BREWINGSTAND;
         }
         for (int slot = 0; slot < 4; slot++) {
             if (!ItemStackUtils.isEmpty(stand.getItem(slot))) {
+                this.coloniestrivia$probe("fill deferred: stand "
+                    + this.coloniestrivia$brewTarget.toShortString() + " is no longer empty");
                 this.coloniestrivia$clearPending();
                 return AIWorkerState.START_WORKING;
             }
@@ -434,6 +447,8 @@ public abstract class EntityAIWorkAlchemistBrewingBatchMixin {
                     && ItemStackUtils.compareItemStacksIgnoreStackSize(stack, target)
             );
             if (present < input.getAmount()) {
+                this.coloniestrivia$probe("fill deferred: worker has " + present + "/"
+                    + input.getAmount() + " " + coloniestrivia$labelOf(target));
                 this.coloniestrivia$clearPending();
                 return AIWorkerState.START_WORKING;
             }
