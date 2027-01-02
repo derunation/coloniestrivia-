@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.9.14 — 2027-01-02
+
+### 中文
+
+- 将炼金师酿造流程重写为按产品等级优先的多配方并发调度器：扫描任务队列中的所有酿造请求，按药水效果等级从高到低寻找（II级药水 → I级药水 → 无效果的粗制/基础药水），同级按队列顺序。
+- II级与I级订单只有在剩余订单达到一整批（一批最多 3 瓶）且工人/实验室中原料足够一次酿造时才开酿；如果最高级不满足就继续寻找下一级。最低级（如粗制成品）只要有订单需求，即使不足一整批或原料不足也会选它，缺料时创建原料请求；若缺的是下界疣且实验室有灵魂沙种植位，会触发原 AI 的下界疣收获（带冷却）。
+- 酿造进行中时继续扫描其他可酿造的订单；只要未达到公民主属性上限（沿用 `Dexterity / 10 + 1` 与炼药台数限制），可以同时使用多台炼药台，而且不同配方可以混用并发。每批仍为最多 3 瓶。
+- 完成品按产品等级优先取回并交付给对应订单；订单通过请求 token 解析，不再受队列头限制，任意位置的排队订单完成后都会正常移除并生成后续交付。
+- 在制批次数量由炼药台内容推断（基础药水+原料或已完成的成品），不需额外持久化状态。如果一轮寻找没有可酿造的订单，则等待现有酿造完成或等待材料补给后重新寻找；只有没有任何酿造订单时才回退到原 AI，继续处理魔法药水等非酿造合成以及空闲时的下界疣/槲寄生收获。
+- 版本提升到 0.9.14。
+
+### English
+
+- Rewrote alchemist brewing as a priority-based, mixed-recipe concurrent scheduler. It scans all queued brewing requests and searches by potion effect tier from high to low (tier-II potions, then tier-I potions, then effect-less base potions such as awkward), preserving queue order within a tier.
+- Tier-II and tier-I orders are started only when a full order batch (at most three bottles) remains and the worker/hut has the materials for one batch; if the highest tier cannot start, the next tier is tried. The lowest tier is selected whenever it has any outstanding demand, even if that demand is less than a batch or materials are missing; missing materials are requested. If the missing ingredient is nether wart and the laboratory has soul-sand planting spots, the original nether wart harvest state is triggered with a cooldown.
+- While batches are brewing the scheduler keeps searching for other startable orders. Up to the citizen attribute cap (the vanilla `Dexterity / 10 + 1` formula, bounded by the number of stands), several stands can run different recipes at the same time. Each batch is still at most three bottles.
+- Completed outputs are retrieved highest product tier first and delivered to the matching request. Requests are resolved by token, not restricted to the queue head, so any queued order can finish and be removed normally with its follow-up deliveries.
+- In-flight batches are inferred from stand contents (base potions plus ingredient, or completed output); no additional persistent state is needed. If a search round finds no brewable order, the alchemist waits for a brew to finish or for material deliveries and searches again. Only when no brewing orders remain does the original AI run again for non-brewing crafts such as magic potion and for its idle nether wart / mistletoe harvesting.
+- Version bumped to 0.9.14.
+
 ## 0.9.13 — 2027-01-02
 
 ### 中文
