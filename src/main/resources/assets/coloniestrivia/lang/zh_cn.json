@@ -345,5 +345,7 @@
   "com.minecolonies.coremod.setting.tooltip.coloniestrivia:enchanter_priority": "自行附魔时优先消耗附魔师魔力还是古魔法书；其中一种不足时自动使用另一种。",
   "coloniestrivia.enchanter.work.random": "随机生产",
   "coloniestrivia.enchanter.work.request": "请求生产",
-  "coloniestrivia.enchanter.priority.mana": "附魔师魔力"
+  "coloniestrivia.enchanter.priority.mana": "附魔师魔力",
+  "coloniestrivia.enchant.hint": "点击置灰项将取消冲突附魔并改选该项",
+  "coloniestrivia.enchant.category_count": "%d 件"
 }

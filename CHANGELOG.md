@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.9.18 — 2027-01-02
+
+### 中文
+
+- 修复附魔师主请求创建后完全无人处理的问题：附魔师的 `CraftingWorkerBuildingModule` 本身已注册原版制作解析器，旧版“建筑没有 resolver 才补注册”的判断永远不成立，导致本模组的附魔解析器从未注册、主请求没有进入附魔流程且没有任何探针输出。现在改为单独检查并补注册本模组的 `EnchanterRequestResolver`，保留并共存于原版制作解析器。
+- 自动接管在旧版本中已经下单、但仍停留在玩家/重试解析器或未分配状态的在制附魔主请求，使旧的钻石头盔等订单在升级后可以自动继续。
+- 信箱“附魔物品”按钮修复：为按钮补上文本尺寸（原先 `ButtonImage` 文本区为 0 导致无文字），并移动到“物品栏”按钮左侧。
+- 附魔选择界面改为复用后勤面板的中间与右侧菜单布局：采用与后勤面板相同的三列 `Layout`、`CenterMetrics` 尺寸/位置/配色和高度公式；中栏左侧改为六类装备分类，右侧物品选择区保留搜索框、分页器以及原位的确认/取消按钮，仅移除“自动”“留空”两个按钮；右栏沿用后勤面板标题、副标题和带边框内容框布局显示附魔列表。
+- 版本提升到 0.9.18。
+
+### English
+
+- Fixed the enchanted-item main request never being handled: the enchanter's `CraftingWorkerBuildingModule` already registers a native crafting resolver, so the old "register only when the building has no resolvers" check never fired. Our enchanter resolver was therefore never registered, the request never entered the enchantment flow and no probe was emitted. The resolver is now checked and registered on its own while coexisting with the native crafting resolver.
+- Automatically takes over enchanted-item main requests created with the previous build that are still sitting on the player/retry resolver or left unassigned, so existing orders (such as the diamond-helmet order) continue after upgrading.
+- Fixed the mailbox "Enchant Item" button: its text box had zero size and therefore rendered no label; the text size is now set, and the button is moved to the left of the vanilla inventory button.
+- Reworked the enchantment picker to reuse the logistics panel's centre and right menus: the same three-column `Layout`, `CenterMetrics` geometry/colours/height formula, category column in place of the slot list, search field, pager and in-place confirm/cancel buttons; only the Auto and Empty buttons are omitted. The right panel uses the logistics title, subtitle and bordered content box for the enchantment list.
+- Version bumped to 0.9.18.
+
 ## 0.9.17 — 2027-01-02
 
 ### 中文

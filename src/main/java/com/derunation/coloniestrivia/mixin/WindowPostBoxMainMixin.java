@@ -30,8 +30,11 @@ public abstract class WindowPostBoxMainMixin {
         ButtonImage button = new ButtonImage();
         button.setImage(ResourceLocation.fromNamespaceAndPath(
             "minecolonies", "textures/gui/builderhut/builder_button_medium.png"));
-        button.setPosition(270, 194);
+        // Placed directly left of the vanilla "inventory" button (107,210, 86x17).
+        button.setPosition(17, 210);
         button.setSize(86, 17);
+        // ButtonImage() starts with a zero-sized text box; without this the label is not drawn.
+        button.setTextSize(86, 17);
         button.setID("coloniestrivia_enchant_button");
         button.setText(Component.translatable("coloniestrivia.enchant.button"));
         button.setTextColor(0xFF000000);

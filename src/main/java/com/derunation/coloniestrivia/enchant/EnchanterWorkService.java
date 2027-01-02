@@ -7,6 +7,7 @@ import com.minecolonies.api.colony.IColonyManager;
 import com.minecolonies.api.colony.buildings.IBuilding;
 import com.minecolonies.api.colony.permissions.Action;
 import com.minecolonies.api.colony.requestsystem.manager.IRequestManager;
+import com.minecolonies.api.colony.requestsystem.location.ILocation;
 import com.minecolonies.api.colony.requestsystem.request.IRequest;
 import com.minecolonies.api.colony.requestsystem.request.RequestState;
 import com.minecolonies.api.colony.requestsystem.requestable.Stack;
@@ -21,12 +22,14 @@ import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import com.minecolonies.api.entity.citizen.Skill;
 import com.minecolonies.api.items.ModItems;
 import com.minecolonies.api.util.ItemStackUtils;
+import com.minecolonies.api.util.constant.TypeConstants;
 import com.minecolonies.core.colony.buildings.workerbuildings.BuildingEnchanter;
 import com.minecolonies.core.colony.buildings.workerbuildings.PostBox;
 import com.minecolonies.core.colony.requestsystem.management.IStandardRequestManager;
 import com.minecolonies.core.network.messages.client.CircleParticleEffectMessage;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -280,14 +283,95 @@ public final class EnchanterWorkService {
                 continue;
             }
             try {
-                if (standard.getProviderHandler().getRegisteredResolvers(building).isEmpty()) {
-                    manager.onProviderAddedToColony(building);
-                }
+                ensureOurResolverRegistered(enchanter, manager, standard);
+                recoverStates(colony, enchanter, manager);
                 if (EnchanterSettings.isRequestMode(enchanter)) {
-                    recoverStates(colony, enchanter, manager);
+                    reassignOrphanedMains(enchanter, manager, standard);
                 }
             } catch (RuntimeException exception) {
                 ColoniesTrivia.LOGGER.warn("[coloniestrivia][enchant] could not register resolver for {}", building.getPosition(), exception);
+            }
+        }
+    }
+
+    /**
+     * Makes sure this building's own {@link EnchanterRequestResolver} is registered, without
+     * re-registering the native resolvers that other modules (for example the enchanter's
+     * crafting worker module) already provide. The enchanter always has a native crafting
+     * resolver, so the old "no resolver registered at all" check never fired for existing saves.
+     */
+    private static void ensureOurResolverRegistered(
+        BuildingEnchanter building, IRequestManager manager, IStandardRequestManager standard
+    ) {
+        Collection<IToken<?>> tokens = standard.getProviderHandler().getRegisteredResolvers(building);
+        for (IToken<?> token : new ArrayList<>(tokens)) {
+            try {
+                IRequestResolver<?> resolver = manager.getResolverForToken(token);
+                if (resolver instanceof EnchanterRequestResolver
+                    && resolver.getLocation().getInDimensionLocation().equals(building.getPosition())) {
+                    return;
+                }
+            } catch (RuntimeException ignored) {
+                // Stale token in the provider assignment; a fresh resolver is appended below.
+            }
+        }
+        try {
+            ILocation location = building.getRequester().getLocation();
+            IToken<?> resolverToken = manager.getFactoryController().getNewInstance(TypeConstants.ITOKEN);
+            EnchanterRequestResolver resolver = new EnchanterRequestResolver(location, resolverToken);
+            List<IRequestResolver<?>> resolvers = List.of(resolver);
+            Collection<IToken<?>> newTokens = standard.getResolverHandler().registerResolvers(resolvers);
+            Map<IToken<?>, Collection<IToken<?>>> assignments =
+                standard.getProviderResolverAssignmentDataStore().getAssignments();
+            Collection<IToken<?>> existing = assignments.get(building.getId());
+            List<IToken<?>> updated = existing == null ? new ArrayList<>() : new ArrayList<>(existing);
+            updated.addAll(newTokens);
+            assignments.put(building.getId(), updated);
+            manager.markDirty();
+            ColoniesTrivia.LOGGER.info(
+                "[coloniestrivia][enchant] 已为附魔师 {} 补注册附魔请求解析器", building.getPosition().toShortString());
+        } catch (RuntimeException exception) {
+            ColoniesTrivia.LOGGER.error(
+                "[coloniestrivia][enchant] 为附魔师 {} 补注册附魔请求解析器失败",
+                building.getPosition().toShortString(), exception);
+        }
+    }
+
+    /**
+     * Moves an enchanted-item main request that is still sitting on the player/retry fallback
+     * resolver (or was left unassigned before this resolver existed) over to this enchanter.
+     * This makes orders created by an earlier version of the mod, or while the enchanter was
+     * briefly switched to random production, continue without the player having to re-order.
+     */
+    private static void reassignOrphanedMains(
+        BuildingEnchanter building, IRequestManager manager, IStandardRequestManager standard
+    ) {
+        for (IRequest<?> request : new ArrayList<>(standard.getRequestIdentitiesDataStore().getIdentities().values())) {
+            if (request == null || !(request.getRequest() instanceof EnchantItemRequestable)
+                || request.hasChildren()) {
+                continue;
+            }
+            RequestState state = request.getState();
+            if (state == RequestState.IN_PROGRESS) {
+                try {
+                    IRequestResolver<?> resolver = manager.getResolverForRequest(request.getId());
+                    if (resolver instanceof EnchanterRequestResolver) {
+                        continue;
+                    }
+                    if (!(resolver instanceof IPlayerRequestResolver)
+                        && !(resolver instanceof IRetryingRequestResolver)) {
+                        continue;
+                    }
+                    manager.reassignRequest(request.getId(), List.of());
+                } catch (RuntimeException ignored) {
+                    // Request state is changing; the next periodic pass retries.
+                }
+            } else if (state == RequestState.ASSIGNING || state == RequestState.REPORTED) {
+                try {
+                    manager.assignRequest(request.getId());
+                } catch (RuntimeException ignored) {
+                    // No request-mode enchanter has registered yet; the next pass retries.
+                }
             }
         }
     }

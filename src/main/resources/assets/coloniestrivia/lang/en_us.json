@@ -345,5 +345,7 @@
   "com.minecolonies.coremod.setting.tooltip.coloniestrivia:enchanter_priority": "When self-enchanting, prefer the enchanter's Mana or an Ancient Tome; if one is insufficient the other is used.",
   "coloniestrivia.enchanter.work.random": "Random production",
   "coloniestrivia.enchanter.work.request": "Request production",
-  "coloniestrivia.enchanter.priority.mana": "Enchanter Mana"
+  "coloniestrivia.enchanter.priority.mana": "Enchanter Mana",
+  "coloniestrivia.enchant.hint": "Clicking a greyed conflict replaces the conflicting choice",
+  "coloniestrivia.enchant.category_count": "%d items"
 }
