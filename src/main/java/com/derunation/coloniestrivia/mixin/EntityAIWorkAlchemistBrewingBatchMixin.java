@@ -1,6 +1,5 @@
 package com.derunation.coloniestrivia.mixin;
 
-import com.derunation.coloniestrivia.ColoniesTrivia;
 import com.minecolonies.api.colony.IColonyManager;
 import com.minecolonies.api.colony.jobs.IJob;
 import com.minecolonies.api.colony.requestsystem.manager.IRequestManager;
@@ -26,12 +25,10 @@ import com.minecolonies.core.entity.ai.workers.crafting.EntityAIWorkAlchemist;
 import com.minecolonies.core.entity.pathfinding.navigation.EntityNavigationUtils;
 import com.minecolonies.core.util.citizenutils.CitizenItemUtils;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -81,21 +78,8 @@ public abstract class EntityAIWorkAlchemistBrewingBatchMixin {
     @Unique
     private long coloniestrivia$lastNetherwartAttempt;
 
-    @Unique
-    private boolean coloniestrivia$probeBooted;
-
-    @Unique
-    private String coloniestrivia$lastProbe;
-
     @Inject(method = "decide", at = @At("HEAD"), cancellable = true, remap = false)
     private void coloniestrivia$priorityBrewing(CallbackInfoReturnable<IAIState> cir) {
-        if (!this.coloniestrivia$probeBooted) {
-            this.coloniestrivia$probeBooted = true;
-            ColoniesTrivia.LOGGER.info(
-                "[coloniestrivia][alchemist] {}: priority brewing scheduler active",
-                this.coloniestrivia$workerName()
-            );
-        }
         // Let the vanilla AI finish an already running non-brewing craft (e.g. magic potion).
         if (this.coloniestrivia$currentRecipeStorage() != null
             && this.coloniestrivia$currentRecipeStorage().getIntermediate() != Blocks.BREWING_STAND) {
@@ -236,7 +220,6 @@ public abstract class EntityAIWorkAlchemistBrewingBatchMixin {
             tiers.add(tier);
         }
         if (requests.isEmpty()) {
-            this.coloniestrivia$probe("no queued brewing requests; vanilla AI resumes");
             this.coloniestrivia$clearBrewContext();
             return null;
         }
@@ -269,9 +252,6 @@ public abstract class EntityAIWorkAlchemistBrewingBatchMixin {
                     (IRequest<? extends PublicCrafting>) requests.get(i);
                 this.coloniestrivia$brewTarget = completed;
                 this.coloniestrivia$setCurrentRecipeStorage(recipe);
-                this.coloniestrivia$probe("retrieving completed "
-                    + coloniestrivia$labelOf(recipe.getPrimaryOutput())
-                    + " (tier " + tier + ")");
                 return AIWorkerState.RETRIEVING_END_PRODUCT_FROM_BREWINGSTAMD;
             }
         }
@@ -292,18 +272,13 @@ public abstract class EntityAIWorkAlchemistBrewingBatchMixin {
                 emptyStand = pos;
             }
         }
-        String queueSummary = "queue=" + requests.size() + " maxTier=" + maxTier
-            + " cap=" + cap + " occupied=" + occupied + " emptyStand=" + (emptyStand != null);
         if (occupied >= cap || emptyStand == null) {
-            this.coloniestrivia$probe("waiting for a free stand: " + queueSummary);
             return AIWorkerState.START_WORKING;
         }
 
         // Pick the highest-tier order that can start one batch. A higher tier requires a full
         // order batch plus its ingredients in the worker/hut; the lowest tier is selected even
         // when materials are missing so that they can be requested/harvested.
-        int[] startablePerTier = new int[maxTier + 1];
-        int[] lackingMaterialsPerTier = new int[maxTier + 1];
         int selected = -1;
         for (int tier = maxTier; tier >= 0 && selected < 0; tier--) {
             for (int i = 0; i < requests.size(); i++) {
@@ -321,27 +296,20 @@ public abstract class EntityAIWorkAlchemistBrewingBatchMixin {
                         continue;
                     }
                     if (!this.coloniestrivia$hasMaterialsForOneBatch(recipe)) {
-                        lackingMaterialsPerTier[tier]++;
                         continue;
                     }
                 } else if (availableDemand <= 0) {
                     continue;
                 }
-                startablePerTier[tier]++;
                 selected = i;
                 break;
             }
         }
         if (selected < 0) {
-            this.coloniestrivia$probe("waiting: " + queueSummary
-                + " startable=" + Arrays.toString(startablePerTier)
-                + " lackingMaterials=" + Arrays.toString(lackingMaterialsPerTier));
             return AIWorkerState.START_WORKING;
         }
 
         IRecipeStorage recipe = recipes.get(selected);
-        this.coloniestrivia$probe("selected tier " + tiers.get(selected) + " "
-            + coloniestrivia$labelOf(recipe.getPrimaryOutput()) + " " + queueSummary);
         this.coloniestrivia$setCurrentRecipeStorage(recipe);
         this.coloniestrivia$clearPending();
 
@@ -367,7 +335,6 @@ public abstract class EntityAIWorkAlchemistBrewingBatchMixin {
                     && !this.coloniestrivia$building().getAllSoilPositions().isEmpty()
                     && this.coloniestrivia$world().getGameTime() - this.coloniestrivia$lastNetherwartAttempt >= 100L) {
                     this.coloniestrivia$lastNetherwartAttempt = this.coloniestrivia$world().getGameTime();
-                    this.coloniestrivia$probe("tier 0 missing nether wart; harvesting own plants");
                     return AIWorkerState.HARVEST_NETHERWART;
                 }
                 return AIWorkerState.START_WORKING;
@@ -387,9 +354,6 @@ public abstract class EntityAIWorkAlchemistBrewingBatchMixin {
             int missing = needed - inWorker;
             int inBuilding = InventoryUtils.getCountFromBuilding(this.coloniestrivia$building(), predicate);
             if (inBuilding < missing) {
-                this.coloniestrivia$probe("waiting for supplies: " + missing + "x"
-                    + coloniestrivia$labelOf(stack) + " (worker=" + inWorker
-                    + ", building=" + inBuilding + ")");
                 return AIWorkerState.START_WORKING;
             }
             // needsCurrently's integer is the total the worker should end up holding, not the
@@ -397,8 +361,6 @@ public abstract class EntityAIWorkAlchemistBrewingBatchMixin {
             // already holds some of the input as done, so the target amount is never reached and
             // the same input is gathered again forever instead of filling the next stand.
             this.coloniestrivia$setNeedsCurrently(new Tuple<>(predicate, needed));
-            this.coloniestrivia$probe("gathering " + missing + "x" + coloniestrivia$labelOf(stack)
-                + " to reach " + needed + " (worker=" + inWorker + ", building=" + inBuilding + ")");
             return AIWorkerState.GATHERING_REQUIRED_MATERIALS;
         }
 
@@ -422,14 +384,10 @@ public abstract class EntityAIWorkAlchemistBrewingBatchMixin {
             this.coloniestrivia$worker(), this.coloniestrivia$brewTarget, this.coloniestrivia$building(),
             EntityNavigationUtils.WOKR_IN_BUILDING_DIST
         )) {
-            this.coloniestrivia$probe("walking to stand " + this.coloniestrivia$brewTarget.toShortString()
-                + " for " + coloniestrivia$labelOf(this.coloniestrivia$brewRecipe.getPrimaryOutput()));
             return AIWorkerState.START_USING_BREWINGSTAND;
         }
         for (int slot = 0; slot < 4; slot++) {
             if (!ItemStackUtils.isEmpty(stand.getItem(slot))) {
-                this.coloniestrivia$probe("fill deferred: stand "
-                    + this.coloniestrivia$brewTarget.toShortString() + " is no longer empty");
                 this.coloniestrivia$clearPending();
                 return AIWorkerState.START_WORKING;
             }
@@ -447,8 +405,6 @@ public abstract class EntityAIWorkAlchemistBrewingBatchMixin {
                     && ItemStackUtils.compareItemStacksIgnoreStackSize(stack, target)
             );
             if (present < input.getAmount()) {
-                this.coloniestrivia$probe("fill deferred: worker has " + present + "/"
-                    + input.getAmount() + " " + coloniestrivia$labelOf(target));
                 this.coloniestrivia$clearPending();
                 return AIWorkerState.START_WORKING;
             }
@@ -482,10 +438,6 @@ public abstract class EntityAIWorkAlchemistBrewingBatchMixin {
             this.coloniestrivia$worker().getInventoryCitizen(), ingredientPredicate,
             Math.max(1, ingredientInput.getAmount()), new InvWrapper(stand), 3);
 
-        this.coloniestrivia$probe("filled stand " + this.coloniestrivia$brewTarget.toShortString()
-            + " with " + baseInput.getAmount() + "x" + coloniestrivia$labelOf(baseStack)
-            + " + " + ingredientInput.getAmount() + "x"
-            + coloniestrivia$labelOf(ingredientStack));
         this.coloniestrivia$clearPending();
         return AIWorkerState.START_WORKING;
     }
@@ -531,13 +483,10 @@ public abstract class EntityAIWorkAlchemistBrewingBatchMixin {
                 * outputPerBatch;
             int deliveredTotal = coloniestrivia$deliveredItems(
                 this.coloniestrivia$brewRequest, requested);
-            boolean resolved = deliveredTotal >= required;
-            if (resolved) {
+            if (deliveredTotal >= required) {
                 this.coloniestrivia$job().getColony().getRequestManager().updateRequestState(
                     this.coloniestrivia$brewRequest.getId(), RequestState.RESOLVED);
             }
-            this.coloniestrivia$probe("retrieved " + gained + "x" + coloniestrivia$labelOf(requested)
-                + (resolved ? " -> RESOLVED" : " (delivered " + deliveredTotal + "/" + required + ")"));
         }
         this.coloniestrivia$clearPending();
         return AIWorkerState.START_WORKING;
@@ -723,8 +672,6 @@ public abstract class EntityAIWorkAlchemistBrewingBatchMixin {
         }
         ItemStack stack = input.getItemStack().copyWithCount(1);
         this.coloniestrivia$worker().getCitizenData().createRequestAsync(new Stack(stack, amount, 1));
-        this.coloniestrivia$probe("requesting " + amount + "x"
-            + coloniestrivia$labelOf(input.getItemStack()));
     }
 
     @Unique
@@ -765,38 +712,6 @@ public abstract class EntityAIWorkAlchemistBrewingBatchMixin {
         this.coloniestrivia$brewRecipe = null;
         this.coloniestrivia$brewRequest = null;
         this.coloniestrivia$brewTarget = null;
-    }
-
-    @Unique
-    private void coloniestrivia$probe(String message) {
-        if (message.equals(this.coloniestrivia$lastProbe)) {
-            return;
-        }
-        this.coloniestrivia$lastProbe = message;
-        ColoniesTrivia.LOGGER.info(
-            "[coloniestrivia][alchemist] {}: {}", this.coloniestrivia$workerName(),
-            message
-        );
-    }
-
-    @Unique
-    private String coloniestrivia$workerName() {
-        var data = this.coloniestrivia$worker().getCitizenData();
-        return data == null ? "unknown" : data.getName();
-    }
-
-    /** Short, stable item name for probes; potion variants are distinguished. */
-    @Unique
-    private static String coloniestrivia$labelOf(ItemStack stack) {
-        if (ItemStackUtils.isEmpty(stack)) {
-            return "empty";
-        }
-        String item = String.valueOf(BuiltInRegistries.ITEM.getKey(stack.getItem()));
-        PotionContents contents = stack.getOrDefault(DataComponents.POTION_CONTENTS, PotionContents.EMPTY);
-        return contents.potion()
-            .flatMap(holder -> holder.unwrapKey().map(key -> key.location().getPath()))
-            .map(path -> item + "[" + path + "]")
-            .orElse(item);
     }
 
     @Unique

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.9.15 — 2027-01-02
+
+### 中文
+
+- 新增“回城卷轴”（`coloniestrivia:recall_scroll`），使用工作区提供的 16×16 图标。附魔师配方：3 张纸 + 1 颗末影珍珠 → 3 张回城卷轴。
+- 回城卷轴已加入后勤面板的“消耗品”列表，每个卫兵最多携带 1 张；优先从工作建筑库存补充，不足时通过殖民地请求系统请求。
+- 当卫兵生命值严格低于最大生命 20%（原版低血量撤离阈值）且其工作建筑启用了低血量撤退设置时，会自动消耗一张回城卷轴，传送到工作建筑附近的安全位置并进入原版恢复状态；每个低血量阶段只使用一次，生命恢复后才会重新触发。
+- “战场急救”研究效果描述更新为“卫兵可以携带最多两瓶指定的治疗药水或一张回城卷轴”，英文同步更新。
+- 移除炼金师酿造调度器的调试探针日志；保留 0.9.14 的优先级、并发与取料修复。
+- 版本提升到 0.9.15。
+
+### English
+
+- Added the Recall Scroll (`coloniestrivia:recall_scroll`) using the supplied 16×16 icon. Enchanter recipe: 3 paper + 1 ender pearl → 3 Recall Scrolls.
+- The Recall Scroll is available in the Logistics "Consumables" slot; each guard carries at most one. Guards top up from their work building's stock first and request more through the colony request system when short.
+- When a guard's health falls strictly below 20% of maximum (the vanilla low-health retreat threshold) and its work building has low-health retreat enabled, the guard consumes a Recall Scroll, teleports to a safe spot around its work building and enters the normal recovery state. A scroll is used at most once per low-health episode, re-arming after health recovers.
+- Updated the "Field First Aid" effect description to "Allows guards to carry up to two configured healing potions or one Recall Scroll" (Chinese and English).
+- Removed the alchemist brewing scheduler's debug probes while keeping the 0.9.14 priority, concurrency and gathering fixes.
+- Version bumped to 0.9.15.
+
 ## 0.9.14 — 2027-01-02
 
 ### 中文

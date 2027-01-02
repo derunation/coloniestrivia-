@@ -70,6 +70,7 @@ public final class ColoniesTrivia {
 
     public ColoniesTrivia(IEventBus modEventBus, ModContainer container) {
         CavalryEquipmentTypes.register(modEventBus);
+        ModItems.ITEMS.register(modEventBus);
         TrainingStudentHiring.init();
         modEventBus.addListener(ColoniesTrivia::registerPayloads);
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
@@ -115,7 +116,7 @@ public final class ColoniesTrivia {
         if (FMLEnvironment.dist.isClient()) {
             ClientBootstrap.init(container);
         }
-        LOGGER.info("Colonies Trivia 0.9.14 loaded: common server logic and client map UI are initialized by side.");
+        LOGGER.info("Colonies Trivia 0.9.15 loaded: common server logic and client map UI are initialized by side.");
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
