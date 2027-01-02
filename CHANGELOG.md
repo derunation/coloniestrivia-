@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.19 — 2027-01-02
+
+### 中文
+
+- 信箱底部的“附魔物品”与“物品栏”按钮一起向右移动 30 个 GUI 单位（附魔物品 47,210；物品栏 137,210），保持原有 4 单位间距，避免超出左侧纸张边缘，并与上方物品列表范围对齐。本次仅调整界面位置，未改动附魔与请求逻辑。
+- 版本提升到 0.9.19。
+
+### English
+
+- Moved the mailbox "Enchant Item" and vanilla "Inventory" buttons 30 GUI units to the right together (Enchant Item at 47,210; Inventory at 137,210), keeping their original 4-unit gap so they stay inside the paper edge and align with the item list above. Only the GUI position changed; enchantment and request logic is untouched.
+- Version bumped to 0.9.19.
+
 ## 0.9.18 — 2027-01-02
 
 ### 中文
