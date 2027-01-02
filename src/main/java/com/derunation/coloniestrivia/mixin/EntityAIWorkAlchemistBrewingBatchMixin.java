@@ -280,8 +280,10 @@ public abstract class EntityAIWorkAlchemistBrewingBatchMixin {
 
         // Pick the highest-tier order that can start one batch. A higher tier requires a full
         // order batch plus its ingredients in the worker/hut. When a higher tier is short of
-        // materials, request the missing inputs and keep scanning the next tier, so the worker
-        // is not blocked on that order. The lowest tier is selected even when materials are
+        // brewing materials, request those materials and keep scanning the next tier, so the
+        // worker is not blocked on that order. Base potions are left to the existing request
+        // chain and to lower-tier queued recipes; requesting them again here could duplicate
+        // lower-tier potion production. The lowest tier is selected even when materials are
         // missing so that they can be requested/harvested.
         Set<IToken<?>> requestedMaterialRecipes = new HashSet<>();
         int selected = -1;
@@ -302,7 +304,7 @@ public abstract class EntityAIWorkAlchemistBrewingBatchMixin {
                     }
                     if (!this.coloniestrivia$hasMaterialsForOneBatch(recipe)) {
                         if (requestedMaterialRecipes.add(recipe.getToken())) {
-                            this.coloniestrivia$requestMissingInputs(recipe);
+                            this.coloniestrivia$requestMissingBrewingMaterials(recipe);
                         }
                         continue;
                     }
@@ -670,10 +672,17 @@ public abstract class EntityAIWorkAlchemistBrewingBatchMixin {
         return true;
     }
 
-    /** Requests whatever is short for this recipe without waiting for the delivery. */
+    /**
+     * Requests missing non-base inputs (such as glowstone dust) for a higher-tier recipe without
+     * waiting for the delivery. The base potion (input 0) is intentionally not requested here: it
+     * is already owned by the request chain of the potion request, and requesting more of it can
+     * duplicate lower-tier potion production. The scan continues with lower tiers meanwhile.
+     */
     @Unique
-    private void coloniestrivia$requestMissingInputs(IRecipeStorage recipe) {
-        for (ItemStorage input : recipe.getCleanedInput()) {
+    private void coloniestrivia$requestMissingBrewingMaterials(IRecipeStorage recipe) {
+        List<ItemStorage> inputs = recipe.getCleanedInput();
+        for (int i = 1; i < inputs.size(); i++) {
+            ItemStorage input = inputs.get(i);
             ItemStack stack = input.getItemStack();
             int available = this.coloniestrivia$countInWorker(stack)
                 + this.coloniestrivia$countInBuilding(stack);
