@@ -8,6 +8,7 @@
 - 回城卷轴已加入后勤面板的“消耗品”列表，每个卫兵最多携带 1 张；优先从工作建筑库存补充，不足时通过殖民地请求系统请求。
 - 当卫兵生命值严格低于最大生命 20%（原版低血量撤离阈值）且其工作建筑启用了低血量撤退设置时，会自动消耗一张回城卷轴，传送到工作建筑附近的安全位置并进入原版恢复状态；每个低血量阶段只使用一次，生命恢复后才会重新触发。
 - “战场急救”研究效果描述更新为“卫兵可以携带最多两瓶指定的治疗药水或一张回城卷轴”，英文同步更新。
+- 修复高级药水因缺少酿造材料而无法推进的问题：当 II/I 级配方订单量足够一整批、但基底药水或其他酿造材料不足时，会按缺少的数量向殖民地请求系统请求对应输入（按物品去重），同时继续扫描下一等级配方，不再让低级药水酿造永久占用炼金师。
 - 移除炼金师酿造调度器的调试探针日志；保留 0.9.14 的优先级、并发与取料修复。
 - 版本提升到 0.9.15。
 
@@ -17,6 +18,7 @@
 - The Recall Scroll is available in the Logistics "Consumables" slot; each guard carries at most one. Guards top up from their work building's stock first and request more through the colony request system when short.
 - When a guard's health falls strictly below 20% of maximum (the vanilla low-health retreat threshold) and its work building has low-health retreat enabled, the guard consumes a Recall Scroll, teleports to a safe spot around its work building and enters the normal recovery state. A scroll is used at most once per low-health episode, re-arming after health recovers.
 - Updated the "Field First Aid" effect description to "Allows guards to carry up to two configured healing potions or one Recall Scroll" (Chinese and English).
+- Fixed higher-tier potion orders stalling when a brewing material is missing. When a tier-II or tier-I recipe has demand for a full batch but lacks its base potion or another input, the missing amount is requested from the colony request system (deduplicated per item) while the scan continues with the next tier, so lower-tier brewing no longer blocks higher-priority orders forever.
 - Removed the alchemist brewing scheduler's debug probes while keeping the 0.9.14 priority, concurrency and gathering fixes.
 - Version bumped to 0.9.15.
 

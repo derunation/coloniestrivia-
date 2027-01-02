@@ -25,7 +25,9 @@ import com.minecolonies.core.entity.ai.workers.crafting.EntityAIWorkAlchemist;
 import com.minecolonies.core.entity.pathfinding.navigation.EntityNavigationUtils;
 import com.minecolonies.core.util.citizenutils.CitizenItemUtils;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
@@ -277,8 +279,11 @@ public abstract class EntityAIWorkAlchemistBrewingBatchMixin {
         }
 
         // Pick the highest-tier order that can start one batch. A higher tier requires a full
-        // order batch plus its ingredients in the worker/hut; the lowest tier is selected even
-        // when materials are missing so that they can be requested/harvested.
+        // order batch plus its ingredients in the worker/hut. When a higher tier is short of
+        // materials, request the missing inputs and keep scanning the next tier, so the worker
+        // is not blocked on that order. The lowest tier is selected even when materials are
+        // missing so that they can be requested/harvested.
+        Set<IToken<?>> requestedMaterialRecipes = new HashSet<>();
         int selected = -1;
         for (int tier = maxTier; tier >= 0 && selected < 0; tier--) {
             for (int i = 0; i < requests.size(); i++) {
@@ -296,6 +301,9 @@ public abstract class EntityAIWorkAlchemistBrewingBatchMixin {
                         continue;
                     }
                     if (!this.coloniestrivia$hasMaterialsForOneBatch(recipe)) {
+                        if (requestedMaterialRecipes.add(recipe.getToken())) {
+                            this.coloniestrivia$requestMissingInputs(recipe);
+                        }
                         continue;
                     }
                 } else if (availableDemand <= 0) {
@@ -660,6 +668,20 @@ public abstract class EntityAIWorkAlchemistBrewingBatchMixin {
             }
         }
         return true;
+    }
+
+    /** Requests whatever is short for this recipe without waiting for the delivery. */
+    @Unique
+    private void coloniestrivia$requestMissingInputs(IRecipeStorage recipe) {
+        for (ItemStorage input : recipe.getCleanedInput()) {
+            ItemStack stack = input.getItemStack();
+            int available = this.coloniestrivia$countInWorker(stack)
+                + this.coloniestrivia$countInBuilding(stack);
+            int needed = input.getAmount();
+            if (available < needed) {
+                this.coloniestrivia$requestMissingInput(input, needed - available);
+            }
+        }
     }
 
     @Unique
