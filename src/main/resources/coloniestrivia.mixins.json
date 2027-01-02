@@ -5,8 +5,11 @@
   "plugin": "com.derunation.coloniestrivia.mixin.ColoniesTriviaMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "AbstractAISkeletonAccessor",
     "AbstractBuildingNearbyPlacementMixin",
     "AbstractBuildingServerMessageMixin",
+    "AbstractEntityAIBasicAccessor",
+    "AbstractEntityAICraftingAccessor",
     "BuildingAlchemistBrewingStandDedupeMixin",
     "BuildingEntryTrainingSettingsMixin",
     "CavalryChargeAttackMoveMixin",

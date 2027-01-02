@@ -9,6 +9,9 @@
 - 酿造进行中时继续扫描其他可酿造的订单；只要未达到公民主属性上限（沿用 `Dexterity / 10 + 1` 与炼药台数限制），可以同时使用多台炼药台，而且不同配方可以混用并发。每批仍为最多 3 瓶。
 - 完成品按产品等级优先取回并交付给对应订单；订单通过请求 token 解析，不再受队列头限制，任意位置的排队订单完成后都会正常移除并生成后续交付。
 - 在制批次数量由炼药台内容推断（基础药水+原料或已完成的成品），不需额外持久化状态。如果一轮寻找没有可酿造的订单，则等待现有酿造完成或等待材料补给后重新寻找；只有没有任何酿造订单时才回退到原 AI，继续处理魔法药水等非酿造合成以及空闲时的下界疣/槲寄生收获。
+- 修复初版 0.9.14 中调度 Mixin 未生效的问题：Mixin 目标 `EntityAIWorkAlchemist` 无法用 `@Shadow` 读取声明在父类上的字段，导致游戏启动时 Mixin 应用失败、实际运行原版 AI。现在通过在 `AbstractAISkeleton`、`AbstractEntityAIBasic`、`AbstractEntityAICrafting` 上声明的 accessor 读取这些字段。
+- 新增低频探针日志（前缀 `[coloniestrivia][alchemist]`）：仅在调度决策、填充、取货、缺料请求发生变化时输出，用于确认调度器已激活并观察优先级选择。
+- 最低级缺料请求改为按具体物品检查已有开放请求，避免被其他不相关的 `Stack` 请求阻挡。
 - 版本提升到 0.9.14。
 
 ### English
@@ -18,6 +21,9 @@
 - While batches are brewing the scheduler keeps searching for other startable orders. Up to the citizen attribute cap (the vanilla `Dexterity / 10 + 1` formula, bounded by the number of stands), several stands can run different recipes at the same time. Each batch is still at most three bottles.
 - Completed outputs are retrieved highest product tier first and delivered to the matching request. Requests are resolved by token, not restricted to the queue head, so any queued order can finish and be removed normally with its follow-up deliveries.
 - In-flight batches are inferred from stand contents (base potions plus ingredient, or completed output); no additional persistent state is needed. If a search round finds no brewable order, the alchemist waits for a brew to finish or for material deliveries and searches again. Only when no brewing orders remain does the original AI run again for non-brewing crafts such as magic potion and for its idle nether wart / mistletoe harvesting.
+- Fixed the scheduling mixin not applying in the first 0.9.14 build: the mixin targeting `EntityAIWorkAlchemist` could not `@Shadow` fields declared on its superclasses, so Mixin application failed at startup and the vanilla AI ran instead. The fields are now accessed through accessors declared on `AbstractAISkeleton`, `AbstractEntityAIBasic` and `AbstractEntityAICrafting`.
+- Added low-frequency probe logging (prefix `[coloniestrivia][alchemist]`), emitted only when the scheduling decision, filling, retrieval or a missing-material request changes, to confirm the scheduler is active and to observe priority selection.
+- Missing-material requests for the lowest tier now check for an existing open request of the same item, so an unrelated open `Stack` request no longer blocks them.
 - Version bumped to 0.9.14.
 
 ## 0.9.13 — 2027-01-02
