@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.9.17 — 2027-01-02
+
+### 中文
+
+- 附魔师建筑新增“设置”页：`工作方式`（随机生产 / 请求生产，默认随机生产）与 `优先消耗`（附魔师魔力 / 古魔法书，古魔法书使用 `minecolonies:ancienttome` 的物品翻译键）。设置按每个附魔师建筑独立保存并随建筑同步。
+- 请求生产模式下，附魔师不再开始随机附魔书配方；卷轴等固定产物配方仍按原版时段正常制作；空闲时继续执行原版吸取，目标改为 `min(建筑等级 × 20, 99)` Mana。
+- 信箱新增“附魔物品”按钮与附魔选择界面：中间“选择物品”提供头盔、胸甲、护腿、靴子、工具、武器六类及具体物品；右侧“选择附魔”按等级分行列出所选物品的全部可用附魔并支持多选。同附魔其他等级与互斥附魔会置灰但仍可点击，点击后自动取消冲突选择并选中被点击项（方案 A），悬停提示“由于附魔冲突，点击将取消XXX”。仅接受无附魔、满耐久的基底装备，服务端重新校验物品、等级、适用性、互斥关系与组件。
+- 新增自定义主请求、附魔步骤请求与每附魔师解析器：主请求拆解为空白基底装备请求和顺序执行的附魔步骤；每个附魔步骤下挂载目标等级附魔书 ×1、低一级附魔书 ×2、古魔法书 ×1 三个同级子请求。先请求目标等级书并等待 200 tick（10 秒），再请求低一级书并等待 200 tick。
+- 子请求进入“已解析/等待送货”会创建原版送货子请求，视为可满足；或从玩家/重试解析器被其它解析器（例如 Caravan）接管时，选择该路线并注销其它同级子请求。目标等级书路线使用 1 本；低一级书路线沿用原版附魔等待时间后直接消耗 2 本，并直接应用目标等级附魔（跳过合并步骤）。
+- 自行附魔按设置的优先顺序消耗附魔师魔力或古魔法书：魔力消耗目标附魔等级 L 级 Mana（MineColonies 技能等级下限为 1），古魔法书每次消耗 1 个，不做混合消耗；一项不足时自动改用另一项。两者均不足时追加古魔法书子请求，同时保留已有附魔书请求。
+- 宝藏附魔永远不由附魔师自行生成；超时后保留附魔书子请求，交由请求系统（最终为玩家/重试解析器及 Caravan 等接管方）处理。自行附魔进行时也保留附魔书请求，任一附魔书子请求被满足或被接管后仍可切换并注销其它同级子请求。
+- 完成一项附魔后按顺序处理下一项；全部完成后把最终附魔装备设为请求结果，通过原版 Delivery 送回请求者。附魔师一次处理一件主请求，其余按到达顺序排队。
+- 世界保存/重载后可根据 MineColonies 持久化的请求树恢复主请求、当前步骤、已有子请求与已附魔前缀，继续处理在制订单。
+- 所有关键阶段输出 `[coloniestrivia][enchant]` 探针日志，并在游戏聊天栏广播简短中文提示（用于单人验证版，发布前随探针一并移除）。
+- 版本提升到 0.9.17。
+
+### English
+
+- Added a Settings page to the enchanter building: `Work mode` (Random production / Request production, default Random production) and `Preferred resource` (Enchanter Mana / Ancient Tome, using the `minecolonies:ancienttome` item translation key). Settings are stored per enchanter building and synchronised with the building view.
+- In Request production mode the enchanter no longer starts random enchanted-book recipes; fixed-output recipes such as scrolls still craft in the vanilla time slot; when idle it keeps draining normal books until Mana reaches `min(buildingLevel * 20, 99)`.
+- Added an "Enchant Item" button to the mailbox and an enchantment picker screen. The centre "Choose Item" panel offers the six categories helmet, chestplate, leggings, boots, tool and weapon plus concrete items; the right "Choose Enchantment" panel lists every applicable enchantment of the selected item, one row per level, and allows multi-select. Other levels of the same enchantment and exclusive enchantments are greyed but remain clickable: clicking one cancels the conflicting selections and selects the clicked entry (scheme A), with the hover text "Enchantment conflict: clicking will cancel XXX". Only unenchanted, full-durability base items are accepted; the server re-validates the item, levels, applicability, compatibility and components.
+- Added a custom main request, enchant step requests and one resolver per enchanter. The main request is split into blank-base-item requests and sequential enchant steps. Each step owns three sibling child requests: the target-level enchanted book ×1, the next lower-level book ×2 and an Ancient Tome ×1. The target-level book is requested first and waits 200 ticks (10 seconds), then the lower-level book is requested and waits another 200 ticks.
+- A child request that reaches resolved/follow-up creates a vanilla delivery request and is treated as satisfiable. A child taken over from the player/retry resolver by another resolver (for example Caravan) also commits that route; the other sibling requests are then detached and cancelled. The target-level book route consumes 1 book; the lower-level route waits the vanilla enchanting time and then directly consumes 2 books to apply the target level, skipping book merging.
+- Self-enchanting consumes Mana or an Ancient Tome according to the configured preference: Mana costs the target enchantment level L (MineColonies clamps skill levels to a minimum of 1), an Ancient Tome costs 1 item regardless of level, and mixed payment is not used. If the preferred resource is insufficient the other is used; if both are insufficient an Ancient Tome child request is added while the existing book requests stay open.
+- Treasure enchantments are never self-enchanted; after the timeouts only the book child requests stay open for the request system (eventually the player/retry resolver and takeover resolvers such as Caravan). Book requests are also kept during self-enchanting; if one becomes satisfied or taken over, the step can switch to it and cancel the other siblings.
+- After one enchantment completes the next one is handled in order; once all are applied the finished item is set as the main result and delivered through the vanilla Delivery follow-up. An enchanter processes one main request at a time and queues later requests in arrival order.
+- After a world save/reload the work state is rebuilt from MineColonies' persisted request tree (main request, current step, existing child requests and applied enchantment prefix) so in-progress orders can continue.
+- Added `[coloniestrivia][enchant]` probe logs at every key stage and short Chinese chat broadcasts for single-player verification; these are to be removed together with the probes before release.
+- Version bumped to 0.9.17.
+
 ## 0.9.16 — 2027-01-02
 
 ### 中文

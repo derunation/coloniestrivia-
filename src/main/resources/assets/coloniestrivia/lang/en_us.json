@@ -321,5 +321,29 @@
   ,"coloniestrivia.troop.conflict.confirm": "Dismiss them?"
   ,"coloniestrivia.troop.conflict.yes": "Yes"
   ,"coloniestrivia.troop.conflict.no": "No"
-  ,"coloniestrivia.tooltip.troop_plan.job": "%s %s/%s"
+  ,"coloniestrivia.tooltip.troop_plan.job": "%s %s/%s",
+  "coloniestrivia.enchant.button": "Enchant Item",
+  "coloniestrivia.enchant.screen_title": "Enchant Item",
+  "coloniestrivia.enchant.pick_item": "Choose Item",
+  "coloniestrivia.enchant.pick_enchant": "Choose Enchantment",
+  "coloniestrivia.enchant.confirm": "Confirm",
+  "coloniestrivia.enchant.none_selected": "No item selected",
+  "coloniestrivia.enchant.category.helmet": "Helmet",
+  "coloniestrivia.enchant.category.chestplate": "Chestplate",
+  "coloniestrivia.enchant.category.leggings": "Leggings",
+  "coloniestrivia.enchant.category.boots": "Boots",
+  "coloniestrivia.enchant.category.tool": "Tool",
+  "coloniestrivia.enchant.category.weapon": "Weapon",
+  "coloniestrivia.enchant.help": "Clicking a greyed conflicting entry cancels the conflicting enchantment and selects it; click a selected entry again to clear it",
+  "coloniestrivia.enchant.conflict_tooltip": "Enchantment conflict: clicking will cancel %s",
+  "coloniestrivia.enchant.name_separator": ", ",
+  "coloniestrivia.enchant.resolver_name": "Enchanter",
+  "coloniestrivia.enchant.request.item": "Enchant: %s",
+  "com.minecolonies.coremod.setting.coloniestrivia:enchanter_work_mode": "Work mode:",
+  "com.minecolonies.coremod.setting.coloniestrivia:enchanter_priority": "Preferred resource:",
+  "com.minecolonies.coremod.setting.tooltip.coloniestrivia:enchanter_work_mode": "Random production keeps vanilla behaviour. Request production stops random enchanted-book production and handles enchanting requests instead; fixed recipes such as scrolls still work.",
+  "com.minecolonies.coremod.setting.tooltip.coloniestrivia:enchanter_priority": "When self-enchanting, prefer the enchanter's Mana or an Ancient Tome; if one is insufficient the other is used.",
+  "coloniestrivia.enchanter.work.random": "Random production",
+  "coloniestrivia.enchanter.work.request": "Request production",
+  "coloniestrivia.enchanter.priority.mana": "Enchanter Mana"
 }

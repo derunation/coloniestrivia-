@@ -321,5 +321,29 @@
   ,"coloniestrivia.troop.conflict.confirm": "是否将他们解雇？"
   ,"coloniestrivia.troop.conflict.yes": "是"
   ,"coloniestrivia.troop.conflict.no": "否"
-  ,"coloniestrivia.tooltip.troop_plan.job": "%s %s/%s"
+  ,"coloniestrivia.tooltip.troop_plan.job": "%s %s/%s",
+  "coloniestrivia.enchant.button": "附魔物品",
+  "coloniestrivia.enchant.screen_title": "附魔物品",
+  "coloniestrivia.enchant.pick_item": "选择物品",
+  "coloniestrivia.enchant.pick_enchant": "选择附魔",
+  "coloniestrivia.enchant.confirm": "确认",
+  "coloniestrivia.enchant.none_selected": "未选择物品",
+  "coloniestrivia.enchant.category.helmet": "头盔",
+  "coloniestrivia.enchant.category.chestplate": "胸甲",
+  "coloniestrivia.enchant.category.leggings": "护腿",
+  "coloniestrivia.enchant.category.boots": "靴子",
+  "coloniestrivia.enchant.category.tool": "工具",
+  "coloniestrivia.enchant.category.weapon": "武器",
+  "coloniestrivia.enchant.help": "点击置灰的冲突项会自动取消冲突附魔并改为选中该项；再次点击已选项可取消选择",
+  "coloniestrivia.enchant.conflict_tooltip": "由于附魔冲突，点击将取消%s",
+  "coloniestrivia.enchant.name_separator": "、",
+  "coloniestrivia.enchant.resolver_name": "附魔师",
+  "coloniestrivia.enchant.request.item": "附魔：%s",
+  "com.minecolonies.coremod.setting.coloniestrivia:enchanter_work_mode": "工作方式：",
+  "com.minecolonies.coremod.setting.coloniestrivia:enchanter_priority": "优先消耗：",
+  "com.minecolonies.coremod.setting.tooltip.coloniestrivia:enchanter_work_mode": "随机生产：保持原版方式；请求生产：不再随机生产附魔书，改为处理附魔请求，卷轴等固定产物配方仍正常制作。",
+  "com.minecolonies.coremod.setting.tooltip.coloniestrivia:enchanter_priority": "自行附魔时优先消耗附魔师魔力还是古魔法书；其中一种不足时自动使用另一种。",
+  "coloniestrivia.enchanter.work.random": "随机生产",
+  "coloniestrivia.enchanter.work.request": "请求生产",
+  "coloniestrivia.enchanter.priority.mana": "附魔师魔力"
 }
